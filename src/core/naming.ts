@@ -30,7 +30,7 @@ export function normalizeTitle(text: string): string {
   let clean = removeReleaseGroupPrefix(text)
   clean = clean.replace(/[._]+/g, ' ')
   clean = clean.replace(/\s+/g, ' ')
-  clean = clean.replace(/^[\s.-]+|[\s.-]+$/g, '')
+  clean = clean.replace(/^[\s\-().]+|[\s\-().]+$/g, '')
   return removeInvalidNameCharacters(clean)
 }
 
