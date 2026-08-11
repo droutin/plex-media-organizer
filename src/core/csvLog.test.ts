@@ -35,7 +35,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const csv = writeCsvLog([rowWithEq])
     expect(csv).toContain("'=SUM(1+1)")
     const [parsedRow] = parseCsvLog(csv)
-    expect(parsedRow.source).toBe('=SUM(1+1).mkv')
+    expect(parsedRow!.source).toBe('=SUM(1+1).mkv')
   })
 
   test('prevents CSV formula injection by prefixing + with apostrophe', () => {
@@ -43,7 +43,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const csv = writeCsvLog([rowWithPlus])
     expect(csv).toContain("'+1+1")
     const [parsedRow] = parseCsvLog(csv)
-    expect(parsedRow.destination).toBe('+1+1')
+    expect(parsedRow!.destination).toBe('+1+1')
   })
 
   test('prevents CSV formula injection by prefixing - with apostrophe', () => {
@@ -51,7 +51,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const csv = writeCsvLog([rowWithMinus])
     expect(csv).toContain("'-2+5")
     const [parsedRow] = parseCsvLog(csv)
-    expect(parsedRow.reason).toBe('-2+5')
+    expect(parsedRow!.reason).toBe('-2+5')
   })
 
   test('does not modify values starting with apostrophe not followed by formula chars', () => {
@@ -59,7 +59,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const csv = writeCsvLog([rowWithApos])
     expect(csv).toContain("'twas")
     const [parsedRow] = parseCsvLog(csv)
-    expect(parsedRow.source).toBe("'twas a good movie.mkv")
+    expect(parsedRow!.source).toBe("'twas a good movie.mkv")
   })
 
   test('prevents @-based formula injection', () => {
@@ -67,7 +67,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const csv = writeCsvLog([rowWithAt])
     expect(csv).toContain("'@SUM")
     const [parsedRow] = parseCsvLog(csv)
-    expect(parsedRow.reason).toBe('@SUM(A1:A10)')
+    expect(parsedRow!.reason).toBe('@SUM(A1:A10)')
   })
 
   test('handles formula injection trigger char combined with comma in field', () => {
@@ -76,7 +76,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     // Should have both the formula injection prefix and CSV quoting
     expect(csv).toContain("\"'=Document, Jan 2026.mkv\"")
     const [parsedRow] = parseCsvLog(csv)
-    expect(parsedRow.source).toBe('=Document, Jan 2026.mkv')
+    expect(parsedRow!.source).toBe('=Document, Jan 2026.mkv')
   })
 })
 
