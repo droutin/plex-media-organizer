@@ -29,6 +29,46 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
   test('parses an empty log (header only) to an empty array', () => {
     expect(parseCsvLog(writeCsvLog([]))).toEqual([])
   })
+
+  test('prevents CSV formula injection by prefixing = with apostrophe', () => {
+    const rowWithEq: PlanRow = { ...sampleRow, source: '=SUM(1+1).mkv' }
+    const csv = writeCsvLog([rowWithEq])
+    expect(csv).toContain("'=SUM(1+1)")
+    const [parsedRow] = parseCsvLog(csv)
+    expect(parsedRow.source).toBe('=SUM(1+1).mkv')
+  })
+
+  test('prevents CSV formula injection by prefixing + with apostrophe', () => {
+    const rowWithPlus: PlanRow = { ...sampleRow, destination: '+1+1' }
+    const csv = writeCsvLog([rowWithPlus])
+    expect(csv).toContain("'+1+1")
+    const [parsedRow] = parseCsvLog(csv)
+    expect(parsedRow.destination).toBe('+1+1')
+  })
+
+  test('prevents CSV formula injection by prefixing - with apostrophe', () => {
+    const rowWithMinus: PlanRow = { ...sampleRow, reason: '-2+5' }
+    const csv = writeCsvLog([rowWithMinus])
+    expect(csv).toContain("'-2+5")
+    const [parsedRow] = parseCsvLog(csv)
+    expect(parsedRow.reason).toBe('-2+5')
+  })
+
+  test('does not modify values starting with apostrophe not followed by formula chars', () => {
+    const rowWithApos: PlanRow = { ...sampleRow, source: "'twas a good movie.mkv" }
+    const csv = writeCsvLog([rowWithApos])
+    expect(csv).toContain("'twas")
+    const [parsedRow] = parseCsvLog(csv)
+    expect(parsedRow.source).toBe("'twas a good movie.mkv")
+  })
+
+  test('prevents @-based formula injection', () => {
+    const rowWithAt: PlanRow = { ...sampleRow, reason: '@SUM(A1:A10)' }
+    const csv = writeCsvLog([rowWithAt])
+    expect(csv).toContain("'@SUM")
+    const [parsedRow] = parseCsvLog(csv)
+    expect(parsedRow.reason).toBe('@SUM(A1:A10)')
+  })
 })
 
 describe('saveRunLog / readRunLog / listRunLogs', () => {

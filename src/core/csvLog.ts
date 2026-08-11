@@ -22,6 +22,13 @@ function escapeCsvField(value: string): string {
   return value
 }
 
+function prefixFormulaInjection(value: string): string {
+  if (/^[=+\-@]/.test(value)) {
+    return `'${value}`
+  }
+  return value
+}
+
 function rowToFields(row: PlanRow): string[] {
   return [
     row.runId,
@@ -39,7 +46,7 @@ function rowToFields(row: PlanRow): string[] {
 
 export function writeCsvLog(rows: PlanRow[]): string {
   const header = CSV_COLUMNS.join(',')
-  const lines = rows.map((row) => rowToFields(row).map(escapeCsvField).join(','))
+  const lines = rows.map((row) => rowToFields(row).map(prefixFormulaInjection).map(escapeCsvField).join(','))
   return [header, ...lines].join('\r\n') + '\r\n'
 }
 
@@ -99,6 +106,13 @@ function parseCsvText(text: string): string[][] {
   return rows
 }
 
+function unstripFormulaInjection(value: string): string {
+  if (/^'[=+\-@]/.test(value)) {
+    return value.slice(1)
+  }
+  return value
+}
+
 export function parseCsvLog(text: string): PlanRow[] {
   const rows = parseCsvText(text)
   if (rows.length === 0) return []
@@ -111,11 +125,11 @@ export function parseCsvLog(text: string): PlanRow[] {
       mode: (fields[2] ?? '') as PlanRow['mode'],
       action: (fields[3] ?? '') as PlanRow['action'],
       mediaType: (fields[4] ?? '') as PlanRow['mediaType'],
-      source: fields[5] ?? '',
-      destination: fields[6] ?? '',
+      source: unstripFormulaInjection(fields[5] ?? ''),
+      destination: unstripFormulaInjection(fields[6] ?? ''),
       status: (fields[7] ?? '') as PlanRow['status'],
       confidence: (fields[8] ?? '') as PlanRow['confidence'],
-      reason: fields[9] ?? '',
+      reason: unstripFormulaInjection(fields[9] ?? ''),
     }))
 }
 
