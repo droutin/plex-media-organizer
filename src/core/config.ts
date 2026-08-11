@@ -1,0 +1,96 @@
+import { readFile, stat } from 'node:fs/promises'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { z } from 'zod'
+
+const ConfigSchema = z.object({
+  sourcePath: z.string(),
+  moviesPath: z.string(),
+  tvShowsPath: z.string(),
+  unmatchedPath: z.string().optional().default(''),
+  logsPath: z.string().optional().default('.\\logs'),
+  contentType: z.enum(['Auto', 'Movies', 'TV']).optional().default('Auto'),
+  includeSidecars: z.boolean().optional().default(true),
+  includeExactArtworkSidecars: z.boolean().optional().default(true),
+  keepQualityTags: z.boolean().optional().default(true),
+  skipSamples: z.boolean().optional().default(true),
+  minimumVideoSizeMB: z.number().optional().default(20),
+  moveUnmatched: z.boolean().optional().default(false),
+  removeEmptyFolders: z.boolean().optional().default(false),
+})
+
+export interface ResolvedConfig {
+  sourcePath: string
+  moviesPath: string
+  tvShowsPath: string
+  unmatchedPath: string
+  logsPath: string
+  contentType: 'Auto' | 'Movies' | 'TV'
+  includeSidecars: boolean
+  includeExactArtworkSidecars: boolean
+  keepQualityTags: boolean
+  skipSamples: boolean
+  minimumVideoSizeMB: number
+  moveUnmatched: boolean
+  removeEmptyFolders: boolean
+}
+
+function expandEnvironmentVariables(value: string): string {
+  return value.replace(/%([^%]+)%/g, (match, name) => process.env[name] ?? match)
+}
+
+function resolveConfiguredPath(pathValue: string, baseDirectory: string): string {
+  const expanded = expandEnvironmentVariables(pathValue.trim())
+  if (expanded.includes('CHANGE_ME')) {
+    throw new Error(`V konfigurácii zostal zástupný text CHANGE_ME: ${pathValue}`)
+  }
+  if (isAbsolute(expanded)) return resolve(expanded)
+  return resolve(join(baseDirectory, expanded))
+}
+
+export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
+  let configStat
+  try {
+    configStat = await stat(configPath)
+  } catch {
+    throw new Error(`Konfiguračný súbor neexistuje: ${configPath}`)
+  }
+  if (!configStat.isFile()) {
+    throw new Error(`Konfiguračný súbor neexistuje: ${configPath}`)
+  }
+
+  const raw: unknown = JSON.parse(await readFile(configPath, 'utf8'))
+  const parsed = ConfigSchema.parse(raw)
+  const configDirectory = dirname(resolve(configPath))
+
+  const unmatchedPath =
+    parsed.unmatchedPath.trim() === '' ? '' : resolveConfiguredPath(parsed.unmatchedPath, configDirectory)
+
+  if (parsed.moveUnmatched && unmatchedPath === '') {
+    throw new Error('moveUnmatched=true vyžaduje nastavený unmatchedPath.')
+  }
+
+  const resolved: ResolvedConfig = {
+    sourcePath: resolveConfiguredPath(parsed.sourcePath, configDirectory),
+    moviesPath: resolveConfiguredPath(parsed.moviesPath, configDirectory),
+    tvShowsPath: resolveConfiguredPath(parsed.tvShowsPath, configDirectory),
+    unmatchedPath,
+    logsPath: resolveConfiguredPath(parsed.logsPath, configDirectory),
+    contentType: parsed.contentType,
+    includeSidecars: parsed.includeSidecars,
+    includeExactArtworkSidecars: parsed.includeExactArtworkSidecars,
+    keepQualityTags: parsed.keepQualityTags,
+    skipSamples: parsed.skipSamples,
+    minimumVideoSizeMB: parsed.minimumVideoSizeMB,
+    moveUnmatched: parsed.moveUnmatched,
+    removeEmptyFolders: parsed.removeEmptyFolders,
+  }
+
+  try {
+    const sourceStat = await stat(resolved.sourcePath)
+    if (!sourceStat.isDirectory()) throw new Error()
+  } catch {
+    throw new Error(`Zdrojový priečinok neexistuje: ${resolved.sourcePath}`)
+  }
+
+  return resolved
+}
