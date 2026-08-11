@@ -1,0 +1,180 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
+import type { ResolvedConfig } from './config.ts'
+import type { SourceFile } from './parseTvEpisode.ts'
+
+function baseConfig(overrides: Partial<ResolvedConfig> = {}): ResolvedConfig {
+  return {
+    sourcePath: 'C:\\Inbox',
+    moviesPath: 'C:\\Library\\Movies',
+    tvShowsPath: 'C:\\Library\\TV Shows',
+    unmatchedPath: '',
+    logsPath: 'C:\\Inbox\\logs',
+    contentType: 'Auto',
+    includeSidecars: true,
+    includeExactArtworkSidecars: true,
+    keepQualityTags: true,
+    skipSamples: true,
+    minimumVideoSizeMB: 20,
+    moveUnmatched: false,
+    removeEmptyFolders: false,
+    ...overrides,
+  }
+}
+
+function sourceFile(overrides: Partial<SourceFile>): SourceFile {
+  return {
+    fullPath: 'C:\\Inbox\\file.mkv',
+    directoryName: 'C:\\Inbox',
+    baseName: 'file',
+    extension: '.mkv',
+    sizeBytes: 2_000_000_000,
+    ...overrides,
+  }
+}
+
+function run(input: Partial<ComputePlanInput> & { allFiles: SourceFile[] }) {
+  return computePlan({
+    config: baseConfig(),
+    runId: '20260101-120000',
+    timestamp: '2026-01-01T12:00:00',
+    mode: 'Preview',
+    destinationExists: () => false,
+    ...input,
+  })
+}
+
+describe('computePlan', () => {
+  test('plans a movie move to the Plex-convention path', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Inbox\\Inception.2010.1080p.BluRay.x264-GROUP.mkv',
+      baseName: 'Inception.2010.1080p.BluRay.x264-GROUP',
+    })
+    const [row] = run({ allFiles: [file] })
+    expect(row?.status).toBe('Planned')
+    expect(row?.mediaType).toBe('Movie')
+    expect(row?.destination).toBe(
+      'C:\\Library\\Movies\\Inception (2010)\\Inception (2010) [1080p BluRay x264].mkv',
+    )
+  })
+
+  test('plans a TV episode move into its season folder', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Inbox\\Some Show S01E02.mkv',
+      baseName: 'Some Show S01E02',
+    })
+    const [row] = run({ allFiles: [file] })
+    expect(row?.mediaType).toBe('TV')
+    expect(row?.destination).toContain('C:\\Library\\TV Shows\\Some Show\\Season 01\\')
+  })
+
+  test('skips a sample video under the size threshold', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Inbox\\movie.2020.sample.mkv',
+      baseName: 'movie.2020.sample',
+      sizeBytes: 10_000_000,
+    })
+    const [row] = run({ allFiles: [file] })
+    expect(row?.status).toBe('Skipped')
+  })
+
+  test('marks an unparseable file NeedsReview when moveUnmatched is off', () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\random.mkv', baseName: 'random' })
+    const [row] = run({ allFiles: [file] })
+    expect(row?.status).toBe('NeedsReview')
+    expect(row?.destination).toBe('')
+  })
+
+  test('plans an unmatched-bucket move when moveUnmatched is on', () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\random.mkv', baseName: 'random' })
+    const [row] = run({
+      allFiles: [file],
+      config: baseConfig({ moveUnmatched: true, unmatchedPath: 'C:\\Library\\_Needs Review' }),
+    })
+    expect(row?.status).toBe('Planned')
+    expect(row?.action).toBe('MoveUnmatched')
+    expect(row?.destination).toBe('C:\\Library\\_Needs Review\\Unmatched\\random.mkv')
+  })
+
+  test('marks a file already at its target path AlreadyCorrect', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Library\\Movies\\Inception (2010)\\Inception (2010).mkv',
+      directoryName: 'C:\\Library\\Movies\\Inception (2010)',
+      baseName: 'Inception.2010',
+    })
+    const [row] = run({
+      allFiles: [file],
+      config: baseConfig({ sourcePath: 'C:\\Library\\Movies', keepQualityTags: false }),
+    })
+    expect(row?.status).toBe('AlreadyCorrect')
+  })
+
+  test('flags a conflict when the destination already exists on disk', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Inbox\\Inception.2010.mkv',
+      baseName: 'Inception.2010',
+    })
+    const [row] = run({ allFiles: [file], destinationExists: () => true })
+    expect(row?.status).toBe('Conflict')
+  })
+
+  test('flags a conflict when two files plan the same destination', () => {
+    const fileA = sourceFile({ fullPath: 'C:\\Inbox\\a\\Inception.2010.mkv', directoryName: 'C:\\Inbox\\a', baseName: 'Inception.2010' })
+    const fileB = sourceFile({ fullPath: 'C:\\Inbox\\b\\Inception.2010.mkv', directoryName: 'C:\\Inbox\\b', baseName: 'Inception.2010' })
+    const rows = run({ allFiles: [fileA, fileB] })
+    expect(rows[0]?.status).toBe('Planned')
+    expect(rows[1]?.status).toBe('Conflict')
+  })
+
+  test('excludes files already under the configured movies destination', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Library\\Movies\\Inception (2010)\\Inception (2010).mkv',
+      directoryName: 'C:\\Library\\Movies\\Inception (2010)',
+      baseName: 'Inception (2010)',
+    })
+    const rows = run({ allFiles: [file] })
+    expect(rows).toHaveLength(0)
+  })
+
+  test('plans a matching subtitle sidecar alongside its video', () => {
+    const video = sourceFile({
+      fullPath: 'C:\\Inbox\\Inception.2010.mkv',
+      baseName: 'Inception.2010',
+    })
+    const subtitle = sourceFile({
+      fullPath: 'C:\\Inbox\\Inception.2010.en.srt',
+      baseName: 'Inception.2010.en',
+      extension: '.srt',
+    })
+    const rows = run({ allFiles: [video, subtitle] })
+    const sidecarRow = rows.find((row) => row.action === 'MoveSidecar')
+    expect(sidecarRow?.status).toBe('Planned')
+    expect(sidecarRow?.destination).toBe('C:\\Library\\Movies\\Inception (2010)\\Inception (2010).en.srt')
+  })
+})
+
+describe('scanSourceFiles', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-scan-'))
+    await mkdir(join(dir, 'Show', 'Season 01'), { recursive: true })
+    await writeFile(join(dir, 'Inception.2010.mkv'), '')
+    await writeFile(join(dir, 'Show', 'Season 01', 'Show.S01E01.mkv'), '')
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  test('recursively lists every file with size and split name/extension', async () => {
+    const files = await scanSourceFiles(dir)
+    expect(files).toHaveLength(2)
+    const nested = files.find((file) => file.baseName === 'Show.S01E01')
+    expect(nested?.extension).toBe('.mkv')
+    expect(nested?.directoryName).toBe(join(dir, 'Show', 'Season 01'))
+  })
+})
