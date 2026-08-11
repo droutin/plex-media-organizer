@@ -46,7 +46,19 @@ function rowToFields(row: PlanRow): string[] {
 
 export function writeCsvLog(rows: PlanRow[]): string {
   const header = CSV_COLUMNS.join(',')
-  const lines = rows.map((row) => rowToFields(row).map(prefixFormulaInjection).map(escapeCsvField).join(','))
+  const lines = rows.map((row) => {
+    const fields = rowToFields(row)
+    return fields
+      .map((field, index) => {
+        // Only apply prefixFormulaInjection to source (5), destination (6), and reason (9)
+        if (index === 5 || index === 6 || index === 9) {
+          return prefixFormulaInjection(field)
+        }
+        return field
+      })
+      .map(escapeCsvField)
+      .join(',')
+  })
   return [header, ...lines].join('\r\n') + '\r\n'
 }
 

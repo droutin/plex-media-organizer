@@ -69,6 +69,15 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const [parsedRow] = parseCsvLog(csv)
     expect(parsedRow.reason).toBe('@SUM(A1:A10)')
   })
+
+  test('handles formula injection trigger char combined with comma in field', () => {
+    const rowWithTriggerAndComma: PlanRow = { ...sampleRow, source: '=Document, Jan 2026.mkv' }
+    const csv = writeCsvLog([rowWithTriggerAndComma])
+    // Should have both the formula injection prefix and CSV quoting
+    expect(csv).toContain("\"'=Document, Jan 2026.mkv\"")
+    const [parsedRow] = parseCsvLog(csv)
+    expect(parsedRow.source).toBe('=Document, Jan 2026.mkv')
+  })
 })
 
 describe('saveRunLog / readRunLog / listRunLogs', () => {
