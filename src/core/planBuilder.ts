@@ -4,7 +4,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
-import { isUnderPath, stripTrailingSep } from './paths.ts'
+import { isUnderPath, samePath } from './paths.ts'
 import type { PlanRow, RunMode } from './types.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
@@ -49,7 +49,7 @@ function groupByDirectory(files: SourceFile[]): Map<string, SourceFile[]> {
 
 function isExcluded(file: SourceFile, excludedRoots: string[], sourcePath: string): boolean {
   for (const root of excludedRoots) {
-    const rootIsSource = stripTrailingSep(root).toLowerCase() === stripTrailingSep(sourcePath).toLowerCase()
+    const rootIsSource = samePath(root, sourcePath)
     if (!rootIsSource && isUnderPath(file.fullPath, root)) return true
   }
   return false
@@ -130,7 +130,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
         ? join(config.tvShowsPath, parsed.folderName, parsed.seasonFolder)
         : join(config.moviesPath, parsed.folderName)
     const targetPath = join(targetDirectory, parsed.targetBaseName + file.extension)
-    const isSamePath = stripTrailingSep(file.fullPath).toLowerCase() === stripTrailingSep(targetPath).toLowerCase()
+    const isSamePath = samePath(file.fullPath, targetPath)
     const targetBaseNameNoExt = basename(targetPath, file.extension)
 
     if (isSamePath) {
