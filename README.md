@@ -1,0 +1,157 @@
+# Plex Media Organizer pre Windows
+
+Konzervatívny PowerShell skript, ktorý rekurzívne prejde zdrojový priečinok,
+rozpozná filmy a seriály podľa názvu a pripraví ich do štruktúry odporúčanej
+Plexom.
+
+## Čo vytvára
+
+### Film
+
+```text
+Movies/
+└── Dune Part Two (2024)/
+    ├── Dune Part Two (2024) [2160p WEB-DL x265 HDR].mkv
+    └── Dune Part Two (2024) [2160p WEB-DL x265 HDR].sk.srt
+```
+
+### Seriál
+
+```text
+TV Shows/
+└── The Last of Us (2023)/
+    └── Season 01/
+        ├── The Last of Us (2023) - S01E01 - When You're Lost in the Darkness [1080p WEB-DL].mkv
+        └── The Last of Us (2023) - S01E01 - When You're Lost in the Darkness [1080p WEB-DL].sk.forced.srt
+```
+
+Plex odporúča:
+- samostatný priečinok pre každý film,
+- názov filmu vo formáte `Title (Year)`,
+- seriál v samostatnom priečinku, ideálne s rokom,
+- sezóny v anglicky pomenovaných priečinkoch `Season 01`,
+- epizódy vo formáte `Show (Year) - S01E01 - Episode title.ext`,
+- oddelené koreňové priečinky/knižnice pre filmy a seriály.
+
+Oficiálne návody:
+- https://support.plex.tv/articles/naming-and-organizing-your-movie-media-files/
+- https://support.plex.tv/articles/naming-and-organizing-your-tv-show-files/
+- https://support.plex.tv/articles/200471133-adding-local-subtitles-to-your-media/
+
+## Bezpečnostný model
+
+Skript je predvolene **dry-run**:
+
+- `preview.cmd` nič nepresúva,
+- každý návrh zapíše do CSV v `logs`,
+- `apply.cmd` vyžaduje napísať `APPLY`,
+- existujúce súbory nikdy neprepíše,
+- posledný aplikovaný beh sa dá vrátiť cez undo skripty.
+
+Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
+zaručiť na 100 %, najmä pri netypických release názvoch.
+
+## Nastavenie
+
+Otvori `organizer.config.json` a uprav:
+
+```json
+{
+  "sourcePath": "D:\\Downloads\\Media",
+  "moviesPath": "D:\\Media\\Movies",
+  "tvShowsPath": "D:\\Media\\TV Shows",
+  "unmatchedPath": "D:\\Media\\_Needs Review"
+}
+```
+
+Cesty môžu byť absolútne alebo relatívne k priečinku skriptu. Dodané relatívne
+cesty sú pripravené na bezpečný test v tomto priečinku.
+
+Skript podporuje aj organizovanie na mieste. Napríklad pri samostatnej filmovej
+knižnici môže byť `sourcePath` aj `moviesPath` rovnaký; najprv však vždy použi
+náhľad.
+
+### Dôležité nastavenia
+
+- `contentType`: `Auto`, `Movies` alebo `TV`
+- `includeSidecars`: presunie externé titulky
+- `includeExactArtworkSidecars`: presunie `.nfo`, `.xml`, `.jpg`, `.png`, iba ak
+  majú presne rovnaký základ názvu ako video
+- `keepQualityTags`: ponechá technické informácie v hranatých zátvorkách
+- `moveUnmatched`: predvolene `false`; nejasné súbory zostanú na mieste
+- `removeEmptyFolders`: predvolene `false`; prázdne zdrojové priečinky nemaže
+
+## Použitie
+
+1. Uprav `organizer.config.json`.
+2. Spusti `preview.cmd`.
+3. Otvor najnovší CSV súbor v `logs`.
+4. Skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
+5. Až potom spusti `apply.cmd` a napíš `APPLY`.
+6. V Plexe spusti `Scan Library Files`.
+
+## Rozpoznávanie
+
+### Seriály
+
+Podporované vzory:
+
+```text
+Show.Name.S01E02.mkv
+Show Name S01E02E03.mkv
+Show Name S01E02-E03.mkv
+Show.Name.1x02.mkv
+```
+
+Ak názov súboru obsahuje len `S01E02.mkv`, skript skúsi názov seriálu z
+nadradeného priečinka. Ak je súbor v `Season 01`, použije priečinok nad ním.
+
+### Filmy
+
+Skript vyžaduje rok v názve súboru alebo nadradeného priečinka:
+
+```text
+Dune.Part.Two.2024.2160p.WEB-DL.mkv
+Dune Part Two (2024)/movie.mkv
+```
+
+Súbor bez roku zámerne neháda a označí ho ako `NeedsReview`.
+
+### Titulky
+
+Titulky musia začínať rovnakým základom názvu ako video:
+
+```text
+Movie.2024.mkv
+Movie.2024.sk.srt
+Movie.2024.en.forced.srt
+```
+
+Jazykové a `forced`/`sdh` prípony zostanú zachované.
+
+## Undo
+
+- `undo-latest-preview.cmd`: ukáže, čo by vrátil posledný aplikovaný beh.
+- `undo-latest-apply.cmd`: po potvrdení `UNDO` presuny reálne vráti.
+- Konkrétny log môžeš použiť ručne:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\undo-from-log.ps1 `
+  -LogPath .\logs\plex-organizer-YYYYMMDD-HHMMSS-apply.csv `
+  -Apply
+```
+
+Undo neprepisuje súbory. Ak pôvodná cesta už existuje, operáciu preskočí ako
+konflikt.
+
+## Čo skript zámerne nerobí
+
+- nehľadá metadáta online a nepotrebuje API kľúč,
+- neurčuje správne poradie epizód medzi TMDb/TVDB,
+- neprepisuje video tagy ani obsah súboru,
+- nehýbe všeobecnými obrázkami `poster.jpg`, `fanart.jpg` a podobne,
+- nemaže zdrojové priečinky, pokiaľ to výslovne nezapneš,
+- neorganizuje hudbu.
+
+Pri zložitejších názvoch nechaj `moveUnmatched=false`, uprav názov ručne a
+spusti náhľad znova.

@@ -1,0 +1,16 @@
+{
+  "_comment": "Najprv uprav cesty. Relativne cesty sa pocitaju od tohto suboru.",
+  "sourcePath": ".\\inbox",
+  "moviesPath": ".\\library\\Movies",
+  "tvShowsPath": ".\\library\\TV Shows",
+  "unmatchedPath": ".\\library\\_Needs Review",
+  "logsPath": ".\\logs",
+  "contentType": "Auto",
+  "includeSidecars": true,
+  "includeExactArtworkSidecars": true,
+  "keepQualityTags": true,
+  "skipSamples": true,
+  "minimumVideoSizeMB": 20,
+  "moveUnmatched": false,
+  "removeEmptyFolders": false
+}
