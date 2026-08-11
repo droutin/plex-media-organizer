@@ -1,0 +1,144 @@
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { PlanRow } from './types.ts'
+
+const CSV_COLUMNS = [
+  'RunId',
+  'Timestamp',
+  'Mode',
+  'Action',
+  'MediaType',
+  'Source',
+  'Destination',
+  'Status',
+  'Confidence',
+  'Reason',
+] as const
+
+function escapeCsvField(value: string): string {
+  if (/[",\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`
+  }
+  return value
+}
+
+function rowToFields(row: PlanRow): string[] {
+  return [
+    row.runId,
+    row.timestamp,
+    row.mode,
+    row.action,
+    row.mediaType,
+    row.source,
+    row.destination,
+    row.status,
+    row.confidence,
+    row.reason,
+  ]
+}
+
+export function writeCsvLog(rows: PlanRow[]): string {
+  const header = CSV_COLUMNS.join(',')
+  const lines = rows.map((row) => rowToFields(row).map(escapeCsvField).join(','))
+  return [header, ...lines].join('\r\n') + '\r\n'
+}
+
+function parseCsvText(text: string): string[][] {
+  const rows: string[][] = []
+  let field = ''
+  let row: string[] = []
+  let inQuotes = false
+  let i = 0
+  while (i < text.length) {
+    const char = text[i]!
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"'
+          i += 2
+          continue
+        }
+        inQuotes = false
+        i += 1
+        continue
+      }
+      field += char
+      i += 1
+      continue
+    }
+    if (char === '"') {
+      inQuotes = true
+      i += 1
+      continue
+    }
+    if (char === ',') {
+      row.push(field)
+      field = ''
+      i += 1
+      continue
+    }
+    if (char === '\r') {
+      i += 1
+      continue
+    }
+    if (char === '\n') {
+      row.push(field)
+      rows.push(row)
+      field = ''
+      row = []
+      i += 1
+      continue
+    }
+    field += char
+    i += 1
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field)
+    rows.push(row)
+  }
+  return rows
+}
+
+export function parseCsvLog(text: string): PlanRow[] {
+  const rows = parseCsvText(text)
+  if (rows.length === 0) return []
+  const [, ...dataRows] = rows
+  return dataRows
+    .filter((fields) => fields.length > 1 || (fields[0] ?? '') !== '')
+    .map((fields) => ({
+      runId: fields[0] ?? '',
+      timestamp: fields[1] ?? '',
+      mode: (fields[2] ?? '') as PlanRow['mode'],
+      action: (fields[3] ?? '') as PlanRow['action'],
+      mediaType: (fields[4] ?? '') as PlanRow['mediaType'],
+      source: fields[5] ?? '',
+      destination: fields[6] ?? '',
+      status: (fields[7] ?? '') as PlanRow['status'],
+      confidence: (fields[8] ?? '') as PlanRow['confidence'],
+      reason: fields[9] ?? '',
+    }))
+}
+
+export async function saveRunLog(logsPath: string, fileName: string, rows: PlanRow[]): Promise<string> {
+  await mkdir(logsPath, { recursive: true })
+  const fullPath = join(logsPath, fileName)
+  await writeFile(fullPath, writeCsvLog(rows), 'utf8')
+  return fullPath
+}
+
+export async function readRunLog(logPath: string): Promise<PlanRow[]> {
+  return parseCsvLog(await readFile(logPath, 'utf8'))
+}
+
+export async function listRunLogs(logsPath: string): Promise<string[]> {
+  let entries: string[]
+  try {
+    entries = await readdir(logsPath)
+  } catch {
+    return []
+  }
+  return entries
+    .filter((name) => name.startsWith('plex-organizer-') && name.endsWith('.csv'))
+    .sort((a, b) => b.localeCompare(a))
+    .map((name) => join(logsPath, name))
+}
