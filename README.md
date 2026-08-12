@@ -173,7 +173,7 @@ konflikt.
 
 ## Čo nástroj zámerne nerobí
 
-- nehľadá metadáta online a nepotrebuje API kľúč,
+- bez TMDb kľúča nehľadá metadáta online a nepotrebuje žiadny API kľúč,
 - neurčuje správne poradie epizód medzi TMDb/TVDB,
 - neprepisuje video tagy ani obsah súboru,
 - nehýbe všeobecnými obrázkami `poster.jpg`, `fanart.jpg` a podobne,
