@@ -12,5 +12,8 @@
   "skipSamples": true,
   "minimumVideoSizeMB": 20,
   "moveUnmatched": false,
-  "removeEmptyFolders": false
+  "removeEmptyFolders": false,
+  "enableOnlineLookup": true,
+  "tmdbApiKey": "",
+  "tmdbCachePath": ".\\tmdb-cache.json"
 }

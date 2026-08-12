@@ -51,6 +51,16 @@ Nástroj je predvolene **dry-run**:
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
 zaručiť na 100 %, najmä pri netypických release názvoch.
 
+## TMDb integrácia
+
+Ak súbor nemá v názve rok vydania, alebo má slovenský/český názov, `plexorg`
+sa (keď je `enableOnlineLookup` zapnuté a `tmdbApiKey` vyplnený) opýta
+[TMDb](https://www.themoviedb.org/) na anglický názov, rok vydania a — pri
+seriáloch — aj anglický názov epizódy. Bez kľúča alebo pri výpadku siete sa
+nástroj spoľahlivo vráti k pôvodnému správaniu (lokálny parse z názvu
+súboru), nič sa nezablokuje. Kľúč si zadáš pri prvom spustení cez
+`plexorg config` (bezplatná registrácia na themoviedb.org).
+
 ## Zostavenie
 
 ```bash
@@ -95,6 +105,13 @@ vždy použi náhľad.
 - `keepQualityTags`: ponechá technické informácie v hranatých zátvorkách
 - `moveUnmatched`: predvolene `false`; nejasné súbory zostanú na mieste
 - `removeEmptyFolders`: predvolene `false`; prázdne zdrojové priečinky nemaže
+- `enableOnlineLookup`: predvolene `true`; keď je zapnuté a `tmdbApiKey` je vyplnený,
+  filmy/seriály bez roka alebo so slovenským/českým názvom sa doplnia z TMDb
+  (anglický názov, rok, názov epizódy)
+- `tmdbApiKey`: TMDb v3 API kľúč, zadarmo na https://www.themoviedb.org/settings/api;
+  prázdny kľúč = žiadne online vyhľadávanie bez ohľadu na `enableOnlineLookup`
+- `tmdbCachePath`: kam sa ukladajú výsledky vyhľadávania (30-dňová platnosť),
+  predvolene `.\tmdb-cache.json`
 
 ## Použitie
 
