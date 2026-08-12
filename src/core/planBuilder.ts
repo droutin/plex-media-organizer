@@ -6,7 +6,10 @@ import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
 import { isExcluded, SAMPLE_PATTERN, VIDEO_EXTENSIONS } from './videoFiles.ts'
-import type { PlanRow, RunMode, TitleOverride } from './types.ts'
+import type { EnrichmentProgress, PlanRow, RunMode, TitleOverride } from './types.ts'
+import { buildTitleOverrides } from './enrichment.ts'
+import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
+import { loadTmdbCache, type TmdbCache } from './tmdbCache.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
 
@@ -212,12 +215,28 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
   return plan
 }
 
+export interface BuildPlanOptions {
+  onProgress?: (progress: EnrichmentProgress) => void
+  client?: TmdbClient
+  cache?: TmdbCache
+}
+
 export async function buildPlan(
   config: ResolvedConfig,
   runId: string,
   timestamp: string,
   mode: RunMode,
+  options: BuildPlanOptions = {},
 ): Promise<PlanRow[]> {
   const allFiles = await scanSourceFiles(config.sourcePath)
-  return computePlan({ allFiles, config, runId, timestamp, mode, destinationExists: existsSync })
+
+  let titleOverrides: Map<string, TitleOverride> | undefined
+  if (config.enableOnlineLookup && config.tmdbApiKey !== '') {
+    const client = options.client ?? createTmdbClient(config.tmdbApiKey)
+    const cache = options.cache ?? (await loadTmdbCache(config.tmdbCachePath))
+    titleOverrides = await buildTitleOverrides(allFiles, config, client, cache, options.onProgress)
+    await cache.save()
+  }
+
+  return computePlan({ allFiles, config, runId, timestamp, mode, destinationExists: existsSync, titleOverrides })
 }

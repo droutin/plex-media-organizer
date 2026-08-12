@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
+import { buildPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
 import type { ResolvedConfig } from './config.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
 import type { TitleOverride } from './types.ts'
+import type { TmdbCache } from './tmdbCache.ts'
+import type { TmdbClient } from './tmdbClient.ts'
 
 function baseConfig(overrides: Partial<ResolvedConfig> = {}): ResolvedConfig {
   return {
@@ -200,5 +202,50 @@ describe('scanSourceFiles', () => {
     const nested = files.find((file) => file.baseName === 'Show.S01E01')
     expect(nested?.extension).toBe('.mkv')
     expect(nested?.directoryName).toBe(join(dir, 'Show', 'Season 01'))
+  })
+})
+
+describe('buildPlan', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-buildplan-'))
+    await writeFile(join(dir, 'Kral Lev.mkv'), '')
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  function fakeCache(): TmdbCache {
+    const store = new Map<string, unknown>()
+    return {
+      get: (key) => store.get(key),
+      set: (key, value) => {
+        store.set(key, value)
+      },
+      save: async () => {},
+    }
+  }
+
+  test('skips TMDb enrichment entirely when disabled', async () => {
+    const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview')
+    expect(plan[0]?.status).toBe('NeedsReview')
+  })
+
+  test('applies a TMDb override end-to-end when enabled with an injected client', async () => {
+    const config = baseConfig({ sourcePath: dir, enableOnlineLookup: true, tmdbApiKey: 'test-key' })
+    const client: TmdbClient = {
+      searchMovie: async () => [{ id: 1, title: 'The Lion King', releaseYear: 1994 }],
+      searchTv: async () => [],
+      getEpisodeName: async () => null,
+    }
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
+      client,
+      cache: fakeCache(),
+    })
+    expect(plan[0]?.status).toBe('Planned')
+    expect(plan[0]?.destination).toContain('The Lion King (1994)')
   })
 })
