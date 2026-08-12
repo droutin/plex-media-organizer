@@ -41,6 +41,15 @@ describe('removeReleaseNoise', () => {
   test('strips a trailing release group with no other noise token', () => {
     expect(removeReleaseNoise('Episode Title -GROUP')).toBe('Episode Title')
   })
+
+  test('strips trailing audio-track language tags', () => {
+    expect(removeReleaseNoise('House of the Dragon ENG ITA')).toBe('House of the Dragon')
+  })
+
+  test('strips a trailing MULTI/DUAL audio marker', () => {
+    expect(removeReleaseNoise('Some Movie MULTI')).toBe('Some Movie')
+    expect(removeReleaseNoise('Some Movie DUAL')).toBe('Some Movie')
+  })
 })
 
 describe('normalizeTitle', () => {

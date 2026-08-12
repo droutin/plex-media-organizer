@@ -56,7 +56,7 @@ export function parseMovie(
 
     if (localYear === null) return null
 
-    const normalized = normalizeTitle(titleRaw)
+    const normalized = normalizeTitle(removeReleaseNoise(titleRaw))
     if (normalized === 'Unknown') return null
 
     title = normalized

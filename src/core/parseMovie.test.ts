@@ -50,6 +50,11 @@ describe('parseMovie', () => {
     const result = parseMovie(file({ baseName: 'Inception.2010-trailer' }), false)
     expect(result?.targetBaseName).toBe('Inception Extra-trailer')
   })
+
+  test('strips audio-track language tags out of the title when they precede the year', () => {
+    const result = parseMovie(file({ baseName: 'Some Movie ENG ITA 2020' }), false)
+    expect(result?.title).toBe('Some Movie')
+  })
 })
 
 describe('parseMovie with a TMDb override', () => {

@@ -13,7 +13,7 @@ export function removeReleaseGroupPrefix(text: string): string {
 }
 
 const RELEASE_NOISE_PATTERN =
-  /[\s._-]+(?:2160p|1080p|1080i|720p|576p|480p|uhd|bluray|blu-ray|bdrip|brrip|web[\s._-]?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h[\s._-]?264|h[\s._-]?265|hevc|av1|hdr10\+?|hdr|dolby[\s._-]?vision|dovi|proper|repack|internal|limited|aac(?:2\.0|5\.1|7\.1)?|dts(?:-hd)?|truehd|atmos|ddp?[\s._-]?\d(?:\.\d)?)(?:[\s._-].*)?$/i
+  /[\s._-]+(?:2160p|1080p|1080i|720p|576p|480p|uhd|bluray|blu-ray|bdrip|brrip|web[\s._-]?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h[\s._-]?264|h[\s._-]?265|hevc|av1|hdr10\+?|hdr|dolby[\s._-]?vision|dovi|proper|repack|internal|limited|aac(?:2\.0|5\.1|7\.1)?|dts(?:-hd)?|truehd|atmos|ddp?[\s._-]?\d(?:\.\d)?|eng|ita|fre|fra|ger|deu|spa|multi|dual(?:[\s._-]?audio)?)(?:[\s._-].*)?$/i
 
 export function removeReleaseNoise(text: string): string {
   if (!text || text.trim() === '') return ''

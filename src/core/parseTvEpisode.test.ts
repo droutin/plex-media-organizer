@@ -79,6 +79,11 @@ describe('parseTvEpisode', () => {
   test('returns null when there is no episode pattern', () => {
     expect(parseTvEpisode(file({ baseName: 'Some Movie 2020' }), 'C:\\Inbox', false)).toBeNull()
   })
+
+  test('strips audio-track language tags out of the show title', () => {
+    const result = parseTvEpisode(file({ baseName: 'House of the Dragon ENG ITA S01E01' }), 'C:\\Inbox', false)
+    expect(result?.title).toBe('House of the Dragon')
+  })
 })
 
 describe('parseTvEpisode with a TMDb override', () => {

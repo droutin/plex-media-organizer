@@ -91,7 +91,7 @@ export function parseTvEpisode(
       year = getYearFromAncestors(file, sourceRoot)
     }
 
-    const normalized = normalizeTitle(showRaw)
+    const normalized = normalizeTitle(removeReleaseNoise(showRaw))
     if (normalized === 'Unknown') return null
     showTitle = normalized
     warning = year === null ? 'Rok seriálu sa nenašiel; Plex ho odporúča uviesť.' : ''
