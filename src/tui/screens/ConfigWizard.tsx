@@ -18,6 +18,9 @@ interface ConfigDraft {
   minimumVideoSizeMB: number
   moveUnmatched: boolean
   removeEmptyFolders: boolean
+  enableOnlineLookup: boolean
+  tmdbApiKey: string
+  tmdbCachePath: string
 }
 
 const DEFAULT_DRAFT: ConfigDraft = {
@@ -34,6 +37,9 @@ const DEFAULT_DRAFT: ConfigDraft = {
   minimumVideoSizeMB: 20,
   moveUnmatched: false,
   removeEmptyFolders: false,
+  enableOnlineLookup: true,
+  tmdbApiKey: '',
+  tmdbCachePath: '.\\tmdb-cache.json',
 }
 
 const YES_NO_OPTIONS = [
@@ -46,7 +52,14 @@ const CONTENT_TYPE_OPTIONS = [
   { label: 'Iba seriály', value: 'TV' },
 ]
 
-type TextFieldKey = 'sourcePath' | 'moviesPath' | 'tvShowsPath' | 'unmatchedPath' | 'logsPath' | 'minimumVideoSizeMB'
+type TextFieldKey =
+  | 'sourcePath'
+  | 'moviesPath'
+  | 'tvShowsPath'
+  | 'unmatchedPath'
+  | 'logsPath'
+  | 'minimumVideoSizeMB'
+  | 'tmdbApiKey'
 type BooleanFieldKey =
   | 'includeSidecars'
   | 'includeExactArtworkSidecars'
@@ -54,6 +67,7 @@ type BooleanFieldKey =
   | 'skipSamples'
   | 'moveUnmatched'
   | 'removeEmptyFolders'
+  | 'enableOnlineLookup'
 
 type WizardStep =
   | { kind: 'text'; key: TextFieldKey; label: string }
@@ -74,6 +88,12 @@ const STEPS: WizardStep[] = [
   { kind: 'text', key: 'minimumVideoSizeMB', label: 'Minimálna veľkosť videa v MB (pod ňou sa sample preskočí)' },
   { kind: 'boolean', key: 'moveUnmatched', label: 'Presúvať nerozpoznané súbory do Unmatched priečinka?' },
   { kind: 'boolean', key: 'removeEmptyFolders', label: 'Po apply zmazať prázdne priečinky v zdroji?' },
+  { kind: 'boolean', key: 'enableOnlineLookup', label: 'Hľadať anglické názvy, roky a názvy epizód online cez TMDb?' },
+  {
+    kind: 'text',
+    key: 'tmdbApiKey',
+    label: 'TMDb API kľúč (zadarmo na themoviedb.org; nechaj prázdne na vypnutie)',
+  },
 ]
 
 export interface ConfigWizardProps {
