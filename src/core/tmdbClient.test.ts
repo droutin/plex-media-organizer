@@ -20,6 +20,15 @@ function mockFetchSequence(responses: Array<{ status: number; body: unknown }>) 
   }) as unknown as typeof fetch
 }
 
+function mockFetchCapture(status: number, body: unknown): { calls: Array<[string, RequestInit | undefined]> } {
+  const captured: { calls: Array<[string, RequestInit | undefined]> } = { calls: [] }
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    captured.calls.push([url, init])
+    return new Response(JSON.stringify(body), { status })
+  }) as unknown as typeof fetch
+  return captured
+}
+
 describe('createTmdbClient', () => {
   describe('searchMovie', () => {
     test('maps TMDb results to TmdbMovieResult with a parsed release year', async () => {
@@ -111,6 +120,27 @@ describe('createTmdbClient', () => {
       mockFetchOnce(404, {})
       const client = createTmdbClient('test-key')
       expect(await client.getSeasonEpisodeNames(1399, 99)).toEqual({})
+    })
+  })
+
+  describe('authentication', () => {
+    test('sends a v3 key as the api_key query parameter, no Authorization header', async () => {
+      const capture = mockFetchCapture(200, { results: [] })
+      const client = createTmdbClient('abcdef1234567890abcdef1234567890')
+      await client.searchMovie('query', null)
+      const [url, init] = capture.calls[0]!
+      expect(url).toContain('api_key=abcdef1234567890abcdef1234567890')
+      expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBeUndefined()
+    })
+
+    test('sends a v4 Bearer token as an Authorization header, not as api_key', async () => {
+      const v4Token = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.signature-part'
+      const capture = mockFetchCapture(200, { results: [] })
+      const client = createTmdbClient(v4Token)
+      await client.searchMovie('query', null)
+      const [url, init] = capture.calls[0]!
+      expect(url).not.toContain('api_key=')
+      expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe(`Bearer ${v4Token}`)
     })
   })
 })

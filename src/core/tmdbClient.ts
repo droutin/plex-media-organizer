@@ -20,15 +20,28 @@ export interface TmdbClient {
 
 const BASE_URL = 'https://api.themoviedb.org/3'
 const EPISODE_PLACEHOLDER_PATTERN = /^Episode\s+\d+$/i
+const V4_TOKEN_PATTERN = /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/
 
 function yearFromDate(date: string | undefined): number | null {
   return date && date.length >= 4 ? Number(date.slice(0, 4)) : null
 }
 
-async function fetchJson(url: string): Promise<unknown> {
+interface TmdbAuth {
+  queryApiKey: string | null
+  headers: Record<string, string> | undefined
+}
+
+function resolveAuth(apiKey: string): TmdbAuth {
+  if (V4_TOKEN_PATTERN.test(apiKey)) {
+    return { queryApiKey: null, headers: { Authorization: `Bearer ${apiKey}` } }
+  }
+  return { queryApiKey: apiKey, headers: undefined }
+}
+
+async function fetchJson(url: string, headers: Record<string, string> | undefined): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(url)
+    response = await fetch(url, { headers })
   } catch (error) {
     throw new TmdbNetworkError(`TMDb požiadavka zlyhala: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -36,7 +49,7 @@ async function fetchJson(url: string): Promise<unknown> {
   if (response.status === 429) {
     await new Promise((resolve) => setTimeout(resolve, 500))
     try {
-      response = await fetch(url)
+      response = await fetch(url, { headers })
     } catch (error) {
       throw new TmdbNetworkError(`TMDb požiadavka zlyhala: ${error instanceof Error ? error.message : String(error)}`)
     }
@@ -50,11 +63,21 @@ async function fetchJson(url: string): Promise<unknown> {
 }
 
 export function createTmdbClient(apiKey: string): TmdbClient {
+  const auth = resolveAuth(apiKey)
+
+  function buildParams(extra: Record<string, string>): URLSearchParams {
+    const params = new URLSearchParams(extra)
+    if (auth.queryApiKey !== null) params.set('api_key', auth.queryApiKey)
+    return params
+  }
+
   return {
     async searchMovie(query, year) {
-      const params = new URLSearchParams({ api_key: apiKey, query, language: 'en-US', include_adult: 'false' })
+      const params = buildParams({ query, language: 'en-US', include_adult: 'false' })
       if (year !== null) params.set('primary_release_year', String(year))
-      const data = (await fetchJson(`${BASE_URL}/search/movie?${params}`)) as { results?: unknown[] } | null
+      const data = (await fetchJson(`${BASE_URL}/search/movie?${params}`, auth.headers)) as
+        | { results?: unknown[] }
+        | null
       const results = data?.results ?? []
       return results.map((raw) => {
         const item = raw as { id: number; title: string; release_date?: string }
@@ -63,8 +86,10 @@ export function createTmdbClient(apiKey: string): TmdbClient {
     },
 
     async searchTv(query) {
-      const params = new URLSearchParams({ api_key: apiKey, query, language: 'en-US' })
-      const data = (await fetchJson(`${BASE_URL}/search/tv?${params}`)) as { results?: unknown[] } | null
+      const params = buildParams({ query, language: 'en-US' })
+      const data = (await fetchJson(`${BASE_URL}/search/tv?${params}`, auth.headers)) as
+        | { results?: unknown[] }
+        | null
       const results = data?.results ?? []
       return results.map((raw) => {
         const item = raw as { id: number; name: string; first_air_date?: string }
@@ -73,8 +98,8 @@ export function createTmdbClient(apiKey: string): TmdbClient {
     },
 
     async getSeasonEpisodeNames(showId, season) {
-      const params = new URLSearchParams({ api_key: apiKey, language: 'en-US' })
-      const data = (await fetchJson(`${BASE_URL}/tv/${showId}/season/${season}?${params}`)) as
+      const params = buildParams({ language: 'en-US' })
+      const data = (await fetchJson(`${BASE_URL}/tv/${showId}/season/${season}?${params}`, auth.headers)) as
         | { episodes?: unknown[] }
         | null
       const episodes = data?.episodes ?? []
