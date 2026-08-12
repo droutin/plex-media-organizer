@@ -1,8 +1,8 @@
 # Plex Media Organizer pre Windows
 
-Konzervatívny PowerShell skript, ktorý rekurzívne prejde zdrojový priečinok,
-rozpozná filmy a seriály podľa názvu a pripraví ich do štruktúry odporúčanej
-Plexom.
+Konzervatívny TypeScript/Bun nástroj s interaktívnym TUI, ktorý rekurzívne
+prejde zdrojový priečinok, rozpozná filmy a seriály podľa názvu a pripraví
+ich do štruktúry odporúčanej Plexom.
 
 ## Čo vytvára
 
@@ -40,20 +40,35 @@ Oficiálne návody:
 
 ## Bezpečnostný model
 
-Skript je predvolene **dry-run**:
+Nástroj je predvolene **dry-run**:
 
-- `preview.cmd` nič nepresúva,
-- každý návrh zapíše do CSV v `logs`,
-- `apply.cmd` vyžaduje napísať `APPLY`,
+- `plexorg preview` nič nepresúva, len ukáže plán v TUI,
+- každý beh zapíše CSV log do `logs`,
+- `plexorg apply` vyžaduje potvrdenie v TUI pred reálnym presunom,
 - existujúce súbory nikdy neprepíše,
-- posledný aplikovaný beh sa dá vrátiť cez undo skripty.
+- posledný aplikovaný beh sa dá vrátiť cez `plexorg undo`.
 
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
 zaručiť na 100 %, najmä pri netypických release názvoch.
 
+## Zostavenie
+
+```bash
+bun install
+bun run build   # vytvorí plexorg.exe
+```
+
+Alebo priamo bez zostavenia:
+
+```bash
+bun run src/cli/main.ts preview
+```
+
 ## Nastavenie
 
-Otvori `organizer.config.json` a uprav:
+Prvé spustenie `plexorg preview`/`plexorg apply` bez existujúceho
+`organizer.config.json` spustí interaktívneho sprievodcu (`plexorg config`).
+Konfiguráciu vieš aj kedykoľvek prepísať ručne:
 
 ```json
 {
@@ -64,12 +79,12 @@ Otvori `organizer.config.json` a uprav:
 }
 ```
 
-Cesty môžu byť absolútne alebo relatívne k priečinku skriptu. Dodané relatívne
-cesty sú pripravené na bezpečný test v tomto priečinku.
+Cesty môžu byť absolútne alebo relatívne k priečinku, odkiaľ `plexorg`
+spúšťaš.
 
-Skript podporuje aj organizovanie na mieste. Napríklad pri samostatnej filmovej
-knižnici môže byť `sourcePath` aj `moviesPath` rovnaký; najprv však vždy použi
-náhľad.
+Nástroj podporuje aj organizovanie na mieste. Napríklad pri samostatnej
+filmovej knižnici môže byť `sourcePath` aj `moviesPath` rovnaký; najprv však
+vždy použi náhľad.
 
 ### Dôležité nastavenia
 
@@ -83,12 +98,14 @@ náhľad.
 
 ## Použitie
 
-1. Uprav `organizer.config.json`.
-2. Spusti `preview.cmd`.
-3. Otvor najnovší CSV súbor v `logs`.
-4. Skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
-5. Až potom spusti `apply.cmd` a napíš `APPLY`.
-6. V Plexe spusti `Scan Library Files`.
+1. `plexorg config` — uprav/vytvor `organizer.config.json` cez sprievodcu.
+2. `plexorg preview` — zobrazí plán bez presunu súborov.
+3. V TUI skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
+4. `plexorg apply` — zobrazí ten istý plán, po potvrdení reálne presunie
+   súbory a zapíše CSV log do `logs`.
+5. V Plexe spusti `Scan Library Files`.
+
+Každý príkaz vie prijať aj `--config <cesta>` na iný konfiguračný súbor.
 
 ## Rozpoznávanie
 
@@ -103,12 +120,12 @@ Show Name S01E02-E03.mkv
 Show.Name.1x02.mkv
 ```
 
-Ak názov súboru obsahuje len `S01E02.mkv`, skript skúsi názov seriálu z
+Ak názov súboru obsahuje len `S01E02.mkv`, nástroj skúsi názov seriálu z
 nadradeného priečinka. Ak je súbor v `Season 01`, použije priečinok nad ním.
 
 ### Filmy
 
-Skript vyžaduje rok v názve súboru alebo nadradeného priečinka:
+Nástroj vyžaduje rok v názve súboru alebo nadradeného priečinka:
 
 ```text
 Dune.Part.Two.2024.2160p.WEB-DL.mkv
@@ -131,20 +148,13 @@ Jazykové a `forced`/`sdh` prípony zostanú zachované.
 
 ## Undo
 
-- `undo-latest-preview.cmd`: ukáže, čo by vrátil posledný aplikovaný beh.
-- `undo-latest-apply.cmd`: po potvrdení `UNDO` presuny reálne vráti.
-- Konkrétny log môžeš použiť ručne:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\undo-from-log.ps1 `
-  -LogPath .\logs\plex-organizer-YYYYMMDD-HHMMSS-apply.csv `
-  -Apply
-```
+`plexorg undo` otvorí interaktívny výber CSV logu z priečinka `logs`, ukáže
+náhľad vrátenia a po potvrdení presuny reálne vráti.
 
 Undo neprepisuje súbory. Ak pôvodná cesta už existuje, operáciu preskočí ako
 konflikt.
 
-## Čo skript zámerne nerobí
+## Čo nástroj zámerne nerobí
 
 - nehľadá metadáta online a nepotrebuje API kľúč,
 - neurčuje správne poradie epizód medzi TMDb/TVDB,
