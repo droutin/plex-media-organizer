@@ -4,18 +4,14 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
-import { isUnderPath, samePath } from './paths.ts'
+import { samePath } from './paths.ts'
+import { isExcluded, SAMPLE_PATTERN, VIDEO_EXTENSIONS } from './videoFiles.ts'
 import type { PlanRow, RunMode } from './types.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
 
-const VIDEO_EXTENSIONS = new Set([
-  '.mkv', '.mp4', '.m4v', '.avi', '.mov', '.wmv', '.ts', '.m2ts',
-  '.mpg', '.mpeg', '.webm', '.flv', '.vob',
-])
 const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx', '.smi'])
 const EXACT_SIDECAR_EXTENSIONS = new Set(['.nfo', '.xml', '.jpg', '.jpeg', '.png'])
-const SAMPLE_PATTERN = /(^|[\s._-])sample($|[\s._-])/i
 
 export async function scanSourceFiles(sourcePath: string): Promise<SourceFile[]> {
   const relativePaths = await readdir(sourcePath, { recursive: true })
@@ -45,14 +41,6 @@ function groupByDirectory(files: SourceFile[]): Map<string, SourceFile[]> {
     else map.set(key, [file])
   }
   return map
-}
-
-function isExcluded(file: SourceFile, excludedRoots: string[], sourcePath: string): boolean {
-  for (const root of excludedRoots) {
-    const rootIsSource = samePath(root, sourcePath)
-    if (!rootIsSource && isUnderPath(file.fullPath, root)) return true
-  }
-  return false
 }
 
 interface MappingEntry {
