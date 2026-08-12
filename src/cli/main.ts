@@ -11,6 +11,7 @@ import type { PlanRow, RunMode } from '../core/types.ts'
 import { ApplyProgress } from '../tui/screens/ApplyProgress.tsx'
 import { ConfigWizard } from '../tui/screens/ConfigWizard.tsx'
 import { PlanReview } from '../tui/screens/PlanReview.tsx'
+import { TmdbLookupProgress } from '../tui/screens/TmdbLookupProgress.tsx'
 import { UndoPicker } from '../tui/screens/UndoPicker.tsx'
 
 function defaultConfigPath(): string {
@@ -56,6 +57,23 @@ async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: s
   await waitUntilExit()
 }
 
+async function runTmdbLookup(config: ResolvedConfig, runId: string, timestamp: string, mode: RunMode): Promise<PlanRow[]> {
+  return new Promise((resolve) => {
+    const { unmount } = render(
+      React.createElement(TmdbLookupProgress, {
+        config,
+        runId,
+        timestamp,
+        mode,
+        onDone: (plan: PlanRow[]) => {
+          unmount()
+          resolve(plan)
+        },
+      }),
+    )
+  })
+}
+
 async function runPreviewOrApply(configPath: string, mode: RunMode): Promise<void> {
   if (!existsSync(configPath)) {
     await runConfigWizard(configPath)
@@ -63,7 +81,10 @@ async function runPreviewOrApply(configPath: string, mode: RunMode): Promise<voi
   const config = await loadConfig(configPath)
   const runId = makeRunId()
   const timestamp = new Date().toISOString()
-  const plan = await buildPlan(config, runId, timestamp, mode)
+  const plan =
+    config.enableOnlineLookup && config.tmdbApiKey !== ''
+      ? await runTmdbLookup(config, runId, timestamp, mode)
+      : await buildPlan(config, runId, timestamp, mode)
   let alreadyLogged = false
 
   const { waitUntilExit, unmount } = render(
