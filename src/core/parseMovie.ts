@@ -12,31 +12,56 @@ import type { ParsedMovie } from './types.ts'
 
 const EXTRA_SUFFIX_PATTERN = /-(behindthescenes|deleted|featurette|interview|scene|short|trailer|other)$/i
 
-export function parseMovie(file: SourceFile, keepQualityTags: boolean): ParsedMovie | null {
+export interface MovieTitleOverride {
+  title: string
+  year: number
+}
+
+export function guessMovieTitle(file: SourceFile): string {
+  return normalizeTitle(removeReleaseNoise(file.baseName))
+}
+
+export function parseMovie(
+  file: SourceFile,
+  keepQualityTags: boolean,
+  override?: MovieTitleOverride,
+): ParsedMovie | null {
   const stem = file.baseName
   const yearMatch = getYearMatch(stem)
-  let titleRaw = ''
-  let year: number | null = null
-  let afterYear = ''
+  const afterYear = yearMatch ? stem.slice(yearMatch.index + yearMatch.length) : stem
 
-  if (yearMatch) {
-    year = yearMatch.year
-    titleRaw = stem.slice(0, yearMatch.index)
-    afterYear = stem.slice(yearMatch.index + yearMatch.length)
+  let title: string
+  let year: number
+  let warning = ''
+
+  if (override) {
+    title = override.title
+    year = override.year
+    warning = 'TMDb: názov a rok doplnené online.'
   } else {
-    const parentDirName = basename(file.directoryName)
-    const parentYearMatch = getYearMatch(parentDirName)
-    if (parentYearMatch) {
-      year = parentYearMatch.year
-      titleRaw = parentDirName.slice(0, parentYearMatch.index)
-      afterYear = stem
+    let titleRaw = ''
+    let localYear: number | null = null
+
+    if (yearMatch) {
+      localYear = yearMatch.year
+      titleRaw = stem.slice(0, yearMatch.index)
+    } else {
+      const parentDirName = basename(file.directoryName)
+      const parentYearMatch = getYearMatch(parentDirName)
+      if (parentYearMatch) {
+        localYear = parentYearMatch.year
+        titleRaw = parentDirName.slice(0, parentYearMatch.index)
+      }
     }
+
+    if (localYear === null) return null
+
+    const normalized = normalizeTitle(titleRaw)
+    if (normalized === 'Unknown') return null
+
+    title = normalized
+    year = localYear
   }
-
-  if (year === null) return null
-
-  const title = normalizeTitle(titleRaw)
-  if (title === 'Unknown') return null
 
   const plexTags = getPlexTags(`${file.directoryName} ${stem}`)
   const folderName = `${title} (${year})${plexTags}`
@@ -66,6 +91,6 @@ export function parseMovie(file: SourceFile, keepQualityTags: boolean): ParsedMo
     folderName: removeInvalidNameCharacters(folderName),
     targetBaseName: removeInvalidNameCharacters(targetBase),
     confidence: 'High',
-    warning: '',
+    warning,
   }
 }

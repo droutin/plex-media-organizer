@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseMovie } from './parseMovie.ts'
+import { guessMovieTitle, parseMovie } from './parseMovie.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
 
 function file(overrides: Partial<SourceFile>): SourceFile {
@@ -49,5 +49,33 @@ describe('parseMovie', () => {
   test('uses a generic extra description when the trailer segment is empty', () => {
     const result = parseMovie(file({ baseName: 'Inception.2010-trailer' }), false)
     expect(result?.targetBaseName).toBe('Inception Extra-trailer')
+  })
+})
+
+describe('parseMovie with a TMDb override', () => {
+  test('uses the override title and year, bypassing the missing-year rule', () => {
+    const result = parseMovie(file({ baseName: 'Kral Lev' }), true, { title: 'The Lion King', year: 1994 })
+    expect(result?.title).toBe('The Lion King')
+    expect(result?.year).toBe(1994)
+    expect(result?.folderName).toBe('The Lion King (1994)')
+    expect(result?.warning).toContain('TMDb')
+  })
+
+  test('still strips quality tags from the filename when an override is given', () => {
+    const result = parseMovie(file({ baseName: 'Kral Lev 1080p BluRay x264-GROUP' }), true, {
+      title: 'The Lion King',
+      year: 1994,
+    })
+    expect(result?.targetBaseName).toBe('The Lion King (1994) [1080p BluRay x264]')
+  })
+})
+
+describe('guessMovieTitle', () => {
+  test('strips release noise without requiring a year', () => {
+    expect(guessMovieTitle(file({ baseName: 'Kral Lev 1080p WEB-DL x264-GROUP' }))).toBe('Kral Lev')
+  })
+
+  test('returns the cleaned stem when there is no noise to strip', () => {
+    expect(guessMovieTitle(file({ baseName: 'Kral Lev' }))).toBe('Kral Lev')
   })
 })
