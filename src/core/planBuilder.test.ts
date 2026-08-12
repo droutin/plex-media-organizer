@@ -248,4 +248,42 @@ describe('buildPlan', () => {
     expect(plan[0]?.status).toBe('Planned')
     expect(plan[0]?.destination).toContain('The Lion King (1994)')
   })
+
+  test('applies a TMDb year and English episode name end-to-end for a real Italian release filename', async () => {
+    const config = baseConfig({ sourcePath: dir, enableOnlineLookup: true, tmdbApiKey: 'test-key' })
+    const seasonFolder = join(
+      dir,
+      'House.of.the.Dragon.S01.ITA.ENG.2160p.UHD.BluRay.x265-MeM.GP',
+    )
+    await mkdir(seasonFolder, { recursive: true })
+    await writeFile(
+      join(
+        seasonFolder,
+        'House.of.the.Dragon.S01E01.Gli.eredi.del.drago.ITA.ENG.2160p.UHD.BluRay.x265-MeM.GP.mkv',
+      ),
+      '',
+    )
+
+    const client: TmdbClient = {
+      searchMovie: async () => [],
+      searchTv: async () => [{ id: 94997, name: 'House of the Dragon', firstAirYear: 2022 }],
+      getSeasonEpisodeNames: async (_showId, season) => {
+        const names: Record<number, string> = {}
+        if (season === 1) names[1] = 'The Heirs of the Dragon'
+        return names
+      },
+    }
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
+      client,
+      cache: fakeCache(),
+    })
+
+    const row = plan.find((entry) => entry.mediaType === 'TV')
+    expect(row?.status).toBe('Planned')
+    expect(row?.destination).toContain('House of the Dragon (2022)')
+    expect(row?.destination).toContain('The Heirs of the Dragon')
+    expect(row?.destination).not.toContain('ITA')
+    expect(row?.destination).not.toContain('ENG')
+    expect(row?.destination).not.toContain('Gli eredi del drago')
+  })
 })
