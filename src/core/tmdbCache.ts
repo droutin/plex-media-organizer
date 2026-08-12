@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
@@ -35,7 +36,8 @@ export async function loadTmdbCache(cachePath: string): Promise<TmdbCache> {
       entries.set(key, { value, savedAt: Date.now() })
     },
     async save() {
-      await mkdir(dirname(cachePath), { recursive: true })
+      const cacheDir = dirname(cachePath)
+      if (!existsSync(cacheDir)) await mkdir(cacheDir, { recursive: true })
       const raw: Record<string, CacheEntry> = {}
       for (const [key, entry] of entries) raw[key] = entry
       await writeFile(cachePath, JSON.stringify(raw), 'utf8')
