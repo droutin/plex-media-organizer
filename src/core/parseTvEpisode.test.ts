@@ -80,3 +80,32 @@ describe('parseTvEpisode', () => {
     expect(parseTvEpisode(file({ baseName: 'Some Movie 2020' }), 'C:\\Inbox', false)).toBeNull()
   })
 })
+
+describe('parseTvEpisode with a TMDb override', () => {
+  test('uses the override show title and year', () => {
+    const result = parseTvEpisode(file({ baseName: 'Hra o truny S01E01' }), 'C:\\Inbox', false, {
+      title: 'Game of Thrones',
+      year: 2011,
+    })
+    expect(result?.title).toBe('Game of Thrones')
+    expect(result?.year).toBe(2011)
+    expect(result?.folderName).toBe('Game of Thrones (2011)')
+  })
+
+  test('uses the override episode title in the file name', () => {
+    const result = parseTvEpisode(file({ baseName: 'Hra o truny S01E01' }), 'C:\\Inbox', false, {
+      title: 'Game of Thrones',
+      year: 2011,
+      episodeTitle: 'Winter Is Coming',
+    })
+    expect(result?.targetBaseName).toContain('Winter Is Coming')
+  })
+
+  test('keeps the locally extracted episode title when the override has none', () => {
+    const result = parseTvEpisode(file({ baseName: 'Hra o truny S01E01 Prvy Diel' }), 'C:\\Inbox', false, {
+      title: 'Game of Thrones',
+      year: 2011,
+    })
+    expect(result?.targetBaseName).toContain('Prvy Diel')
+  })
+})

@@ -18,6 +18,12 @@ export interface SourceFile {
   sizeBytes: number
 }
 
+export interface TvTitleOverride {
+  title: string
+  year: number | null
+  episodeTitle?: string
+}
+
 const EPISODE_PATTERN =
   /^(?<show>.*?)(?:[\s._-]+)?S(?<season>\d{1,2})[\s._-]*E(?<ep1>\d{1,3})(?:[\s._-]*-?E(?<ep2>\d{1,3}))?(?<after>.*)$/i
 const ALT_EPISODE_PATTERN =
@@ -57,6 +63,7 @@ export function parseTvEpisode(
   file: SourceFile,
   sourceRoot: string,
   keepQualityTags: boolean,
+  override?: TvTitleOverride,
 ): ParsedTvEpisode | null {
   const stem = file.baseName
   const match = EPISODE_PATTERN.exec(stem) ?? ALT_EPISODE_PATTERN.exec(stem)
@@ -67,25 +74,40 @@ export function parseTvEpisode(
     showRaw = getSeriesNameFromParents(file, sourceRoot)
   }
 
-  let year: number | null = null
-  const showYearMatch = getYearMatch(showRaw)
-  if (showYearMatch) {
-    year = showYearMatch.year
-    showRaw = showRaw.slice(0, showYearMatch.index)
-  }
-  if (year === null) {
-    year = getYearFromAncestors(file, sourceRoot)
-  }
+  let showTitle: string
+  let year: number | null
+  let warning: string
 
-  const showTitle = normalizeTitle(showRaw)
-  if (showTitle === 'Unknown') return null
+  if (override) {
+    showTitle = override.title
+    year = override.year
+    warning = 'TMDb: názov doplnený online.'
+  } else {
+    const showYearMatch = getYearMatch(showRaw)
+    if (showYearMatch) {
+      year = showYearMatch.year
+      showRaw = showRaw.slice(0, showYearMatch.index)
+    } else {
+      year = getYearFromAncestors(file, sourceRoot)
+    }
+
+    const normalized = normalizeTitle(showRaw)
+    if (normalized === 'Unknown') return null
+    showTitle = normalized
+    warning = year === null ? 'Rok seriálu sa nenašiel; Plex ho odporúča uviesť.' : ''
+  }
 
   const season = Number(match.groups.season)
   const episodeStart = Number(match.groups.ep1)
   const episodeEnd = match.groups.ep2 ? Number(match.groups.ep2) : null
 
-  let episodeTitle = removeReleaseNoise((match.groups.after ?? '').replace(/^[\s._-]+|[\s._-]+$/g, ''))
-  if (episodeTitle === 'Unknown') episodeTitle = ''
+  let episodeTitle: string
+  if (override?.episodeTitle && override.episodeTitle.trim() !== '') {
+    episodeTitle = override.episodeTitle.trim()
+  } else {
+    episodeTitle = removeReleaseNoise((match.groups.after ?? '').replace(/^[\s._-]+|[\s._-]+$/g, ''))
+    if (episodeTitle === 'Unknown') episodeTitle = ''
+  }
 
   let folderTitle = showTitle
   if (year !== null) folderTitle += ` (${year})`
@@ -109,6 +131,6 @@ export function parseTvEpisode(
     seasonFolder: `Season ${pad2(season)}`,
     targetBaseName: removeInvalidNameCharacters(fileTitle),
     confidence: year !== null ? 'High' : 'Medium',
-    warning: year === null ? 'Rok seriálu sa nenašiel; Plex ho odporúča uviesť.' : '',
+    warning,
   }
 }
