@@ -21,6 +21,9 @@ function baseConfig(overrides: Partial<ResolvedConfig> = {}): ResolvedConfig {
     minimumVideoSizeMB: 20,
     moveUnmatched: false,
     removeEmptyFolders: false,
+    enableOnlineLookup: false,
+    tmdbApiKey: '',
+    tmdbCachePath: 'C:\\Inbox\\tmdb-cache.json',
     ...overrides,
   }
 }

@@ -16,6 +16,9 @@ const ConfigSchema = z.object({
   minimumVideoSizeMB: z.number().optional().default(20),
   moveUnmatched: z.boolean().optional().default(false),
   removeEmptyFolders: z.boolean().optional().default(false),
+  enableOnlineLookup: z.boolean().optional().default(true),
+  tmdbApiKey: z.string().optional().default(''),
+  tmdbCachePath: z.string().optional().default('.\\tmdb-cache.json'),
 })
 
 export interface ResolvedConfig {
@@ -32,6 +35,9 @@ export interface ResolvedConfig {
   minimumVideoSizeMB: number
   moveUnmatched: boolean
   removeEmptyFolders: boolean
+  enableOnlineLookup: boolean
+  tmdbApiKey: string
+  tmdbCachePath: string
 }
 
 function expandEnvironmentVariables(value: string): string {
@@ -83,6 +89,9 @@ export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
     minimumVideoSizeMB: parsed.minimumVideoSizeMB,
     moveUnmatched: parsed.moveUnmatched,
     removeEmptyFolders: parsed.removeEmptyFolders,
+    enableOnlineLookup: parsed.enableOnlineLookup,
+    tmdbApiKey: parsed.tmdbApiKey,
+    tmdbCachePath: resolveConfiguredPath(parsed.tmdbCachePath, configDirectory),
   }
 
   try {

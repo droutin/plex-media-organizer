@@ -65,4 +65,18 @@ describe('loadConfig', () => {
     const configPath = await writeConfig({ moveUnmatched: true })
     await expect(loadConfig(configPath)).rejects.toThrow('unmatchedPath')
   })
+
+  test('applies TMDb defaults when omitted', async () => {
+    const configPath = await writeConfig({})
+    const config = await loadConfig(configPath)
+    expect(config.enableOnlineLookup).toBe(true)
+    expect(config.tmdbApiKey).toBe('')
+    expect(config.tmdbCachePath).toBe(join(dir, 'tmdb-cache.json'))
+  })
+
+  test('resolves a relative tmdbCachePath against the config directory', async () => {
+    const configPath = await writeConfig({ tmdbCachePath: '.\\cache\\tmdb.json' })
+    const config = await loadConfig(configPath)
+    expect(config.tmdbCachePath).toBe(join(dir, 'cache', 'tmdb.json'))
+  })
 })
