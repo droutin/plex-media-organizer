@@ -186,26 +186,25 @@ export async function buildTitleOverrides(
       return
     }
 
-    const episodeTitles = new Map<string, string | null>()
-    for (const [episodeKey, episodeNeed] of show.episodes) {
-      const episodeCacheKey = `episode|${match.id}|${episodeKey}`
-      let episodeTitle = cache.get(episodeCacheKey) as string | null | undefined
-      if (episodeTitle === undefined) {
-        const fetched = await withCircuitBreaker(() =>
-          client.getEpisodeName(match.id, episodeNeed.season, episodeNeed.episode),
-        )
+    const seasonsNeeded = [...new Set([...show.episodes.values()].map((need) => need.season))]
+    const episodeNamesBySeason = new Map<number, Record<number, string>>()
+    for (const season of seasonsNeeded) {
+      const seasonCacheKey = `season|${match.id}|${season}`
+      let names = cache.get(seasonCacheKey) as Record<number, string> | undefined
+      if (names === undefined) {
+        const fetched = await withCircuitBreaker(() => client.getSeasonEpisodeNames(match.id, season))
         if (fetched === undefined) {
-          episodeTitle = null
+          names = {}
         } else {
-          episodeTitle = fetched
-          cache.set(episodeCacheKey, episodeTitle)
+          names = fetched
+          cache.set(seasonCacheKey, names)
         }
       }
-      episodeTitles.set(episodeKey, episodeTitle)
+      episodeNamesBySeason.set(season, names)
     }
 
-    for (const [episodeKey, episodeNeed] of show.episodes) {
-      const episodeTitle = episodeTitles.get(episodeKey) ?? undefined
+    for (const episodeNeed of show.episodes.values()) {
+      const episodeTitle = episodeNamesBySeason.get(episodeNeed.season)?.[episodeNeed.episode]
       for (const fileKey of episodeNeed.fileKeys) {
         overrides.set(fileKey, { kind: 'tv', title: match.name, year: match.firstAirYear, episodeTitle })
       }

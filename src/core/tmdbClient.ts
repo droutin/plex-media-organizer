@@ -15,7 +15,7 @@ export interface TmdbTvResult {
 export interface TmdbClient {
   searchMovie(query: string, year: number | null): Promise<TmdbMovieResult[]>
   searchTv(query: string): Promise<TmdbTvResult[]>
-  getEpisodeName(showId: number, season: number, episode: number): Promise<string | null>
+  getSeasonEpisodeNames(showId: number, season: number): Promise<Record<number, string>>
 }
 
 const BASE_URL = 'https://api.themoviedb.org/3'
@@ -72,14 +72,21 @@ export function createTmdbClient(apiKey: string): TmdbClient {
       })
     },
 
-    async getEpisodeName(showId, season, episode) {
+    async getSeasonEpisodeNames(showId, season) {
       const params = new URLSearchParams({ api_key: apiKey, language: 'en-US' })
-      const data = (await fetchJson(
-        `${BASE_URL}/tv/${showId}/season/${season}/episode/${episode}?${params}`,
-      )) as { name?: string } | null
-      const name = data?.name?.trim() ?? ''
-      if (name === '' || EPISODE_PLACEHOLDER_PATTERN.test(name)) return null
-      return name
+      const data = (await fetchJson(`${BASE_URL}/tv/${showId}/season/${season}?${params}`)) as
+        | { episodes?: unknown[] }
+        | null
+      const episodes = data?.episodes ?? []
+      const names: Record<number, string> = {}
+      for (const raw of episodes) {
+        const item = raw as { episode_number: number; name?: string }
+        const name = item.name?.trim() ?? ''
+        if (name !== '' && !EPISODE_PLACEHOLDER_PATTERN.test(name)) {
+          names[item.episode_number] = name
+        }
+      }
+      return names
     },
   }
 }

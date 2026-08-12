@@ -43,7 +43,7 @@ function fakeClient(overrides: Partial<TmdbClient> = {}): TmdbClient {
   return {
     searchMovie: async () => [],
     searchTv: async () => [],
-    getEpisodeName: async () => null,
+    getSeasonEpisodeNames: async () => ({}),
     ...overrides,
   }
 }
@@ -89,7 +89,7 @@ describe('buildTitleOverrides', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
     const client = fakeClient({
       searchTv: async () => [{ id: 99, name: 'Game of Thrones', firstAirYear: 2011 }],
-      getEpisodeName: async () => 'Winter Is Coming',
+      getSeasonEpisodeNames: async () => ({ 1: 'Winter Is Coming' }),
     })
     const overrides = await buildTitleOverrides([file], baseConfig(), client, fakeCache())
     expect(overrides.get('c:\\inbox|hra o truny s01e01')).toEqual({
@@ -104,24 +104,32 @@ describe('buildTitleOverrides', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
     const client = fakeClient({
       searchTv: async () => [{ id: 99, name: 'Game of Thrones', firstAirYear: 2011 }],
-      getEpisodeName: async () => null,
+      getSeasonEpisodeNames: async () => ({}),
     })
     const overrides = await buildTitleOverrides([file], baseConfig(), client, fakeCache())
     expect(overrides.get('c:\\inbox|hra o truny s01e01')?.episodeTitle).toBeUndefined()
   })
 
-  test('queries TMDb once for two episodes of the same show', async () => {
+  test('queries TMDb once for two episodes of the same show and same season', async () => {
     const fileA = sourceFile({ fullPath: 'C:\\Inbox\\Show S01E01.mkv', baseName: 'Show S01E01' })
     const fileB = sourceFile({ fullPath: 'C:\\Inbox\\Show S01E02.mkv', baseName: 'Show S01E02' })
     let searchCalls = 0
+    let seasonCalls = 0
     const client = fakeClient({
       searchTv: async () => {
         searchCalls += 1
         return [{ id: 1, name: 'Show', firstAirYear: null }]
       },
+      getSeasonEpisodeNames: async () => {
+        seasonCalls += 1
+        return { 1: 'First Episode', 2: 'Second Episode' }
+      },
     })
-    await buildTitleOverrides([fileA, fileB], baseConfig(), client, fakeCache())
+    const overrides = await buildTitleOverrides([fileA, fileB], baseConfig(), client, fakeCache())
     expect(searchCalls).toBe(1)
+    expect(seasonCalls).toBe(1)
+    expect(overrides.get('c:\\inbox|show s01e01')?.episodeTitle).toBe('First Episode')
+    expect(overrides.get('c:\\inbox|show s01e02')?.episodeTitle).toBe('Second Episode')
   })
 
   test('reuses a cached search result on a second run without calling the client again', async () => {

@@ -83,23 +83,34 @@ describe('createTmdbClient', () => {
     })
   })
 
-  describe('getEpisodeName', () => {
-    test('returns the English episode name', async () => {
-      mockFetchOnce(200, { name: 'Winter Is Coming' })
+  describe('getSeasonEpisodeNames', () => {
+    test('returns a map of episode number to English name for the whole season in one request', async () => {
+      mockFetchOnce(200, {
+        episodes: [
+          { episode_number: 1, name: 'Winter Is Coming' },
+          { episode_number: 2, name: 'The Kingsroad' },
+        ],
+      })
       const client = createTmdbClient('test-key')
-      expect(await client.getEpisodeName(1399, 1, 1)).toBe('Winter Is Coming')
+      expect(await client.getSeasonEpisodeNames(1399, 1)).toEqual({ 1: 'Winter Is Coming', 2: 'The Kingsroad' })
     })
 
-    test('returns null when TMDb has no translation (placeholder name)', async () => {
-      mockFetchOnce(200, { name: 'Episode 5' })
+    test('omits episodes with a placeholder or missing name', async () => {
+      mockFetchOnce(200, {
+        episodes: [
+          { episode_number: 1, name: 'Episode 1' },
+          { episode_number: 2 },
+          { episode_number: 3, name: 'Real Title' },
+        ],
+      })
       const client = createTmdbClient('test-key')
-      expect(await client.getEpisodeName(1399, 1, 5)).toBeNull()
+      expect(await client.getSeasonEpisodeNames(1399, 1)).toEqual({ 3: 'Real Title' })
     })
 
-    test('returns null on HTTP 404', async () => {
+    test('returns an empty map on HTTP 404', async () => {
       mockFetchOnce(404, {})
       const client = createTmdbClient('test-key')
-      expect(await client.getEpisodeName(1399, 99, 1)).toBeNull()
+      expect(await client.getSeasonEpisodeNames(1399, 99)).toEqual({})
     })
   })
 })

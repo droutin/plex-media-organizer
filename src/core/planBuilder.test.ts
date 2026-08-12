@@ -239,7 +239,7 @@ describe('buildPlan', () => {
     const client: TmdbClient = {
       searchMovie: async () => [{ id: 1, title: 'The Lion King', releaseYear: 1994 }],
       searchTv: async () => [],
-      getEpisodeName: async () => null,
+      getSeasonEpisodeNames: async () => ({}),
     }
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
       client,
