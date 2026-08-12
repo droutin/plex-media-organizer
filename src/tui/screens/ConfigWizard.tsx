@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Box, Text } from 'ink'
 import TextInput from 'ink-text-input'
 import SelectInput from 'ink-select-input'
+import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 
 interface ConfigDraft {
@@ -96,6 +97,23 @@ const STEPS: WizardStep[] = [
   },
 ]
 
+function loadInitialDraft(configPath: string): ConfigDraft {
+  if (!existsSync(configPath)) return DEFAULT_DRAFT
+  try {
+    const raw = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>
+    const draft = { ...DEFAULT_DRAFT }
+    for (const key of Object.keys(DEFAULT_DRAFT) as Array<keyof ConfigDraft>) {
+      const value = raw[key]
+      if (typeof value === typeof draft[key]) {
+        ;(draft[key] as unknown) = value
+      }
+    }
+    return draft
+  } catch {
+    return DEFAULT_DRAFT
+  }
+}
+
 export interface ConfigWizardProps {
   configPath: string
   onDone: (configPath: string) => void
@@ -103,7 +121,7 @@ export interface ConfigWizardProps {
 
 export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
   const [stepIndex, setStepIndex] = useState(0)
-  const [draft, setDraft] = useState<ConfigDraft>(DEFAULT_DRAFT)
+  const [draft, setDraft] = useState<ConfigDraft>(() => loadInitialDraft(configPath))
   const [textValue, setTextValue] = useState('')
   const [saved, setSaved] = useState(false)
 
@@ -154,11 +172,16 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
   }
 
   if (step.kind === 'select') {
+    const initialIndex = Math.max(
+      0,
+      CONTENT_TYPE_OPTIONS.findIndex((option) => option.value === draft.contentType),
+    )
     return (
       <Box flexDirection="column">
         <Text>{step.label}:</Text>
         <SelectInput
           items={CONTENT_TYPE_OPTIONS}
+          initialIndex={initialIndex}
           onSelect={(item) => void commit({ ...draft, contentType: item.value as ConfigDraft['contentType'] })}
         />
       </Box>
@@ -170,6 +193,7 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
       <Text>{step.label}:</Text>
       <SelectInput
         items={YES_NO_OPTIONS}
+        initialIndex={draft[step.key] ? 0 : 1}
         onSelect={(item) => void commit({ ...draft, [step.key]: item.value === 'true' })}
       />
     </Box>
