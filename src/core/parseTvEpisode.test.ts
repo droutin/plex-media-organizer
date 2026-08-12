@@ -84,6 +84,22 @@ describe('parseTvEpisode', () => {
     const result = parseTvEpisode(file({ baseName: 'House of the Dragon ENG ITA S01E01' }), 'C:\\Inbox', false)
     expect(result?.title).toBe('House of the Dragon')
   })
+
+  test('real-world Italian release: strips ITA/ENG/quality noise from the episode title, keeps the Italian words', () => {
+    const result = parseTvEpisode(
+      file({
+        baseName: 'House.of.the.Dragon.S01E01.Gli.eredi.del.drago.ITA.ENG.2160p.UHD.BluRay.x265-MeM.GP',
+      }),
+      'C:\\Inbox',
+      true,
+    )
+    expect(result?.title).toBe('House of the Dragon')
+    expect(result?.season).toBe(1)
+    expect(result?.episode).toBe(1)
+    expect(result?.targetBaseName).toContain('Gli eredi del drago')
+    expect(result?.targetBaseName).not.toContain('ITA')
+    expect(result?.targetBaseName).not.toContain('ENG')
+  })
 })
 
 describe('parseTvEpisode with a TMDb override', () => {
