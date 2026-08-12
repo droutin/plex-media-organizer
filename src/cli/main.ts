@@ -109,6 +109,21 @@ async function runPreviewOrApply(configPath: string, mode: RunMode): Promise<voi
   }
 }
 
+async function runDebugPlan(configPath: string): Promise<void> {
+  const config = await loadConfig(configPath)
+  const runId = makeRunId()
+  const timestamp = new Date().toISOString()
+  const plan = await buildPlan(config, runId, timestamp, 'Preview')
+
+  for (const row of plan) {
+    console.log(`[${row.status}] ${row.mediaType} ${row.source} -> ${row.destination} (${row.confidence}) ${row.reason}`)
+  }
+
+  const fileName = `plex-organizer-${runId}-debug.csv`
+  const savedPath = await saveRunLog(config.logsPath, fileName, plan)
+  console.log(`\nSpolu: ${plan.length} riadkov. CSV: ${savedPath}`)
+}
+
 async function runUndo(configPath: string): Promise<void> {
   const config = await loadConfig(configPath)
   const { waitUntilExit, unmount } = render(
@@ -134,6 +149,14 @@ program
   .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
   .action(async (options: { config: string }) => {
     await runPreviewOrApply(resolve(options.config), 'Apply')
+  })
+
+program
+  .command('debug')
+  .description('Vytvorí plán bez TUI a vypíše ho do konzoly aj CSV (na ladenie)')
+  .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
+  .action(async (options: { config: string }) => {
+    await runDebugPlan(resolve(options.config))
   })
 
 program
