@@ -119,8 +119,13 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
           value={currentValue}
           onChange={setTextValue}
           onSubmit={(value) => {
+            const parsedNumber = Number(value)
             const parsed: string | number =
-              step.key === 'minimumVideoSizeMB' ? Number(value) || draft.minimumVideoSizeMB : value
+              step.key === 'minimumVideoSizeMB'
+                ? value.trim() !== '' && !Number.isNaN(parsedNumber)
+                  ? parsedNumber
+                  : draft.minimumVideoSizeMB
+                : value
             void commit({ ...draft, [step.key]: parsed })
           }}
         />

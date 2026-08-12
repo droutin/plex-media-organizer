@@ -59,7 +59,15 @@ export function PlanReview({ rows, mode, onApply, onExit }: PlanReviewProps) {
       {confirming && (
         <ConfirmGate
           word="APPLY"
-          onConfirm={() => onApply?.(rows.filter((row) => !excludedSources.has(row.source)))}
+          onConfirm={() =>
+            onApply?.(
+              rows.map((row) =>
+                excludedSources.has(row.source)
+                  ? { ...row, status: 'Skipped' as const, reason: 'Vylúčené používateľom v náhľade.' }
+                  : row,
+              ),
+            )
+          }
           onCancel={() => setConfirming(false)}
         />
       )}

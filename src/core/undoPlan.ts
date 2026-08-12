@@ -1,5 +1,6 @@
-import { access, mkdir, rename } from 'node:fs/promises'
+import { mkdir, rename } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { pathExists } from './paths.ts'
 import type { PlanRow } from './types.ts'
 
 export interface UndoRow {
@@ -19,15 +20,6 @@ export function buildUndoPlan(logRows: PlanRow[]): UndoRow[] {
     status: 'Pending',
     reason: '',
   }))
-}
-
-async function pathExists(path: string): Promise<boolean> {
-  try {
-    await access(path)
-    return true
-  } catch {
-    return false
-  }
 }
 
 export async function checkUndoRow(row: UndoRow): Promise<UndoRow> {

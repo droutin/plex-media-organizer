@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, Text } from 'ink'
+import { Box, Text, useInput } from 'ink'
 import TextInput from 'ink-text-input'
 
 export interface ConfirmGateProps {
@@ -10,6 +10,10 @@ export interface ConfirmGateProps {
 
 export function ConfirmGate({ word, onConfirm, onCancel }: ConfirmGateProps) {
   const [value, setValue] = useState('')
+
+  useInput((_input, key) => {
+    if (key.escape) onCancel()
+  })
 
   return (
     <Box flexDirection="column">

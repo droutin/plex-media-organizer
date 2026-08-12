@@ -35,13 +35,14 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
 
   useEffect(() => {
     void listRunLogs(logsPath).then((logs) => {
-      if (logs.length === 0) {
+      const applyLogs = logs.filter((path) => path.includes('-apply.csv'))
+      if (applyLogs.length === 0) {
         setStage({ kind: 'no-logs' })
         return
       }
       setStage({
         kind: 'select-log',
-        options: logs.map((path) => ({ label: describeLogFile(path), value: path })),
+        options: applyLogs.map((path) => ({ label: describeLogFile(path), value: path })),
       })
     })
   }, [logsPath])

@@ -1,4 +1,14 @@
+import { access } from 'node:fs/promises'
 import { sep } from 'node:path'
+
+export async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export function stripTrailingSep(path: string): string {
   return path.replace(/[\\/]+$/, '')

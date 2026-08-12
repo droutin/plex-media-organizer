@@ -1,15 +1,7 @@
-import { access, mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises'
+import { mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { pathExists } from './paths.ts'
 import type { PlanRow, RunMode } from './types.ts'
-
-async function pathExists(path: string): Promise<boolean> {
-  try {
-    await access(path)
-    return true
-  } catch {
-    return false
-  }
-}
 
 export async function applyPlanRow(row: PlanRow): Promise<PlanRow> {
   if (row.status !== 'Planned') return row
