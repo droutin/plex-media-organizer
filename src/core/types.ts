@@ -59,3 +59,12 @@ export interface PlanRow {
   confidence: 'High' | 'Medium' | 'Low' | ''
   reason: string
 }
+
+export type TitleOverride =
+  | { kind: 'movie'; title: string; year: number }
+  | { kind: 'tv'; title: string; year: number | null; episodeTitle?: string }
+
+export interface EnrichmentProgress {
+  done: number
+  total: number
+}

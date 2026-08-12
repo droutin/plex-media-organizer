@@ -6,7 +6,7 @@ import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
 import { isExcluded, SAMPLE_PATTERN, VIDEO_EXTENSIONS } from './videoFiles.ts'
-import type { PlanRow, RunMode } from './types.ts'
+import type { PlanRow, RunMode, TitleOverride } from './types.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
 
@@ -59,10 +59,11 @@ export interface ComputePlanInput {
   timestamp: string
   mode: RunMode
   destinationExists: (path: string) => boolean
+  titleOverrides?: Map<string, TitleOverride>
 }
 
 export function computePlan(input: ComputePlanInput): PlanRow[] {
-  const { allFiles, config, runId, timestamp, mode, destinationExists } = input
+  const { allFiles, config, runId, timestamp, mode, destinationExists, titleOverrides } = input
   const plan: PlanRow[] = []
   const mapping = new Map<string, MappingEntry>()
   const plannedTargets = new Set<string>()
@@ -86,12 +87,19 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
       continue
     }
 
+    const override = titleOverrides?.get(`${file.directoryName}|${file.baseName}`.toLowerCase())
+
     let parsed = null
     if (config.contentType === 'TV' || config.contentType === 'Auto') {
-      parsed = parseTvEpisode(file, config.sourcePath, config.keepQualityTags)
+      const tvOverride =
+        override?.kind === 'tv'
+          ? { title: override.title, year: override.year, episodeTitle: override.episodeTitle }
+          : undefined
+      parsed = parseTvEpisode(file, config.sourcePath, config.keepQualityTags, tvOverride)
     }
     if (!parsed && (config.contentType === 'Movies' || config.contentType === 'Auto')) {
-      parsed = parseMovie(file, config.keepQualityTags)
+      const movieOverride = override?.kind === 'movie' ? { title: override.title, year: override.year } : undefined
+      parsed = parseMovie(file, config.keepQualityTags, movieOverride)
     }
 
     if (!parsed) {
