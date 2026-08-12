@@ -36,13 +36,19 @@ async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: s
       rows: rowsToApply,
       onFinished: (finishedRows: PlanRow[]) => {
         void (async () => {
-          let allRows = finishedRows
-          if (config.removeEmptyFolders) {
-            const removedRows = await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode: 'Apply' })
-            allRows = [...finishedRows, ...removedRows]
+          try {
+            let allRows = finishedRows
+            if (config.removeEmptyFolders) {
+              const removedRows = await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode: 'Apply' })
+              allRows = [...finishedRows, ...removedRows]
+            }
+            await saveRunLog(config.logsPath, `plex-organizer-${runId}-apply.csv`, allRows)
+          } catch (error) {
+            console.error(error instanceof Error ? error.message : String(error))
+            process.exitCode = 1
+          } finally {
+            unmount()
           }
-          await saveRunLog(config.logsPath, `plex-organizer-${runId}-apply.csv`, allRows)
-          unmount()
         })()
       },
     }),
