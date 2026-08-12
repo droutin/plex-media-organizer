@@ -55,6 +55,19 @@ describe('parseTvEpisode', () => {
     expect(result?.title).toBe('Some Show')
   })
 
+  test('skips a bare "S01" season folder (not just "Season 01") when falling back to the show name', () => {
+    const result = parseTvEpisode(
+      file({
+        baseName: 'S01E01 - Cartman',
+        directoryName: 'C:\\Inbox\\South Park CZ\\S01',
+        fullPath: 'C:\\Inbox\\South Park CZ\\S01\\S01E01 - Cartman.mkv',
+      }),
+      'C:\\Inbox',
+      false,
+    )
+    expect(result?.title).toBe('South Park CZ')
+  })
+
   test('falls back to an ancestor folder year when the stem has none', () => {
     const result = parseTvEpisode(
       file({

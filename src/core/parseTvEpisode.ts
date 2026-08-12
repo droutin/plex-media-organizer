@@ -28,7 +28,7 @@ const EPISODE_PATTERN =
   /^(?<show>.*?)(?:[\s._-]+)?S(?<season>\d{1,2})[\s._-]*E(?<ep1>\d{1,3})(?:[\s._-]*-?E(?<ep2>\d{1,3}))?(?<after>.*)$/i
 const ALT_EPISODE_PATTERN =
   /^(?<show>.*?)(?:[\s._-]+)?(?<season>\d{1,2})x(?<ep1>\d{1,3})(?:-(?<ep2>\d{1,3}))?(?<after>.*)$/i
-const SEASON_FOLDER_PATTERN = /^(?:Season|Series)\s*\d{1,3}$/i
+const SEASON_FOLDER_PATTERN = /^(?:Season|Series|S)\s*\d{1,3}$/i
 
 function getYearFromAncestors(file: SourceFile, sourceRoot: string): number | null {
   let directory = file.directoryName
