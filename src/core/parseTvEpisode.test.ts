@@ -65,7 +65,7 @@ describe('parseTvEpisode', () => {
       'C:\\Inbox',
       false,
     )
-    expect(result?.title).toBe('South Park CZ')
+    expect(result?.title).toBe('South Park')
   })
 
   test('falls back to an ancestor folder year when the stem has none', () => {

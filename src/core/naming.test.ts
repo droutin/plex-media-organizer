@@ -50,6 +50,10 @@ describe('removeReleaseNoise', () => {
     expect(removeReleaseNoise('Some Movie MULTI')).toBe('Some Movie')
     expect(removeReleaseNoise('Some Movie DUAL')).toBe('Some Movie')
   })
+
+  test('strips a trailing CZ/CZE language tag', () => {
+    expect(removeReleaseNoise('South Park CZ')).toBe('South Park')
+  })
 })
 
 describe('normalizeTitle', () => {
