@@ -61,7 +61,7 @@ export interface PlanRow {
 }
 
 export type TitleOverride =
-  | { kind: 'movie'; title: string; year: number }
+  | { kind: 'movie'; title: string; year: number; episodeTitle?: undefined }
   | { kind: 'tv'; title: string; year: number | null; episodeTitle?: string }
 
 export interface EnrichmentProgress {

@@ -1,0 +1,219 @@
+import type { ResolvedConfig } from './config.ts'
+import { guessMovieTitle, parseMovie } from './parseMovie.ts'
+import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
+import { TmdbNetworkError, type TmdbClient, type TmdbMovieResult, type TmdbTvResult } from './tmdbClient.ts'
+import type { TmdbCache } from './tmdbCache.ts'
+import type { EnrichmentProgress, TitleOverride } from './types.ts'
+import { selectCandidateVideoFiles } from './videoFiles.ts'
+
+type MovieSeed = { kind: 'movie'; title: string; year: number | null }
+type TvSeed = { kind: 'tv'; title: string; year: number | null; season: number; episode: number }
+type Seed = MovieSeed | TvSeed
+
+function computeSeed(file: SourceFile, config: ResolvedConfig): Seed | null {
+  if (config.contentType === 'TV' || config.contentType === 'Auto') {
+    const tv = parseTvEpisode(file, config.sourcePath, config.keepQualityTags)
+    if (tv) return { kind: 'tv', title: tv.title, year: tv.year, season: tv.season, episode: tv.episode }
+  }
+  if (config.contentType === 'Movies' || config.contentType === 'Auto') {
+    const movie = parseMovie(file, config.keepQualityTags)
+    if (movie) return { kind: 'movie', title: movie.title, year: movie.year }
+    const guess = guessMovieTitle(file)
+    if (guess !== '' && guess !== 'Unknown') return { kind: 'movie', title: guess, year: null }
+  }
+  return null
+}
+
+function fileKeyOf(file: SourceFile): string {
+  return `${file.directoryName}|${file.baseName}`.toLowerCase()
+}
+
+function pickMovieMatch(results: TmdbMovieResult[], year: number | null): TmdbMovieResult | undefined {
+  if (results.length === 0) return undefined
+  if (year !== null) {
+    const exact = results.find((result) => result.releaseYear === year)
+    if (exact) return exact
+  }
+  return results[0]
+}
+
+function pickTvMatch(results: TmdbTvResult[], year: number | null): TmdbTvResult | undefined {
+  if (results.length === 0) return undefined
+  if (year !== null) {
+    const exact = results.find((result) => result.firstAirYear === year)
+    if (exact) return exact
+  }
+  return results[0]
+}
+
+async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
+  let index = 0
+  async function worker(): Promise<void> {
+    while (index < items.length) {
+      const item = items[index]!
+      index += 1
+      await task(item)
+    }
+  }
+  const workerCount = Math.min(limit, items.length)
+  await Promise.all(Array.from({ length: workerCount }, () => worker()))
+}
+
+interface MovieGroup {
+  title: string
+  year: number | null
+  fileKeys: string[]
+}
+interface EpisodeNeed {
+  season: number
+  episode: number
+  fileKeys: string[]
+}
+interface TvGroup {
+  title: string
+  year: number | null
+  fileKeys: string[]
+  episodes: Map<string, EpisodeNeed>
+}
+
+export async function buildTitleOverrides(
+  files: SourceFile[],
+  config: ResolvedConfig,
+  client: TmdbClient,
+  cache: TmdbCache,
+  onProgress?: (progress: EnrichmentProgress) => void,
+): Promise<Map<string, TitleOverride>> {
+  const candidateFiles = selectCandidateVideoFiles(files, config)
+
+  const fileSeeds: Array<{ fileKey: string; seed: Seed }> = []
+  for (const file of candidateFiles) {
+    const seed = computeSeed(file, config)
+    if (seed) fileSeeds.push({ fileKey: fileKeyOf(file), seed })
+  }
+
+  const movieGroups = new Map<string, MovieGroup>()
+  const tvGroups = new Map<string, TvGroup>()
+
+  for (const { fileKey, seed } of fileSeeds) {
+    if (seed.kind === 'movie') {
+      const groupKey = `${seed.title.toLowerCase()}|${seed.year ?? ''}`
+      let group = movieGroups.get(groupKey)
+      if (!group) {
+        group = { title: seed.title, year: seed.year, fileKeys: [] }
+        movieGroups.set(groupKey, group)
+      }
+      group.fileKeys.push(fileKey)
+    } else {
+      const showKey = seed.title.toLowerCase()
+      let show = tvGroups.get(showKey)
+      if (!show) {
+        show = { title: seed.title, year: seed.year, fileKeys: [], episodes: new Map() }
+        tvGroups.set(showKey, show)
+      }
+      show.fileKeys.push(fileKey)
+      const episodeKey = `S${seed.season}E${seed.episode}`
+      let episodeNeed = show.episodes.get(episodeKey)
+      if (!episodeNeed) {
+        episodeNeed = { season: seed.season, episode: seed.episode, fileKeys: [] }
+        show.episodes.set(episodeKey, episodeNeed)
+      }
+      episodeNeed.fileKeys.push(fileKey)
+    }
+  }
+
+  const overrides = new Map<string, TitleOverride>()
+  let consecutiveNetworkFailures = 0
+  let circuitOpen = false
+  let done = 0
+  const total = fileSeeds.length
+  onProgress?.({ done, total })
+
+  async function withCircuitBreaker<T>(fetchFn: () => Promise<T>): Promise<T | undefined> {
+    if (circuitOpen) return undefined
+    try {
+      const result = await fetchFn()
+      consecutiveNetworkFailures = 0
+      return result
+    } catch (error) {
+      if (!(error instanceof TmdbNetworkError)) throw error
+      consecutiveNetworkFailures += 1
+      if (consecutiveNetworkFailures >= 3) circuitOpen = true
+      return undefined
+    }
+  }
+
+  await runWithConcurrency([...movieGroups.values()], 4, async (group) => {
+    const cacheKey = `movie|${group.title.toLowerCase()}|${group.year ?? ''}`
+    let results = cache.get(cacheKey) as TmdbMovieResult[] | undefined
+    if (results === undefined) {
+      const fetched = await withCircuitBreaker(() => client.searchMovie(group.title, group.year))
+      if (fetched === undefined) {
+        results = []
+      } else {
+        results = fetched
+        cache.set(cacheKey, results)
+      }
+    }
+
+    const match = pickMovieMatch(results, group.year)
+    if (match && match.releaseYear !== null) {
+      for (const fileKey of group.fileKeys) {
+        overrides.set(fileKey, { kind: 'movie', title: match.title, year: match.releaseYear })
+      }
+    }
+
+    done += group.fileKeys.length
+    onProgress?.({ done, total })
+  })
+
+  await runWithConcurrency([...tvGroups.values()], 4, async (show) => {
+    const cacheKey = `tv|${show.title.toLowerCase()}`
+    let results = cache.get(cacheKey) as TmdbTvResult[] | undefined
+    if (results === undefined) {
+      const fetched = await withCircuitBreaker(() => client.searchTv(show.title))
+      if (fetched === undefined) {
+        results = []
+      } else {
+        results = fetched
+        cache.set(cacheKey, results)
+      }
+    }
+
+    const match = pickTvMatch(results, show.year)
+    if (!match) {
+      done += show.fileKeys.length
+      onProgress?.({ done, total })
+      return
+    }
+
+    const episodeTitles = new Map<string, string | null>()
+    for (const [episodeKey, episodeNeed] of show.episodes) {
+      const episodeCacheKey = `episode|${match.id}|${episodeKey}`
+      let episodeTitle = cache.get(episodeCacheKey) as string | null | undefined
+      if (episodeTitle === undefined) {
+        const fetched = await withCircuitBreaker(() =>
+          client.getEpisodeName(match.id, episodeNeed.season, episodeNeed.episode),
+        )
+        if (fetched === undefined) {
+          episodeTitle = null
+        } else {
+          episodeTitle = fetched
+          cache.set(episodeCacheKey, episodeTitle)
+        }
+      }
+      episodeTitles.set(episodeKey, episodeTitle)
+    }
+
+    for (const [episodeKey, episodeNeed] of show.episodes) {
+      const episodeTitle = episodeTitles.get(episodeKey) ?? undefined
+      for (const fileKey of episodeNeed.fileKeys) {
+        overrides.set(fileKey, { kind: 'tv', title: match.name, year: match.firstAirYear, episodeTitle })
+      }
+    }
+
+    done += show.fileKeys.length
+    onProgress?.({ done, total })
+  })
+
+  return overrides
+}
