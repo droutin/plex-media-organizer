@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { yearFromDate } from './metadata/mediaMetadata.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from './tmdbSchemas.ts'
 import type { TmdbMovieDetails, TmdbSeason, TmdbTvDetails } from './tmdbSchemas.ts'
 
@@ -26,10 +27,6 @@ export interface TmdbClient {
 
 const BASE_URL = 'https://api.themoviedb.org/3'
 const V4_TOKEN_PATTERN = /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/
-
-function yearFromDate(date: string | undefined): number | null {
-  return date && date.length >= 4 ? Number(date.slice(0, 4)) : null
-}
 
 interface TmdbAuth {
   queryApiKey: string | null

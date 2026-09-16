@@ -95,9 +95,13 @@ const PRODUCER_JOBS: ReadonlySet<string> = new Set(['Producer'])
 const COMPOSER_JOBS: ReadonlySet<string> = new Set(['Original Music Composer', 'Music'])
 const LEADING_YEAR_PATTERN = /^(\d{4})/
 
-export function yearFromDate(date: string | null): number | null {
-  const match = date === null ? null : LEADING_YEAR_PATTERN.exec(date)
+export function yearFromDate(date: string | null | undefined): number | null {
+  const match = date == null ? null : LEADING_YEAR_PATTERN.exec(date)
   return match ? Number(match[1]) : null
+}
+
+export function hasUsableVotes(voteAverage: number | null, voteCount: number): voteAverage is number {
+  return voteAverage !== null && Number.isFinite(voteAverage) && Number.isFinite(voteCount) && voteCount > 0
 }
 
 function uniqueNames(names: string[]): string[] {

@@ -1,4 +1,4 @@
-import { yearFromDate, type EpisodeMetadata, type MediaMetadata, type MovieMetadata } from './mediaMetadata.ts'
+import { hasUsableVotes, yearFromDate, type EpisodeMetadata, type MediaMetadata, type MovieMetadata } from './mediaMetadata.ts'
 
 export type RatingStars = 1 | 2 | 3 | 4 | 5
 
@@ -33,7 +33,7 @@ const TMDB_WEB_URL = 'https://www.themoviedb.org'
 const IMDB_TITLE_URL = 'https://www.imdb.com/title'
 
 export function ratingStarsFromVotes(voteAverage: number | null, voteCount: number): RatingStars | null {
-  if (voteAverage === null || !Number.isFinite(voteAverage) || voteCount <= 0) return null
+  if (!hasUsableVotes(voteAverage, voteCount)) return null
   return Math.min(5, Math.max(1, Math.round(voteAverage / 2))) as RatingStars
 }
 

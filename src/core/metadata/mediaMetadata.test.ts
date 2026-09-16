@@ -4,6 +4,7 @@ import { loadJsonFixture } from './fixtures/fixtures.ts'
 import {
   episodeDetailsFromTmdb,
   episodeMetadataFromTmdb,
+  hasUsableVotes,
   movieMetadataFromTmdb,
   showMetadataFromTmdb,
   yearFromDate,
@@ -154,7 +155,27 @@ describe('yearFromDate', () => {
 
   test('returns null for missing or malformed dates', () => {
     expect(yearFromDate(null)).toBeNull()
+    expect(yearFromDate(undefined)).toBeNull()
     expect(yearFromDate('')).toBeNull()
     expect(yearFromDate('03/31/1999')).toBeNull()
+  })
+})
+
+describe('hasUsableVotes', () => {
+  test('accepts a finite average with at least one vote', () => {
+    expect(hasUsableVotes(8.2, 25000)).toBe(true)
+  })
+
+  test('rejects a missing or non-finite average', () => {
+    expect(hasUsableVotes(null, 10)).toBe(false)
+    expect(hasUsableVotes(Number.NaN, 10)).toBe(false)
+    expect(hasUsableVotes(Number.POSITIVE_INFINITY, 10)).toBe(false)
+  })
+
+  test('rejects zero, negative, or non-finite vote counts', () => {
+    expect(hasUsableVotes(7, 0)).toBe(false)
+    expect(hasUsableVotes(7, -3)).toBe(false)
+    expect(hasUsableVotes(7, Number.NaN)).toBe(false)
+    expect(hasUsableVotes(7, Number.POSITIVE_INFINITY)).toBe(false)
   })
 })

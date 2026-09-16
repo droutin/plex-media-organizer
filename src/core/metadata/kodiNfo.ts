@@ -1,5 +1,6 @@
 import { closeSync, existsSync, openSync, readSync } from 'node:fs'
 import {
+  hasUsableVotes,
   yearFromDate,
   type CastMember,
   type EpisodeMetadata,
@@ -58,7 +59,7 @@ function uniqueIds(ids: Array<{ type: string; value: string | number | null }>):
 }
 
 function ratings(voteAverage: number | null, voteCount: number): XmlElement[] {
-  if (voteAverage === null || !Number.isFinite(voteAverage) || voteCount <= 0) return []
+  if (!hasUsableVotes(voteAverage, voteCount)) return []
   return [
     {
       name: 'ratings',
