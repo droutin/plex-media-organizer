@@ -1,3 +1,5 @@
+import type { EpisodeMetadata, MovieMetadata } from './metadata/mediaMetadata.ts'
+
 export type MediaType = 'Movie' | 'MovieExtra' | 'TV'
 
 export interface ParsedMovie {
@@ -60,9 +62,9 @@ export interface PlanRow {
   reason: string
 }
 
-export type TitleOverride =
-  | { kind: 'movie'; title: string; year: number; episodeTitle?: undefined }
-  | { kind: 'tv'; title: string; year: number | null; episodeTitle?: string }
+export type TmdbMatch =
+  | { kind: 'movie'; title: string; year: number; metadata: MovieMetadata | null }
+  | { kind: 'tv'; title: string; year: number | null; episodeTitle?: string; metadata: EpisodeMetadata | null }
 
 export interface EnrichmentProgress {
   done: number

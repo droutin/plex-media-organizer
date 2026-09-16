@@ -6,8 +6,8 @@ import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
 import { isExcluded, SAMPLE_PATTERN, VIDEO_EXTENSIONS } from './videoFiles.ts'
-import type { EnrichmentProgress, PlanRow, RunMode, TitleOverride } from './types.ts'
-import { buildTitleOverrides } from './enrichment.ts'
+import type { EnrichmentProgress, PlanRow, RunMode, TmdbMatch } from './types.ts'
+import { matchFilesOnTmdb } from './enrichment.ts'
 import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
 import { loadTmdbCache, type TmdbCache } from './tmdbCache.ts'
 
@@ -62,11 +62,11 @@ export interface ComputePlanInput {
   timestamp: string
   mode: RunMode
   destinationExists: (path: string) => boolean
-  titleOverrides?: Map<string, TitleOverride>
+  tmdbMatches?: Map<string, TmdbMatch>
 }
 
 export function computePlan(input: ComputePlanInput): PlanRow[] {
-  const { allFiles, config, runId, timestamp, mode, destinationExists, titleOverrides } = input
+  const { allFiles, config, runId, timestamp, mode, destinationExists, tmdbMatches } = input
   const plan: PlanRow[] = []
   const mapping = new Map<string, MappingEntry>()
   const plannedTargets = new Set<string>()
@@ -90,18 +90,16 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
       continue
     }
 
-    const override = titleOverrides?.get(`${file.directoryName}|${file.baseName}`.toLowerCase())
+    const match = tmdbMatches?.get(`${file.directoryName}|${file.baseName}`.toLowerCase())
 
     let parsed = null
     if (config.contentType === 'TV' || config.contentType === 'Auto') {
       const tvOverride =
-        override?.kind === 'tv'
-          ? { title: override.title, year: override.year, episodeTitle: override.episodeTitle }
-          : undefined
+        match?.kind === 'tv' ? { title: match.title, year: match.year, episodeTitle: match.episodeTitle } : undefined
       parsed = parseTvEpisode(file, config.sourcePath, config.keepQualityTags, tvOverride)
     }
     if (!parsed && (config.contentType === 'Movies' || config.contentType === 'Auto')) {
-      const movieOverride = override?.kind === 'movie' ? { title: override.title, year: override.year } : undefined
+      const movieOverride = match?.kind === 'movie' ? { title: match.title, year: match.year } : undefined
       parsed = parseMovie(file, config.keepQualityTags, movieOverride)
     }
 
@@ -230,13 +228,13 @@ export async function buildPlan(
 ): Promise<PlanRow[]> {
   const allFiles = await scanSourceFiles(config.sourcePath)
 
-  let titleOverrides: Map<string, TitleOverride> | undefined
+  let tmdbMatches: Map<string, TmdbMatch> | undefined
   if (config.enableOnlineLookup && config.tmdbApiKey !== '') {
     const client = options.client ?? createTmdbClient(config.tmdbApiKey)
     const cache = options.cache ?? (await loadTmdbCache(config.tmdbCachePath))
-    titleOverrides = await buildTitleOverrides(allFiles, config, client, cache, options.onProgress)
+    tmdbMatches = await matchFilesOnTmdb(allFiles, config, client, cache, options.onProgress)
     await cache.save()
   }
 
-  return computePlan({ allFiles, config, runId, timestamp, mode, destinationExists: existsSync, titleOverrides })
+  return computePlan({ allFiles, config, runId, timestamp, mode, destinationExists: existsSync, tmdbMatches })
 }

@@ -6,7 +6,7 @@ import { buildPlan, computePlan, scanSourceFiles, type ComputePlanInput } from '
 import type { SourceFile } from './parseTvEpisode.ts'
 import { baseConfig } from './testing/baseConfig.ts'
 import { fakeTmdbCache, fakeTmdbClient, seasonWithEpisodeNames } from './testing/tmdbFakes.ts'
-import type { TitleOverride } from './types.ts'
+import type { TmdbMatch } from './types.ts'
 
 function sourceFile(overrides: Partial<SourceFile>): SourceFile {
   return {
@@ -140,20 +140,23 @@ describe('computePlan', () => {
 
   test('applies a movie title override, bypassing the missing-year rule', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Kral Lev.mkv', baseName: 'Kral Lev' })
-    const titleOverrides = new Map<string, TitleOverride>([
-      ['c:\\inbox|kral lev', { kind: 'movie', title: 'The Lion King', year: 1994 }],
+    const tmdbMatches = new Map<string, TmdbMatch>([
+      ['c:\\inbox|kral lev', { kind: 'movie', title: 'The Lion King', year: 1994, metadata: null }],
     ])
-    const [row] = run({ allFiles: [file], titleOverrides })
+    const [row] = run({ allFiles: [file], tmdbMatches })
     expect(row?.status).toBe('Planned')
     expect(row?.destination).toContain('The Lion King (1994)')
   })
 
   test('applies a TV title and episode-name override', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
-    const titleOverrides = new Map<string, TitleOverride>([
-      ['c:\\inbox|hra o truny s01e01', { kind: 'tv', title: 'Game of Thrones', year: 2011, episodeTitle: 'Winter Is Coming' }],
+    const tmdbMatches = new Map<string, TmdbMatch>([
+      [
+        'c:\\inbox|hra o truny s01e01',
+        { kind: 'tv', title: 'Game of Thrones', year: 2011, episodeTitle: 'Winter Is Coming', metadata: null },
+      ],
     ])
-    const [row] = run({ allFiles: [file], titleOverrides })
+    const [row] = run({ allFiles: [file], tmdbMatches })
     expect(row?.destination).toContain('Game of Thrones (2011)')
     expect(row?.destination).toContain('Winter Is Coming')
   })
