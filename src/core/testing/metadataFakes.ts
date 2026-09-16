@@ -1,0 +1,25 @@
+import { loadJsonFixture } from '../metadata/fixtures/fixtures.ts'
+import {
+  episodeMetadataFromTmdb,
+  movieMetadataFromTmdb,
+  showMetadataFromTmdb,
+  type EpisodeMetadata,
+  type MovieMetadata,
+  type ShowMetadata,
+} from '../metadata/mediaMetadata.ts'
+import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../tmdbSchemas.ts'
+
+export function matrixMetadata(): MovieMetadata {
+  return movieMetadataFromTmdb(TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')))
+}
+
+export function thronesShowMetadata(): ShowMetadata {
+  return showMetadataFromTmdb(TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')))
+}
+
+export function thronesEpisodeMetadata(firstEpisode = 1, lastEpisode: number | null = null): EpisodeMetadata {
+  const season = TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json'))
+  const metadata = episodeMetadataFromTmdb(thronesShowMetadata(), season, firstEpisode, lastEpisode)
+  if (!metadata) throw new Error(`fixture season has no episodes ${firstEpisode}-${lastEpisode}`)
+  return metadata
+}
