@@ -146,7 +146,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
 
     const metadata = match?.metadata ?? null
     const metadataNote =
-      metadataEnvironment !== undefined && parsed.mediaType !== 'MovieExtra' && metadata === null
+      metadataEnvironment !== undefined && parsed.mediaType !== 'MovieExtra' && match !== undefined && metadata === null
         ? METADATA_MISSING_NOTE
         : ''
     const organizeShowDirectory = parsed.mediaType === 'TV' ? join(config.tvShowsPath, parsed.folderName) : null

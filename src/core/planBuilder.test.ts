@@ -295,6 +295,17 @@ describe('computePlan metadata rows', () => {
     expect(rows[0]?.reason).toContain('Metadáta z TMDb nedostupné.')
   })
 
+  test('does not note missing metadata when TMDb found no match', () => {
+    const rows = run({
+      allFiles: [matrixFile],
+      config: metadataConfig,
+      tmdbMatches: new Map(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.reason).not.toContain('Metadáta z TMDb nedostupné.')
+  })
+
   test('writes nothing for a conflicting video', () => {
     const rows = run({
       allFiles: [matrixFile],
