@@ -1,0 +1,90 @@
+import { existsSync } from 'node:fs'
+import { rename, rm, writeFile } from 'node:fs/promises'
+import type { MediaMetadata, MovieMetadata, ShowMetadata } from './mediaMetadata.ts'
+import { runProcess } from './runProcess.ts'
+import { tmdbImageUrl } from './tmdbImages.ts'
+
+export interface ArtworkTarget {
+  fileName: string
+  url: string
+  hidden: boolean
+}
+
+const POSTER_FILE = 'poster.jpg'
+const FANART_FILE = 'fanart.jpg'
+// Windows Explorer uses folder.jpg as the folder thumbnail; hidden so the folder listing stays clean
+const FOLDER_FILE = 'folder.jpg'
+const SPECIALS_SEASON = 0
+const TEMPORARY_SUFFIX = '.plexorg-tmp'
+
+export class ArtworkExistsError extends Error {}
+
+function folderArtwork(posterPath: string | null, backdropPath: string | null): ArtworkTarget[] {
+  const targets: ArtworkTarget[] = []
+  if (posterPath !== null) {
+    const url = tmdbImageUrl(posterPath, 'original')
+    targets.push({ fileName: POSTER_FILE, url, hidden: false }, { fileName: FOLDER_FILE, url, hidden: true })
+  }
+  if (backdropPath !== null) {
+    targets.push({ fileName: FANART_FILE, url: tmdbImageUrl(backdropPath, 'original'), hidden: false })
+  }
+  return targets
+}
+
+export function seasonPosterFileName(season: number): string {
+  return season === SPECIALS_SEASON
+    ? 'season-specials-poster.jpg'
+    : `season${String(season).padStart(2, '0')}-poster.jpg`
+}
+
+export function movieArtworkTargets(movie: MovieMetadata): ArtworkTarget[] {
+  return folderArtwork(movie.posterPath, movie.backdropPath)
+}
+
+export function showArtworkTargets(show: ShowMetadata, seasons: number[]): ArtworkTarget[] {
+  const seasonTargets = [...new Set(seasons)]
+    .sort((a, b) => a - b)
+    .flatMap((season) => {
+      const path = show.seasonPosterPaths[season]
+      return path === undefined
+        ? []
+        : [{ fileName: seasonPosterFileName(season), url: tmdbImageUrl(path, 'original'), hidden: false }]
+    })
+  return [...folderArtwork(show.posterPath, show.backdropPath), ...seasonTargets]
+}
+
+export function coverImageUrl(metadata: MediaMetadata): string | null {
+  const path =
+    metadata.kind === 'movie'
+      ? metadata.posterPath
+      : (metadata.show.seasonPosterPaths[metadata.season] ?? metadata.show.posterPath)
+  return path === null ? null : tmdbImageUrl(path, 'w500')
+}
+
+export async function downloadImage(url: string): Promise<Uint8Array> {
+  let response: Response
+  try {
+    response = await fetch(url)
+  } catch (error) {
+    throw new Error(`Sťahovanie ${url} zlyhalo: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!response.ok) throw new Error(`Sťahovanie ${url} zlyhalo: HTTP ${response.status}`)
+  return new Uint8Array(await response.arrayBuffer())
+}
+
+export async function saveNewFile(destination: string, bytes: Uint8Array): Promise<void> {
+  const temporary = `${destination}${TEMPORARY_SUFFIX}`
+  await writeFile(temporary, bytes)
+  if (existsSync(destination)) {
+    await rm(temporary, { force: true })
+    throw new ArtworkExistsError(`Cieľ už existuje: ${destination}`)
+  }
+  await rename(temporary, destination)
+}
+
+export async function hideFile(path: string): Promise<void> {
+  const result = await runProcess('attrib', ['+h', path])
+  if (result.exitCode !== 0) {
+    throw new Error(`attrib +h zlyhal: ${(result.stdout || result.stderr).trim()}`)
+  }
+}
