@@ -11,6 +11,13 @@ export interface PlanReviewProps {
   onExit: () => void
 }
 
+const TITLES: Record<RunMode, string> = {
+  Preview: 'Preview — kontrola plánu',
+  Apply: 'Apply — kontrola plánu',
+  Tag: 'Tag — kontrola zápisu metadát',
+}
+const CONFIRM_WORDS: Record<Exclude<RunMode, 'Preview'>, string> = { Apply: 'APPLY', Tag: 'TAG' }
+
 function summarize(rows: PlanRow[]): Array<[string, number]> {
   const counts = new Map<string, number>()
   for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1)
@@ -21,11 +28,12 @@ export function PlanReview({ rows, mode, onApply, onExit }: PlanReviewProps) {
   const [excludedSources, setExcludedSources] = useState<Set<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
   const summary = useMemo(() => summarize(rows), [rows])
+  const applyMode = mode === 'Preview' ? null : mode
 
   useInput((input, key) => {
     if (confirming) return
     if (input === 'q' || key.escape) onExit()
-    if (mode === 'Apply' && input === 'a' && onApply) setConfirming(true)
+    if (applyMode !== null && input === 'a' && onApply) setConfirming(true)
   })
 
   function toggleExclude(source: string) {
@@ -39,11 +47,11 @@ export function PlanReview({ rows, mode, onApply, onExit }: PlanReviewProps) {
 
   return (
     <Box flexDirection="column">
-      <Text bold>{mode === 'Apply' ? 'Apply — kontrola plánu' : 'Preview — kontrola plánu'}</Text>
+      <Text bold>{TITLES[mode]}</Text>
       <PlanTable
         rows={rows}
         excludedSources={excludedSources}
-        onToggleExclude={mode === 'Apply' ? toggleExclude : undefined}
+        onToggleExclude={applyMode !== null ? toggleExclude : undefined}
       />
       <Box marginTop={1} flexDirection="column">
         <Text bold>Súhrn:</Text>
@@ -54,11 +62,11 @@ export function PlanReview({ rows, mode, onApply, onExit }: PlanReviewProps) {
           </Text>
         ))}
       </Box>
-      {mode === 'Apply' && !confirming && <Text dimColor>a = spustiť apply, q = koniec</Text>}
-      {mode === 'Preview' && <Text dimColor>q = koniec</Text>}
-      {confirming && (
+      {applyMode !== null && !confirming && <Text dimColor>a = spustiť zápis, medzerník = vylúčiť riadok, q = koniec</Text>}
+      {applyMode === null && <Text dimColor>q = koniec</Text>}
+      {confirming && applyMode !== null && (
         <ConfirmGate
-          word="APPLY"
+          word={CONFIRM_WORDS[applyMode]}
           onConfirm={() =>
             onApply?.(
               rows.map((row) =>

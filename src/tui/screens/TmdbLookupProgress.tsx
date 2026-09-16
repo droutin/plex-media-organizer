@@ -1,28 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Text } from 'ink'
-import { buildPlan } from '../../core/planBuilder.ts'
-import type { ResolvedConfig } from '../../core/config.ts'
-import type { PlanRow, RunMode } from '../../core/types.ts'
+import type { EnrichmentProgress, PlanRow } from '../../core/types.ts'
 
 export interface TmdbLookupProgressProps {
-  config: ResolvedConfig
-  runId: string
-  timestamp: string
-  mode: RunMode
+  loadPlan: (onProgress: (progress: EnrichmentProgress) => void) => Promise<PlanRow[]>
   onDone: (plan: PlanRow[]) => void
 }
 
-export function TmdbLookupProgress({ config, runId, timestamp, mode, onDone }: TmdbLookupProgressProps) {
-  const [progress, setProgress] = useState({ done: 0, total: 0 })
+export function TmdbLookupProgress({ loadPlan, onDone }: TmdbLookupProgressProps) {
+  const [progress, setProgress] = useState<EnrichmentProgress>({ done: 0, total: 0 })
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const plan = await buildPlan(config, runId, timestamp, mode, {
-          onProgress: (next) => {
-            if (!cancelled) setProgress(next)
-          },
+        const plan = await loadPlan((next) => {
+          if (!cancelled) setProgress(next)
         })
         if (!cancelled) onDone(plan)
       } catch (error) {

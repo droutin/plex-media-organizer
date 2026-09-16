@@ -38,20 +38,20 @@ export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) 
   }, [])
 
   const plannedCount = rows.filter((row) => row.status === 'Planned').length
-  const doneCount = results.filter((row) => row.status === 'Moved' || row.status === 'Failed' || row.status === 'Conflict').length
+  const finished = currentIndex >= rows.length
 
   return (
     <Box flexDirection="column">
-      <Text bold>Prebieha presun...</Text>
+      <Text bold>Prebieha zápis...</Text>
       <Text>
-        {Math.min(currentIndex, rows.length)} / {rows.length} spracovaných ({plannedCount} plánovaných presunov)
+        {Math.min(currentIndex, rows.length)} / {rows.length} spracovaných ({plannedCount} plánovaných operácií)
       </Text>
       {results.slice(Math.max(0, currentIndex - 8), currentIndex).map((row) => (
         <Text key={`${row.source}->${row.destination}`}>
           <StatusBadge status={row.status} /> {row.source}
         </Text>
       ))}
-      {doneCount === rows.length && <Text color="green">Hotovo.</Text>}
+      {finished && <Text color="green">Hotovo.</Text>}
     </Box>
   )
 }

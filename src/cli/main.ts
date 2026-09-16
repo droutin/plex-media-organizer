@@ -4,11 +4,11 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import React from 'react'
 import { removeEmptyFolders } from '../core/applyPlan.ts'
-import { loadConfig, type ResolvedConfig } from '../core/config.ts'
+import { loadConfig, metadataOutputsEnabled, type ResolvedConfig } from '../core/config.ts'
 import { saveRunLog } from '../core/csvLog.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
-import { buildPlan } from '../core/planBuilder.ts'
-import type { PlanRow, RunMode } from '../core/types.ts'
+import { buildPlan, buildTagPlan } from '../core/planBuilder.ts'
+import type { EnrichmentProgress, PlanRow, RunMode } from '../core/types.ts'
 import { ApplyProgress } from '../tui/screens/ApplyProgress.tsx'
 import { ConfigWizard } from '../tui/screens/ConfigWizard.tsx'
 import { PlanReview } from '../tui/screens/PlanReview.tsx'
@@ -32,7 +32,13 @@ async function runConfigWizard(configPath: string): Promise<void> {
   await waitUntilExit()
 }
 
-async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: string, timestamp: string): Promise<void> {
+async function runApply(
+  config: ResolvedConfig,
+  rowsToApply: PlanRow[],
+  runId: string,
+  timestamp: string,
+  mode: RunMode,
+): Promise<void> {
   const writer = createMetadataWriter(config)
   const { waitUntilExit, unmount } = render(
     React.createElement(ApplyProgress, {
@@ -42,16 +48,20 @@ async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: s
         void (async () => {
           try {
             let allRows = finishedRows
-            if (config.removeEmptyFolders) {
-              const removedRows = await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode: 'Apply' })
+            if (mode === 'Apply' && config.removeEmptyFolders) {
+              const removedRows = await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode })
               allRows = [...finishedRows, ...removedRows]
             }
-            await saveRunLog(config.logsPath, `plex-organizer-${runId}-apply.csv`, allRows)
+            await saveRunLog(config.logsPath, runLogName(runId, mode), allRows)
           } catch (error) {
             console.error(error instanceof Error ? error.message : String(error))
             process.exitCode = 1
           } finally {
-            await writer.dispose()
+            try {
+              await writer.dispose()
+            } catch (error) {
+              console.error(`Upratanie dočasných súborov zlyhalo: ${error instanceof Error ? error.message : String(error)}`)
+            }
             unmount()
           }
         })()
@@ -61,14 +71,17 @@ async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: s
   await waitUntilExit()
 }
 
-async function runTmdbLookup(config: ResolvedConfig, runId: string, timestamp: string, mode: RunMode): Promise<PlanRow[]> {
+function runLogName(runId: string, mode: RunMode): string {
+  return `plex-organizer-${runId}-${mode.toLowerCase()}.csv`
+}
+
+type PlanLoader = (onProgress?: (progress: EnrichmentProgress) => void) => Promise<PlanRow[]>
+
+async function runTmdbLookup(loadPlan: PlanLoader): Promise<PlanRow[]> {
   return new Promise((resolve) => {
     const { unmount } = render(
       React.createElement(TmdbLookupProgress, {
-        config,
-        runId,
-        timestamp,
-        mode,
+        loadPlan,
         onDone: (plan: PlanRow[]) => {
           unmount()
           resolve(plan)
@@ -78,17 +91,23 @@ async function runTmdbLookup(config: ResolvedConfig, runId: string, timestamp: s
   })
 }
 
-async function runPreviewOrApply(configPath: string, mode: RunMode): Promise<void> {
+async function runPlanFlow(configPath: string, mode: RunMode): Promise<void> {
   if (!existsSync(configPath)) {
     await runConfigWizard(configPath)
   }
   const config = await loadConfig(configPath)
+  if (mode === 'Tag' && !metadataOutputsEnabled(config)) {
+    throw new Error(
+      'plexorg tag potrebuje enableOnlineLookup, tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (plexorg config).',
+    )
+  }
   const runId = makeRunId()
   const timestamp = new Date().toISOString()
-  const plan =
-    config.enableOnlineLookup && config.tmdbApiKey !== ''
-      ? await runTmdbLookup(config, runId, timestamp, mode)
-      : await buildPlan(config, runId, timestamp, mode)
+  const loadPlan: PlanLoader = (onProgress) =>
+    mode === 'Tag'
+      ? buildTagPlan(config, runId, timestamp, { onProgress })
+      : buildPlan(config, runId, timestamp, mode, { onProgress })
+  const plan = config.enableOnlineLookup && config.tmdbApiKey !== '' ? await runTmdbLookup(loadPlan) : await loadPlan()
   let alreadyLogged = false
 
   const { waitUntilExit, unmount } = render(
@@ -96,20 +115,20 @@ async function runPreviewOrApply(configPath: string, mode: RunMode): Promise<voi
       rows: plan,
       mode,
       onApply:
-        mode === 'Apply'
-          ? (rowsToApply: PlanRow[]) => {
+        mode === 'Preview'
+          ? undefined
+          : (rowsToApply: PlanRow[]) => {
               alreadyLogged = true
               unmount()
-              void runApply(config, rowsToApply, runId, timestamp)
-            }
-          : undefined,
+              void runApply(config, rowsToApply, runId, timestamp, mode)
+            },
       onExit: () => unmount(),
     }),
   )
   await waitUntilExit()
 
   if (!alreadyLogged) {
-    await saveRunLog(config.logsPath, `plex-organizer-${runId}-${mode.toLowerCase()}.csv`, plan)
+    await saveRunLog(config.logsPath, runLogName(runId, mode), plan)
   }
 }
 
@@ -144,7 +163,7 @@ program
   .description('Vytvorí náhľad usporiadania bez presunu súborov')
   .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
   .action(async (options: { config: string }) => {
-    await runPreviewOrApply(resolve(options.config), 'Preview')
+    await runPlanFlow(resolve(options.config), 'Preview')
   })
 
 program
@@ -152,7 +171,15 @@ program
   .description('Zobrazí plán a po potvrdení reálne presunie súbory')
   .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
   .action(async (options: { config: string }) => {
-    await runPreviewOrApply(resolve(options.config), 'Apply')
+    await runPlanFlow(resolve(options.config), 'Apply')
+  })
+
+program
+  .command('tag')
+  .description('Zapíše metadáta z TMDb (tagy, .nfo, obrázky) k už usporiadanej knižnici, nič nepresúva')
+  .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
+  .action(async (options: { config: string }) => {
+    await runPlanFlow(resolve(options.config), 'Tag')
   })
 
 program
