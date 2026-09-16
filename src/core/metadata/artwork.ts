@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
-import { rename, rm, writeFile } from 'node:fs/promises'
+import { link, rm, writeFile } from 'node:fs/promises'
+import { isFileExistsError } from '../paths.ts'
 import type { MediaMetadata, MovieMetadata, ShowMetadata } from './mediaMetadata.ts'
 import { runProcess } from './runProcess.ts'
 import { tmdbImageUrl } from './tmdbImages.ts'
@@ -17,7 +17,12 @@ const FOLDER_FILE = 'folder.jpg'
 const SPECIALS_SEASON = 0
 const TEMPORARY_SUFFIX = '.plexorg-tmp'
 
-export class ArtworkExistsError extends Error {}
+export class ArtworkExistsError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ArtworkExistsError'
+  }
+}
 
 function folderArtwork(posterPath: string | null, backdropPath: string | null): ArtworkTarget[] {
   const targets: ArtworkTarget[] = []
@@ -75,11 +80,17 @@ export async function downloadImage(url: string): Promise<Uint8Array> {
 export async function saveNewFile(destination: string, bytes: Uint8Array): Promise<void> {
   const temporary = `${destination}${TEMPORARY_SUFFIX}`
   await writeFile(temporary, bytes)
-  if (existsSync(destination)) {
+  try {
+    // link fails when the target exists; rename would replace it on Windows
+    await link(temporary, destination)
+  } catch (error) {
+    if (isFileExistsError(error)) {
+      throw new ArtworkExistsError(`Cieľ už existuje: ${destination}`)
+    }
+    throw error
+  } finally {
     await rm(temporary, { force: true })
-    throw new ArtworkExistsError(`Cieľ už existuje: ${destination}`)
   }
-  await rename(temporary, destination)
 }
 
 export async function hideFile(path: string): Promise<void> {

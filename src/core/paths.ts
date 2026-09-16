@@ -24,3 +24,7 @@ export function isUnderPath(candidate: string, root: string): boolean {
 export function samePath(a: string, b: string): boolean {
   return stripTrailingSep(a).toLowerCase() === stripTrailingSep(b).toLowerCase()
 }
+
+export function isFileExistsError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'EEXIST'
+}

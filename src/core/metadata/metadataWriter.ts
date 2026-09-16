@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
+import { isFileExistsError } from '../paths.ts'
 import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, PlanStatus } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
 import { isPlexorgNfoFile } from './kodiNfo.ts'
@@ -23,6 +24,7 @@ export interface MetadataWriter {
 }
 
 const EXISTING_TARGET_REASON = 'Cieľ vznikol počas behu; nič sa neprepísalo.'
+const FOREIGN_NFO_OUTCOME: WriteOutcome = { status: 'Conflict', reason: 'Cudzí .nfo vznikol počas behu; nič sa neprepísalo.' }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -34,6 +36,15 @@ function written(...warnings: string[]): WriteOutcome {
 
 function failed(reason: string): WriteOutcome {
   return { status: 'Failed', reason }
+}
+
+// an existing file that cannot be read is treated as foreign
+function readsAsPlexorgNfo(path: string): boolean {
+  try {
+    return isPlexorgNfoFile(path)
+  } catch {
+    return false
+  }
 }
 
 export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
@@ -114,13 +125,16 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     },
 
     async writeNfo(nfoPath, content) {
-      if (existsSync(nfoPath) && !isPlexorgNfoFile(nfoPath)) {
-        return { status: 'Conflict', reason: 'Cudzí .nfo vznikol počas behu; nič sa neprepísalo.' }
-      }
       try {
+        if (!existsSync(nfoPath)) {
+          await writeFile(nfoPath, content, { encoding: 'utf8', flag: 'wx' })
+          return written()
+        }
+        if (!readsAsPlexorgNfo(nfoPath)) return FOREIGN_NFO_OUTCOME
         await writeFile(nfoPath, content, 'utf8')
         return written()
       } catch (error) {
+        if (isFileExistsError(error)) return FOREIGN_NFO_OUTCOME
         return failed(errorMessage(error))
       }
     },

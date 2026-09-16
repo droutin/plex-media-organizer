@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { baseConfig } from '../testing/baseConfig.ts'
@@ -50,6 +50,12 @@ describe('writeNfo', () => {
     await writeFile(target, 'scene release info', 'utf8')
     expect((await writer.writeNfo(target, buildMovieNfo(matrixMetadata()))).status).toBe('Conflict')
     expect(await readFile(target, 'utf8')).toBe('scene release info')
+  })
+
+  test('treats an unreadable existing target as foreign', async () => {
+    const target = join(dir, 'movie.nfo')
+    await mkdir(target)
+    expect((await writer.writeNfo(target, buildMovieNfo(matrixMetadata()))).status).toBe('Conflict')
   })
 
   test('fails when the folder is gone', async () => {
