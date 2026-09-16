@@ -192,7 +192,7 @@ program
 
 program
   .command('undo')
-  .description('Vráti presuny z vybraného CSV logu')
+  .description('Vráti presuny a zmaže vytvorené .nfo a obrázky z vybraného CSV logu')
   .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
   .action(async (options: { config: string }) => {
     await runUndo(resolve(options.config))

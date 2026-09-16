@@ -101,6 +101,10 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
   celé — pri veľkých súboroch to chvíľu trvá; náhľad na to upozorní.
 - Viac žánrov (napr. „Action / Science Fiction“) Icaros v Details zobrazí
   oddelené bodkočiarkou.
+- Zápis do MKV nahradí **všetky** globálne tagy súboru, aj tie, ktoré
+  nezapísal `plexorg`.
+- Pri MP4 sa prázdne polia nemažú — ak opravíš zlú zhodu a spustíš
+  `plexorg tag` znova, staré hodnoty v poliach, ktoré nová zhoda nemá, ostanú.
 
 ### Nastavenia
 
@@ -169,7 +173,8 @@ vždy použi náhľad.
 3. V TUI skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
 4. `plexorg apply` — zobrazí ten istý plán, po potvrdení reálne presunie
    súbory a zapíše CSV log do `logs`.
-5. `plexorg tag` — doplní metadáta k už usporiadanej knižnici.
+5. `plexorg tag` — doplní metadáta k už usporiadanej knižnici. Config musí
+   mať existujúci `sourcePath` (overuje ho načítanie configu).
 6. V Plexe spusti `Scan Library Files`.
 
 Každý príkaz vie prijať aj `--config <cesta>` na iný konfiguračný súbor.
@@ -216,7 +221,11 @@ Jazykové a `forced`/`sdh` prípony zostanú zachované.
 ## Undo
 
 `plexorg undo` otvorí interaktívny výber CSV logu z priečinka `logs`, ukáže
-náhľad vrátenia a po potvrdení presuny reálne vráti.
+náhľad vrátenia a po potvrdení presuny reálne vráti. V zozname sú logy z
+`plexorg apply` aj `plexorg tag`.
+
+Undo zmaže aj `.nfo` a obrázky, ktoré `plexorg` v danom behu vytvoril. Tagy
+zapísané do videí nevracia.
 
 Undo neprepisuje súbory. Ak pôvodná cesta už existuje, operáciu preskočí ako
 konflikt.
