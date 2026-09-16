@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Box, Text } from 'ink'
 import { applyPlanRow } from '../../core/applyPlan.ts'
+import type { MetadataWriter } from '../../core/metadata/metadataWriter.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import type { PlanRow } from '../../core/types.ts'
 
 export interface ApplyProgressProps {
   rows: PlanRow[]
+  writer: MetadataWriter
   onFinished: (finishedRows: PlanRow[]) => void
 }
 
-export function ApplyProgress({ rows, onFinished }: ApplyProgressProps) {
+export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) {
   const [results, setResults] = useState<PlanRow[]>(rows)
   const [currentIndex, setCurrentIndex] = useState(0)
 
@@ -21,7 +23,7 @@ export function ApplyProgress({ rows, onFinished }: ApplyProgressProps) {
       for (let i = 0; i < next.length; i += 1) {
         if (cancelled) return
         const row = next[i]!
-        next[i] = await applyPlanRow(row)
+        next[i] = await applyPlanRow(row, writer)
         setResults([...next])
         setCurrentIndex(i + 1)
       }

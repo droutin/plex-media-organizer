@@ -1,0 +1,148 @@
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ResolvedConfig } from '../config.ts'
+import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, PlanStatus } from '../types.ts'
+import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
+import { isPlexorgNfoFile } from './kodiNfo.ts'
+import { embedCover, mkvToolNixPaths, writeTags } from './mkvToolNix.ts'
+import { openWindowsPropertySession, type WindowsPropertySession } from './windowsPropertyStore.ts'
+
+export interface WriteOutcome {
+  status: Extract<PlanStatus, 'Written' | 'Failed' | 'Conflict'>
+  reason: string
+}
+
+export interface MetadataWriter {
+  writeMatroskaTags(videoPath: string, payload: MatroskaTagsPayload): Promise<WriteOutcome>
+  writeMp4Properties(videoPath: string, payload: Mp4PropertiesPayload): Promise<WriteOutcome>
+  writeNfo(nfoPath: string, content: string): Promise<WriteOutcome>
+  saveArtwork(imagePath: string, payload: ArtworkPayload): Promise<WriteOutcome>
+  dispose(): Promise<void>
+}
+
+const EXISTING_TARGET_REASON = 'Cieľ vznikol počas behu; nič sa neprepísalo.'
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function written(...warnings: string[]): WriteOutcome {
+  return { status: 'Written', reason: warnings.filter((warning) => warning !== '').join(' ') }
+}
+
+function failed(reason: string): WriteOutcome {
+  return { status: 'Failed', reason }
+}
+
+export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
+  const tools = mkvToolNixPaths(config.mkvToolNixPath)
+  const downloads = new Map<string, Promise<string>>()
+  let workDirectory: Promise<string> | null = null
+  let session: Promise<WindowsPropertySession> | null = null
+  let fileCounter = 0
+
+  function getWorkDirectory(): Promise<string> {
+    workDirectory ??= mkdtemp(join(tmpdir(), 'plexorg-metadata-'))
+    return workDirectory
+  }
+
+  function getSession(): Promise<WindowsPropertySession> {
+    session ??= getWorkDirectory().then(openWindowsPropertySession)
+    return session
+  }
+
+  async function nextWorkFile(extension: string): Promise<string> {
+    fileCounter += 1
+    return join(await getWorkDirectory(), `file-${fileCounter}${extension}`)
+  }
+
+  function downloadOnce(url: string): Promise<string> {
+    const existing = downloads.get(url)
+    if (existing) return existing
+    const pending = (async () => {
+      const path = await nextWorkFile('.jpg')
+      await writeFile(path, await downloadImage(url))
+      return path
+    })()
+    downloads.set(url, pending)
+    pending.catch(() => downloads.delete(url))
+    return pending
+  }
+
+  async function verifyTitle(videoPath: string, expectedTitle: string): Promise<string> {
+    try {
+      const values = await (await getSession()).read(videoPath, ['System.Title'])
+      const actual = values['System.Title'] ?? ''
+      return actual === expectedTitle ? '' : `Explorer tagy nevidí (prečítané: "${actual}").`
+    } catch (error) {
+      return `Overenie cez Explorer zlyhalo: ${errorMessage(error)}`
+    }
+  }
+
+  return {
+    async writeMatroskaTags(videoPath, payload) {
+      try {
+        let coverWarning = ''
+        if (payload.coverUrl !== null) {
+          const cover = await embedCover(tools, videoPath, await downloadOnce(payload.coverUrl))
+          if (!cover.ok) return failed(cover.error)
+          coverWarning = cover.warning
+        }
+        const tagsPath = await nextWorkFile('.xml')
+        await writeFile(tagsPath, payload.tagsXml, 'utf8')
+        const tags = await writeTags(tools, videoPath, payload.segmentTitle, tagsPath)
+        if (!tags.ok) return failed(tags.error)
+        return written(coverWarning, tags.warning, await verifyTitle(videoPath, payload.segmentTitle))
+      } catch (error) {
+        return failed(`Zápis MKV tagov zlyhal: ${errorMessage(error)}`)
+      }
+    },
+
+    async writeMp4Properties(videoPath, payload) {
+      try {
+        await (await getSession()).write(videoPath, payload.values)
+      } catch (error) {
+        return failed(`Zápis MP4 vlastností zlyhal: ${errorMessage(error)}`)
+      }
+      return written(await verifyTitle(videoPath, payload.expectedTitle))
+    },
+
+    async writeNfo(nfoPath, content) {
+      if (existsSync(nfoPath) && !isPlexorgNfoFile(nfoPath)) {
+        return { status: 'Conflict', reason: 'Cudzí .nfo vznikol počas behu; nič sa neprepísalo.' }
+      }
+      try {
+        await writeFile(nfoPath, content, 'utf8')
+        return written()
+      } catch (error) {
+        return failed(errorMessage(error))
+      }
+    },
+
+    async saveArtwork(imagePath, payload) {
+      if (existsSync(imagePath)) return { status: 'Conflict', reason: EXISTING_TARGET_REASON }
+      try {
+        const downloaded = await downloadOnce(payload.url)
+        await saveNewFile(imagePath, new Uint8Array(await readFile(downloaded)))
+        if (payload.hidden) await hideFile(imagePath)
+        return written()
+      } catch (error) {
+        if (error instanceof ArtworkExistsError) return { status: 'Conflict', reason: EXISTING_TARGET_REASON }
+        return failed(errorMessage(error))
+      }
+    },
+
+    async dispose() {
+      if (session) {
+        const opened = await session.catch(() => null)
+        await opened?.close()
+      }
+      if (workDirectory) {
+        const directory = await workDirectory
+        await rm(directory, { recursive: true, force: true })
+      }
+    },
+  }
+}

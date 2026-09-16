@@ -6,6 +6,7 @@ import React from 'react'
 import { removeEmptyFolders } from '../core/applyPlan.ts'
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { saveRunLog } from '../core/csvLog.ts'
+import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlan } from '../core/planBuilder.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { ApplyProgress } from '../tui/screens/ApplyProgress.tsx'
@@ -32,9 +33,11 @@ async function runConfigWizard(configPath: string): Promise<void> {
 }
 
 async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: string, timestamp: string): Promise<void> {
+  const writer = createMetadataWriter(config)
   const { waitUntilExit, unmount } = render(
     React.createElement(ApplyProgress, {
       rows: rowsToApply,
+      writer,
       onFinished: (finishedRows: PlanRow[]) => {
         void (async () => {
           try {
@@ -48,6 +51,7 @@ async function runApply(config: ResolvedConfig, rowsToApply: PlanRow[], runId: s
             console.error(error instanceof Error ? error.message : String(error))
             process.exitCode = 1
           } finally {
+            await writer.dispose()
             unmount()
           }
         })()

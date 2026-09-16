@@ -1,10 +1,47 @@
 import { mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { pathExists } from './paths.ts'
-import type { PlanRow, RunMode } from './types.ts'
+import type { MetadataPayload, PlanAction, PlanRow, RunMode } from './types.ts'
 
-export async function applyPlanRow(row: PlanRow): Promise<PlanRow> {
+const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork'])
+
+function requiredPathFor(row: PlanRow, payload: MetadataPayload): string {
+  switch (payload.kind) {
+    case 'matroskaTags':
+    case 'mp4Properties':
+      return row.destination
+    case 'nfo':
+      return payload.videoPath ?? dirname(row.destination)
+    case 'artwork':
+      return dirname(row.destination)
+  }
+}
+
+async function applyMetadataRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
+  const payload = row.payload
+  if (!payload) return { ...row, status: 'Failed', reason: 'Chýbajú metadáta pre zápis.' }
+  if (!(await pathExists(requiredPathFor(row, payload)))) {
+    return { ...row, status: 'Skipped', reason: 'Video sa nepresunulo; metadáta sa nezapísali.' }
+  }
+  const outcome = await (() => {
+    switch (payload.kind) {
+      case 'matroskaTags':
+        return writer.writeMatroskaTags(row.destination, payload)
+      case 'mp4Properties':
+        return writer.writeMp4Properties(row.destination, payload)
+      case 'nfo':
+        return writer.writeNfo(row.destination, payload.content)
+      case 'artwork':
+        return writer.saveArtwork(row.destination, payload)
+    }
+  })()
+  return { ...row, status: outcome.status, reason: outcome.reason === '' ? row.reason : outcome.reason }
+}
+
+export async function applyPlanRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
   if (row.status !== 'Planned') return row
+  if (METADATA_ACTIONS.has(row.action)) return applyMetadataRow(row, writer)
   if (!(await pathExists(row.source))) {
     return { ...row, status: 'Failed', reason: 'Zdroj už neexistuje.' }
   }
@@ -20,10 +57,10 @@ export async function applyPlanRow(row: PlanRow): Promise<PlanRow> {
   }
 }
 
-export async function applyPlan(plan: PlanRow[]): Promise<PlanRow[]> {
+export async function applyPlan(plan: PlanRow[], writer: MetadataWriter): Promise<PlanRow[]> {
   const result: PlanRow[] = []
   for (const row of plan) {
-    result.push(await applyPlanRow(row))
+    result.push(await applyPlanRow(row, writer))
   }
   return result
 }
