@@ -42,7 +42,7 @@ určuje property handler kontajnera.
 | Comments | `COMMENT` (`SUMMARY`/`SYNOPSIS`/`DESCRIPTION` ignoruje) |
 | Contributing artists | `ARTIST` |
 | Year, Date released | `DATE_RELEASED` (`YYYY` aj `YYYY-MM-DD`; pri seriáli rok z @70, ak je tam) |
-| Genre | `GENRE` (dedí sa z @70) |
+| Genre | `GENRE` (dedí sa z @70; hodnotu „A / B“ Icaros rozdelí a zobrazí ako „A; B“) |
 | Directors / Producers / Writers | `DIRECTOR` / `PRODUCER` / `WRITTEN_BY` |
 | Publisher / Author URL / Encoded by | `PUBLISHER` / `URL` / `ENCODED_BY` |
 | Copyright / Parental rating / Composer | `COPYRIGHT` / `LAW_RATING` / `COMPOSER` |
