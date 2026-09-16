@@ -49,9 +49,9 @@ export async function checkUndoRow(row: UndoRow): Promise<UndoRow> {
 }
 
 export async function applyUndoRow(row: UndoRow): Promise<UndoRow> {
-  const checked = await checkUndoRow(row)
-  if (checked.status !== 'Pending') return checked
   try {
+    const checked = await checkUndoRow(row)
+    if (checked.status !== 'Pending') return checked
     if (checked.kind === 'delete') {
       await rm(checked.source)
       return { ...checked, status: 'Deleted' }
@@ -60,6 +60,6 @@ export async function applyUndoRow(row: UndoRow): Promise<UndoRow> {
     await rename(checked.source, checked.destination)
     return { ...checked, status: 'Moved' }
   } catch (error) {
-    return { ...checked, status: 'Failed', reason: error instanceof Error ? error.message : String(error) }
+    return { ...row, status: 'Failed', reason: error instanceof Error ? error.message : String(error) }
   }
 }

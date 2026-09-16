@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildMovieNfo } from './metadata/kodiNfo.ts'
@@ -121,6 +121,14 @@ describe('undo delete rows', () => {
     await writeFile(nfo, 'someone else')
     expect((await applyUndoRow(deleteRow(nfo))).status).toBe('Conflict')
     await expect(access(nfo)).resolves.toBeDefined()
+  })
+
+  test('reports an NFO path that cannot be read instead of rejecting', async () => {
+    const nfo = join(dir, 'movie.nfo')
+    await mkdir(nfo)
+    const result = await applyUndoRow(deleteRow(nfo))
+    expect(['Failed', 'Conflict']).toContain(result.status)
+    expect(result.reason).not.toBe('')
   })
 
   test('deletes a plexorg NFO and an image', async () => {
