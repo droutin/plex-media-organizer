@@ -46,7 +46,7 @@ export function PlanTable({ rows, excludedSources, onToggleExclude, visibleRowCo
         const isSelected = absoluteIndex === cursor
         const isExcluded = excludedSources?.has(row.source) ?? false
         return (
-          <Text key={`${row.source}->${row.destination}`} inverse={isSelected}>
+          <Text key={`${row.action}|${row.source}|${row.destination}`} inverse={isSelected}>
             {isExcluded ? '☐ ' : '  '}
             <StatusBadge status={row.status} /> {row.mediaType.padEnd(10)} {row.source}
             {row.destination ? ` -> ${row.destination}` : ''}
