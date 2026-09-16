@@ -107,6 +107,22 @@ describe('writeMatroskaTags', () => {
     expect(outcome.status).toBe('Failed')
     expect(outcome.reason).not.toBe('')
   })
+
+  test('still writes the tags when the cover download fails', async () => {
+    const video = join(dir, 'movie.mkv')
+    await writeFile(video, 'not really a video')
+    const coverUrl = 'https://image.tmdb.org/t/p/w500/broken.jpg'
+    const outcome = await writer.writeMatroskaTags(video, {
+      kind: 'matroskaTags',
+      segmentTitle: 'The Matrix',
+      tagsXml: '<Tags></Tags>',
+      coverUrl,
+    })
+    expect(fetchedUrls).toEqual([coverUrl])
+    expect(outcome.status).toBe('Failed')
+    expect(outcome.reason).toContain('Zápis MKV tagov zlyhal')
+    expect(outcome.reason).not.toContain('HTTP 500')
+  })
 })
 
 describe('dispose', () => {

@@ -24,6 +24,7 @@ const tools = mkvToolNixPaths(config.mkvToolNixPath)
 const canRun = process.platform === 'win32' && isMkvToolNixAvailable(tools)
 const icarosActive = canRun && (await detectMetadataEnvironment(config)).mkvPropertyHandler === 'icaros'
 const COVER_URL = 'https://image.tmdb.org/t/p/w500/cover.jpg'
+const BROKEN_COVER_URL = 'https://image.tmdb.org/t/p/w500/broken.jpg'
 // PowerShell compiles the C# helper on start; mkvpropedit adds a few hundred ms per call
 const REAL_MEDIA_TIMEOUT_MS = 60_000
 const originalFetch = globalThis.fetch
@@ -62,7 +63,10 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     writer = createMetadataWriter(config)
     reader = await openWindowsPropertySession(dir)
     const coverBytes = await readFile(fixturePath('cover.jpg'))
-    globalThis.fetch = (async () => new Response(coverBytes, { status: 200 })) as unknown as typeof fetch
+    globalThis.fetch = (async (url: string) =>
+      String(url) === BROKEN_COVER_URL
+        ? new Response('fail', { status: 500 })
+        : new Response(coverBytes, { status: 200 })) as unknown as typeof fetch
   }, REAL_MEDIA_TIMEOUT_MS)
 
   afterAll(async () => {
@@ -91,6 +95,15 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(second).toEqual({ status: 'Written', reason: '' })
     expect(await attachments(video)).toEqual(['cover.jpg'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'Second Pass' })
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('writes MKV tags when the cover download fails', async () => {
+    const video = await copyFixture('clip.mkv')
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), BROKEN_COVER_URL))
+    expect(outcome.status).toBe('Written')
+    expect(outcome.reason).toContain('cover sa nevložil')
+    expect(await attachments(video)).toEqual([])
+    expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'The Matrix' })
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test.skipIf(!icarosActive)('Icaros shows the movie Details fields', async () => {

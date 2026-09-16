@@ -81,15 +81,19 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     }
   }
 
+  async function embedCoverWarning(videoPath: string, coverUrl: string): Promise<string> {
+    try {
+      const cover = await embedCover(tools, videoPath, await downloadOnce(coverUrl))
+      return cover.ok ? cover.warning : `cover sa nevložil: ${cover.error}`
+    } catch (error) {
+      return `cover sa nevložil: ${errorMessage(error)}`
+    }
+  }
+
   return {
     async writeMatroskaTags(videoPath, payload) {
+      const coverWarning = payload.coverUrl === null ? '' : await embedCoverWarning(videoPath, payload.coverUrl)
       try {
-        let coverWarning = ''
-        if (payload.coverUrl !== null) {
-          const cover = await embedCover(tools, videoPath, await downloadOnce(payload.coverUrl))
-          if (!cover.ok) return failed(cover.error)
-          coverWarning = cover.warning
-        }
         const tagsPath = await nextWorkFile('.xml')
         await writeFile(tagsPath, payload.tagsXml, 'utf8')
         const tags = await writeTags(tools, videoPath, payload.segmentTitle, tagsPath)
