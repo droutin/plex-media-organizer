@@ -108,7 +108,7 @@ async function runPlanFlow(configPath: string, mode: RunMode): Promise<void> {
       ? buildTagPlan(config, runId, timestamp, { onProgress })
       : buildPlan(config, runId, timestamp, mode, { onProgress })
   const plan = config.enableOnlineLookup && config.tmdbApiKey !== '' ? await runTmdbLookup(loadPlan) : await loadPlan()
-  let alreadyLogged = false
+  const applyRun = { started: false, done: Promise.resolve() }
 
   const { waitUntilExit, unmount } = render(
     React.createElement(PlanReview, {
@@ -118,16 +118,17 @@ async function runPlanFlow(configPath: string, mode: RunMode): Promise<void> {
         mode === 'Preview'
           ? undefined
           : (rowsToApply: PlanRow[]) => {
-              alreadyLogged = true
+              applyRun.started = true
               unmount()
-              void runApply(config, rowsToApply, runId, timestamp, mode)
+              applyRun.done = runApply(config, rowsToApply, runId, timestamp, mode)
             },
       onExit: () => unmount(),
     }),
   )
   await waitUntilExit()
+  await applyRun.done
 
-  if (!alreadyLogged) {
+  if (!applyRun.started) {
     await saveRunLog(config.logsPath, runLogName(runId, mode), plan)
   }
 }
