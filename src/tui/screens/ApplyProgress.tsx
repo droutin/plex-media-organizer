@@ -23,7 +23,11 @@ export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) 
       for (let i = 0; i < next.length; i += 1) {
         if (cancelled) return
         const row = next[i]!
-        next[i] = await applyPlanRow(row, writer)
+        try {
+          next[i] = await applyPlanRow(row, writer)
+        } catch (error) {
+          next[i] = { ...row, status: 'Failed', reason: error instanceof Error ? error.message : String(error) }
+        }
         setResults([...next])
         setCurrentIndex(i + 1)
       }
@@ -47,7 +51,7 @@ export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) 
         {Math.min(currentIndex, rows.length)} / {rows.length} spracovaných ({plannedCount} plánovaných operácií)
       </Text>
       {results.slice(Math.max(0, currentIndex - 8), currentIndex).map((row) => (
-        <Text key={`${row.source}->${row.destination}`}>
+        <Text key={`${row.action}|${row.source}|${row.destination}`}>
           <StatusBadge status={row.status} /> {row.source}
         </Text>
       ))}
