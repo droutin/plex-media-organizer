@@ -53,7 +53,7 @@ describe.skipIf(process.platform !== 'win32')('Windows Property System session',
       'System.Rating': '75',
       'System.Media.ContentDistributor': 'TMDb',
     })
-  })
+  }, POWERSHELL_TIMEOUT_MS)
 
   test('reports a failed write without ending the session', async () => {
     await expect(session.write(join(dir, 'missing.mp4'), { 'System.Title': 'x' })).rejects.toBeInstanceOf(
