@@ -22,6 +22,11 @@ interface ConfigDraft {
   enableOnlineLookup: boolean
   tmdbApiKey: string
   tmdbCachePath: string
+  writeFileTags: boolean
+  writeNfo: boolean
+  downloadArtwork: boolean
+  embedCoverArt: boolean
+  mkvToolNixPath: string
 }
 
 const DEFAULT_DRAFT: ConfigDraft = {
@@ -41,6 +46,11 @@ const DEFAULT_DRAFT: ConfigDraft = {
   enableOnlineLookup: true,
   tmdbApiKey: '',
   tmdbCachePath: '.\\tmdb-cache.json',
+  writeFileTags: true,
+  writeNfo: true,
+  downloadArtwork: true,
+  embedCoverArt: true,
+  mkvToolNixPath: 'C:\\Program Files\\MKVToolNix',
 }
 
 const YES_NO_OPTIONS = [
@@ -61,6 +71,7 @@ type TextFieldKey =
   | 'logsPath'
   | 'minimumVideoSizeMB'
   | 'tmdbApiKey'
+  | 'mkvToolNixPath'
 type BooleanFieldKey =
   | 'includeSidecars'
   | 'includeExactArtworkSidecars'
@@ -69,6 +80,10 @@ type BooleanFieldKey =
   | 'moveUnmatched'
   | 'removeEmptyFolders'
   | 'enableOnlineLookup'
+  | 'writeFileTags'
+  | 'writeNfo'
+  | 'downloadArtwork'
+  | 'embedCoverArt'
 
 type WizardStep =
   | { kind: 'text'; key: TextFieldKey; label: string }
@@ -95,6 +110,11 @@ const STEPS: WizardStep[] = [
     key: 'tmdbApiKey',
     label: 'TMDb API kľúč (zadarmo na themoviedb.org; nechaj prázdne na vypnutie)',
   },
+  { kind: 'boolean', key: 'writeFileTags', label: 'Zapisovať metadáta z TMDb priamo do MKV/MP4 (Windows Details)?' },
+  { kind: 'boolean', key: 'embedCoverArt', label: 'Vložiť do MKV aj obal (cover)?' },
+  { kind: 'text', key: 'mkvToolNixPath', label: 'Priečinok MKVToolNix (mkvpropedit.exe, mkvmerge.exe)' },
+  { kind: 'boolean', key: 'writeNfo', label: 'Vytvárať .nfo súbory (Kodi, Jellyfin, Plex NFO agent)?' },
+  { kind: 'boolean', key: 'downloadArtwork', label: 'Sťahovať poster.jpg, fanart.jpg a postery sezón?' },
 ]
 
 function loadInitialDraft(configPath: string): ConfigDraft {

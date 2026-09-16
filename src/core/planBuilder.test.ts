@@ -3,33 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
-import type { ResolvedConfig } from './config.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
+import { baseConfig } from './testing/baseConfig.ts'
 import type { TitleOverride } from './types.ts'
 import type { TmdbCache } from './tmdbCache.ts'
 import type { TmdbClient } from './tmdbClient.ts'
-
-function baseConfig(overrides: Partial<ResolvedConfig> = {}): ResolvedConfig {
-  return {
-    sourcePath: 'C:\\Inbox',
-    moviesPath: 'C:\\Library\\Movies',
-    tvShowsPath: 'C:\\Library\\TV Shows',
-    unmatchedPath: '',
-    logsPath: 'C:\\Inbox\\logs',
-    contentType: 'Auto',
-    includeSidecars: true,
-    includeExactArtworkSidecars: true,
-    keepQualityTags: true,
-    skipSamples: true,
-    minimumVideoSizeMB: 20,
-    moveUnmatched: false,
-    removeEmptyFolders: false,
-    enableOnlineLookup: false,
-    tmdbApiKey: '',
-    tmdbCachePath: 'C:\\Inbox\\tmdb-cache.json',
-    ...overrides,
-  }
-}
 
 function sourceFile(overrides: Partial<SourceFile>): SourceFile {
   return {

@@ -19,6 +19,12 @@ const ConfigSchema = z.object({
   enableOnlineLookup: z.boolean().optional().default(true),
   tmdbApiKey: z.string().optional().default(''),
   tmdbCachePath: z.string().optional().default('.\\tmdb-cache.json'),
+  writeFileTags: z.boolean().optional().default(true),
+  writeNfo: z.boolean().optional().default(true),
+  downloadArtwork: z.boolean().optional().default(true),
+  embedCoverArt: z.boolean().optional().default(true),
+  // install directory of the MKVToolNix installer / winget package MoritzBunkus.MKVToolNix
+  mkvToolNixPath: z.string().optional().default('C:\\Program Files\\MKVToolNix'),
 })
 
 export interface ResolvedConfig {
@@ -38,6 +44,11 @@ export interface ResolvedConfig {
   enableOnlineLookup: boolean
   tmdbApiKey: string
   tmdbCachePath: string
+  writeFileTags: boolean
+  writeNfo: boolean
+  downloadArtwork: boolean
+  embedCoverArt: boolean
+  mkvToolNixPath: string
 }
 
 function expandEnvironmentVariables(value: string): string {
@@ -92,6 +103,11 @@ export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
     enableOnlineLookup: parsed.enableOnlineLookup,
     tmdbApiKey: parsed.tmdbApiKey,
     tmdbCachePath: resolveConfiguredPath(parsed.tmdbCachePath, configDirectory),
+    writeFileTags: parsed.writeFileTags,
+    writeNfo: parsed.writeNfo,
+    downloadArtwork: parsed.downloadArtwork,
+    embedCoverArt: parsed.embedCoverArt,
+    mkvToolNixPath: resolveConfiguredPath(parsed.mkvToolNixPath, configDirectory),
   }
 
   try {
@@ -102,4 +118,12 @@ export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
   }
 
   return resolved
+}
+
+export function metadataOutputsEnabled(config: ResolvedConfig): boolean {
+  return (
+    config.enableOnlineLookup &&
+    config.tmdbApiKey !== '' &&
+    (config.writeFileTags || config.writeNfo || config.downloadArtwork)
+  )
 }

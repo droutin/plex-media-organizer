@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadConfig } from './config.ts'
+import { loadConfig, metadataOutputsEnabled } from './config.ts'
+import { baseConfig } from './testing/baseConfig.ts'
 
 let dir: string
 
@@ -78,5 +79,45 @@ describe('loadConfig', () => {
     const configPath = await writeConfig({ tmdbCachePath: '.\\cache\\tmdb.json' })
     const config = await loadConfig(configPath)
     expect(config.tmdbCachePath).toBe(join(dir, 'cache', 'tmdb.json'))
+  })
+
+  test('applies metadata output defaults when omitted', async () => {
+    const configPath = await writeConfig({})
+    const config = await loadConfig(configPath)
+    expect(config.writeFileTags).toBe(true)
+    expect(config.writeNfo).toBe(true)
+    expect(config.downloadArtwork).toBe(true)
+    expect(config.embedCoverArt).toBe(true)
+    expect(config.mkvToolNixPath).toBe('C:\\Program Files\\MKVToolNix')
+  })
+
+  test('resolves a relative mkvToolNixPath against the config directory', async () => {
+    const configPath = await writeConfig({ mkvToolNixPath: '.\\tools\\mkv' })
+    const config = await loadConfig(configPath)
+    expect(config.mkvToolNixPath).toBe(join(dir, 'tools', 'mkv'))
+  })
+})
+
+describe('metadataOutputsEnabled', () => {
+  const online = { enableOnlineLookup: true, tmdbApiKey: 'key' }
+
+  test('is true when online lookup works and one output is on', () => {
+    expect(metadataOutputsEnabled(baseConfig({ ...online, writeNfo: true }))).toBe(true)
+  })
+
+  test('is false when every output is off', () => {
+    expect(metadataOutputsEnabled(baseConfig(online))).toBe(false)
+  })
+
+  test('is false without an API key even when outputs are on', () => {
+    expect(metadataOutputsEnabled(baseConfig({ enableOnlineLookup: true, tmdbApiKey: '', writeFileTags: true }))).toBe(false)
+  })
+
+  test('is false when online lookup is disabled', () => {
+    expect(metadataOutputsEnabled(baseConfig({ enableOnlineLookup: false, tmdbApiKey: 'key', downloadArtwork: true }))).toBe(false)
+  })
+
+  test('ignores embedCoverArt alone', () => {
+    expect(metadataOutputsEnabled(baseConfig({ ...online, embedCoverArt: true }))).toBe(false)
   })
 })
