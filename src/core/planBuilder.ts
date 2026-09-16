@@ -1,15 +1,19 @@
 import { existsSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
+import { metadataOutputsEnabled } from './config.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
 import { isExcluded, SAMPLE_PATTERN, VIDEO_EXTENSIONS } from './videoFiles.ts'
-import type { EnrichmentProgress, PlanRow, RunMode, TmdbMatch } from './types.ts'
+import type { EnrichmentProgress, PlanRow, PlanScope, RunMode, TmdbMatch } from './types.ts'
 import { matchFilesOnTmdb } from './enrichment.ts'
 import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
 import { loadTmdbCache, type TmdbCache } from './tmdbCache.ts'
+import { buildMetadataRows, type MetadataVideo } from './metadata/metadataRows.ts'
+import { detectMetadataEnvironment, type MetadataEnvironment } from './metadata/metadataEnvironment.ts'
+import type { MediaMetadata } from './metadata/mediaMetadata.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
 
@@ -53,6 +57,8 @@ interface MappingEntry {
   targetBaseName: string
   mediaType: 'Movie' | 'MovieExtra' | 'TV'
   confidence: 'High' | 'Medium'
+  metadata: MediaMetadata | null
+  showDirectory: string | null
 }
 
 export interface ComputePlanInput {
@@ -62,11 +68,26 @@ export interface ComputePlanInput {
   timestamp: string
   mode: RunMode
   destinationExists: (path: string) => boolean
+  scope: PlanScope
   tmdbMatches?: Map<string, TmdbMatch>
+  metadataEnvironment?: MetadataEnvironment
+}
+
+const METADATA_MISSING_NOTE = 'Metadáta z TMDb nedostupné.'
+
+function joinReason(...parts: string[]): string {
+  return parts.filter((part) => part !== '').join(' ')
+}
+
+function showDirectoryInLibrary(file: SourceFile, libraryRoot: string): string | null {
+  const relativeDirectory = relative(libraryRoot, file.directoryName)
+  if (relativeDirectory === '' || relativeDirectory.startsWith('..') || isAbsolute(relativeDirectory)) return null
+  const [first] = relativeDirectory.split(sep)
+  return first ? join(libraryRoot, first) : null
 }
 
 export function computePlan(input: ComputePlanInput): PlanRow[] {
-  const { allFiles, config, runId, timestamp, mode, destinationExists, tmdbMatches } = input
+  const { allFiles, config, runId, timestamp, mode, destinationExists, scope, tmdbMatches, metadataEnvironment } = input
   const plan: PlanRow[] = []
   const mapping = new Map<string, MappingEntry>()
   const plannedTargets = new Set<string>()
@@ -107,26 +128,62 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
       let destination = ''
       let status: PlanRow['status'] = 'NeedsReview'
       let reason = 'Nenašiel sa bezpečný vzor: film potrebuje rok; seriál potrebuje SxxEyy alebo 1x02.'
+      const moveUnmatched = scope === 'organize' && config.moveUnmatched
 
-      if (config.moveUnmatched) {
+      if (moveUnmatched) {
         destination = join(config.unmatchedPath, 'Unmatched', file.baseName + file.extension)
         status = 'Planned'
         reason += ' Súbor bude presunutý do Unmatched.'
       }
 
       plan.push({
-        runId, timestamp, mode, action: config.moveUnmatched ? 'MoveUnmatched' : 'Review',
+        runId, timestamp, mode, action: moveUnmatched ? 'MoveUnmatched' : 'Review',
         mediaType: 'Unknown', source: file.fullPath, destination, status,
         confidence: 'Low', reason,
       })
       continue
     }
 
+    const metadata = match?.metadata ?? null
+    const metadataNote =
+      metadataEnvironment !== undefined && parsed.mediaType !== 'MovieExtra' && metadata === null
+        ? METADATA_MISSING_NOTE
+        : ''
+    const organizeShowDirectory = parsed.mediaType === 'TV' ? join(config.tvShowsPath, parsed.folderName) : null
+
     const targetDirectory =
       parsed.mediaType === 'TV'
         ? join(config.tvShowsPath, parsed.folderName, parsed.seasonFolder)
         : join(config.moviesPath, parsed.folderName)
     const targetPath = join(targetDirectory, parsed.targetBaseName + file.extension)
+
+    if (scope === 'tagInPlace') {
+      const inPlace = samePath(file.fullPath, targetPath)
+      plan.push({
+        runId, timestamp, mode,
+        action: inPlace ? 'None' : 'Review',
+        mediaType: parsed.mediaType,
+        source: file.fullPath,
+        destination: inPlace ? file.fullPath : targetPath,
+        status: inPlace ? 'AlreadyCorrect' : 'NeedsReview',
+        confidence: parsed.confidence,
+        reason: inPlace
+          ? joinReason(parsed.warning, metadataNote)
+          : joinReason(`Podľa Plex/TMDb by cieľ bol ${targetPath}; spusti apply.`, metadataNote),
+      })
+      mapping.set(`${file.directoryName}|${file.baseName}`.toLowerCase(), {
+        original: file,
+        targetPath: file.fullPath,
+        targetDirectory: file.directoryName,
+        targetBaseName: file.baseName,
+        mediaType: parsed.mediaType,
+        confidence: parsed.confidence,
+        metadata,
+        showDirectory: parsed.mediaType === 'TV' ? showDirectoryInLibrary(file, config.sourcePath) : null,
+      })
+      continue
+    }
+
     const isSamePath = samePath(file.fullPath, targetPath)
     const targetBaseNameNoExt = basename(targetPath, file.extension)
 
@@ -134,11 +191,12 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
       plan.push({
         runId, timestamp, mode, action: 'None', mediaType: parsed.mediaType,
         source: file.fullPath, destination: targetPath, status: 'AlreadyCorrect',
-        confidence: parsed.confidence, reason: parsed.warning,
+        confidence: parsed.confidence, reason: joinReason(parsed.warning, metadataNote),
       })
       mapping.set(`${file.directoryName}|${file.baseName}`.toLowerCase(), {
         original: file, targetPath, targetDirectory,
         targetBaseName: targetBaseNameNoExt, mediaType: parsed.mediaType, confidence: parsed.confidence,
+        metadata, showDirectory: organizeShowDirectory,
       })
       continue
     }
@@ -156,15 +214,16 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
     plan.push({
       runId, timestamp, mode, action: 'Move', mediaType: parsed.mediaType,
       source: file.fullPath, destination: targetPath, status: 'Planned',
-      confidence: parsed.confidence, reason: parsed.warning,
+      confidence: parsed.confidence, reason: joinReason(parsed.warning, metadataNote),
     })
     mapping.set(`${file.directoryName}|${file.baseName}`.toLowerCase(), {
       original: file, targetPath, targetDirectory,
       targetBaseName: targetBaseNameNoExt, mediaType: parsed.mediaType, confidence: parsed.confidence,
+      metadata, showDirectory: organizeShowDirectory,
     })
   }
 
-  if (config.includeSidecars) {
+  if (scope === 'organize' && config.includeSidecars) {
     for (const media of mapping.values()) {
       const sourceFile = media.original
       const siblings = filesByDirectory.get(sourceFile.directoryName.toLowerCase()) ?? []
@@ -210,6 +269,31 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
     }
   }
 
+  if (metadataEnvironment) {
+    const videos: MetadataVideo[] = []
+    for (const media of mapping.values()) {
+      if (media.metadata === null || media.mediaType === 'MovieExtra') continue
+      videos.push({
+        source: media.original,
+        targetPath: media.targetPath,
+        showDirectory: media.showDirectory,
+        mediaType: media.mediaType,
+        confidence: media.confidence,
+        metadata: media.metadata,
+      })
+    }
+    plan.push(
+      ...buildMetadataRows({
+        videos,
+        config,
+        context: { runId, timestamp, mode },
+        environment: metadataEnvironment,
+        destinationExists,
+        plannedTargets,
+      }),
+    )
+  }
+
   return plan
 }
 
@@ -217,6 +301,27 @@ export interface BuildPlanOptions {
   onProgress?: (progress: EnrichmentProgress) => void
   client?: TmdbClient
   cache?: TmdbCache
+  metadataEnvironment?: MetadataEnvironment
+}
+
+interface TmdbLookup {
+  match(files: SourceFile[], config: ResolvedConfig): Promise<Map<string, TmdbMatch>>
+  finish(): Promise<void>
+  metadataEnvironment: MetadataEnvironment | undefined
+}
+
+async function openTmdbLookup(config: ResolvedConfig, options: BuildPlanOptions): Promise<TmdbLookup | null> {
+  if (!config.enableOnlineLookup || config.tmdbApiKey === '') return null
+  const client = options.client ?? createTmdbClient(config.tmdbApiKey)
+  const cache = options.cache ?? (await loadTmdbCache(config.tmdbCachePath))
+  const metadataEnvironment = metadataOutputsEnabled(config)
+    ? (options.metadataEnvironment ?? (await detectMetadataEnvironment(config)))
+    : undefined
+  return {
+    match: (files, passConfig) => matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress),
+    finish: () => cache.save(),
+    metadataEnvironment,
+  }
 }
 
 export async function buildPlan(
@@ -227,14 +332,49 @@ export async function buildPlan(
   options: BuildPlanOptions = {},
 ): Promise<PlanRow[]> {
   const allFiles = await scanSourceFiles(config.sourcePath)
+  const lookup = await openTmdbLookup(config, options)
+  const tmdbMatches = lookup ? await lookup.match(allFiles, config) : undefined
+  await lookup?.finish()
+  return computePlan({
+    allFiles, config, runId, timestamp, mode,
+    destinationExists: existsSync,
+    scope: 'organize',
+    tmdbMatches,
+    metadataEnvironment: lookup?.metadataEnvironment,
+  })
+}
 
-  let tmdbMatches: Map<string, TmdbMatch> | undefined
-  if (config.enableOnlineLookup && config.tmdbApiKey !== '') {
-    const client = options.client ?? createTmdbClient(config.tmdbApiKey)
-    const cache = options.cache ?? (await loadTmdbCache(config.tmdbCachePath))
-    tmdbMatches = await matchFilesOnTmdb(allFiles, config, client, cache, options.onProgress)
-    await cache.save()
+export async function buildTagPlan(
+  config: ResolvedConfig,
+  runId: string,
+  timestamp: string,
+  options: BuildPlanOptions = {},
+): Promise<PlanRow[]> {
+  const lookup = await openTmdbLookup(config, options)
+  const passes: Array<{ sourcePath: string; contentType: ResolvedConfig['contentType'] }> = [
+    { sourcePath: config.moviesPath, contentType: 'Movies' },
+    { sourcePath: config.tvShowsPath, contentType: 'TV' },
+  ]
+  const rows: PlanRow[] = []
+  for (const pass of passes) {
+    if (!existsSync(pass.sourcePath)) continue
+    const passConfig: ResolvedConfig = { ...config, ...pass }
+    const allFiles = await scanSourceFiles(pass.sourcePath)
+    const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig) : undefined
+    rows.push(
+      ...computePlan({
+        allFiles,
+        config: passConfig,
+        runId,
+        timestamp,
+        mode: 'Tag',
+        destinationExists: existsSync,
+        scope: 'tagInPlace',
+        tmdbMatches,
+        metadataEnvironment: lookup?.metadataEnvironment,
+      }),
+    )
   }
-
-  return computePlan({ allFiles, config, runId, timestamp, mode, destinationExists: existsSync, tmdbMatches })
+  await lookup?.finish()
+  return rows
 }

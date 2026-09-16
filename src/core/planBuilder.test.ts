@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
+import { buildPlan, buildTagPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
+import { loadJsonFixture } from './metadata/fixtures/fixtures.ts'
+import { fakeMetadataEnvironment, matrixMetadata, thronesEpisodeMetadata } from './testing/metadataFakes.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
 import { baseConfig } from './testing/baseConfig.ts'
 import { fakeTmdbCache, fakeTmdbClient, seasonWithEpisodeNames } from './testing/tmdbFakes.ts'
+import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from './tmdbSchemas.ts'
 import type { TmdbMatch } from './types.ts'
 
 function sourceFile(overrides: Partial<SourceFile>): SourceFile {
@@ -26,6 +29,7 @@ function run(input: Partial<ComputePlanInput> & { allFiles: SourceFile[] }) {
     timestamp: '2026-01-01T12:00:00',
     mode: 'Preview',
     destinationExists: () => false,
+    scope: 'organize',
     ...input,
   })
 }
@@ -247,5 +251,287 @@ describe('buildPlan', () => {
     expect(row?.destination).not.toContain('ITA')
     expect(row?.destination).not.toContain('ENG')
     expect(row?.destination).not.toContain('Gli eredi del drago')
+  })
+})
+
+describe('computePlan metadata rows', () => {
+  const metadataConfig = baseConfig({
+    enableOnlineLookup: true,
+    tmdbApiKey: 'key',
+    writeFileTags: true,
+    writeNfo: true,
+    downloadArtwork: true,
+  })
+  const matrixFile = sourceFile({ fullPath: 'C:\\Inbox\\The.Matrix.1999.mkv', baseName: 'The.Matrix.1999' })
+  const matrixMatch = (): Map<string, TmdbMatch> =>
+    new Map([['c:\\inbox|the.matrix.1999', { kind: 'movie', title: 'The Matrix', year: 1999, metadata: matrixMetadata() }]])
+
+  test('adds metadata rows after the move, targeting the moved file', () => {
+    const rows = run({
+      allFiles: [matrixFile],
+      config: metadataConfig,
+      tmdbMatches: matrixMatch(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.map((row) => row.action)).toEqual(['Move', 'WriteTags', 'WriteNfo', 'SaveArtwork', 'SaveArtwork', 'SaveArtwork'])
+    expect(rows[1]?.destination).toBe(rows[0]?.destination)
+    expect(rows[1]?.source).toBe(matrixFile.fullPath)
+    expect(rows[2]?.destination).toBe('C:\\Library\\Movies\\The Matrix (1999)\\The Matrix (1999).nfo')
+  })
+
+  test('adds no metadata rows without a metadata environment', () => {
+    const rows = run({ allFiles: [matrixFile], config: metadataConfig, tmdbMatches: matrixMatch() })
+    expect(rows.map((row) => row.action)).toEqual(['Move'])
+  })
+
+  test('notes missing metadata on the move row', () => {
+    const rows = run({
+      allFiles: [matrixFile],
+      config: metadataConfig,
+      tmdbMatches: new Map([['c:\\inbox|the.matrix.1999', { kind: 'movie', title: 'The Matrix', year: 1999, metadata: null }]]),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.reason).toContain('Metadáta z TMDb nedostupné.')
+  })
+
+  test('writes nothing for a conflicting video', () => {
+    const rows = run({
+      allFiles: [matrixFile],
+      config: metadataConfig,
+      tmdbMatches: matrixMatch(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+      destinationExists: (path) => path.endsWith('.mkv'),
+    })
+    expect(rows.map((row) => row.action)).toEqual(['Move'])
+    expect(rows[0]?.status).toBe('Conflict')
+  })
+
+  test('writes nothing for a movie extra', () => {
+    const trailer = sourceFile({
+      fullPath: 'C:\\Inbox\\The.Matrix.1999-trailer.mkv',
+      baseName: 'The.Matrix.1999-trailer',
+    })
+    const rows = run({
+      allFiles: [trailer],
+      config: metadataConfig,
+      tmdbMatches: new Map([['c:\\inbox|the.matrix.1999-trailer', { kind: 'movie', title: 'The Matrix', year: 1999, metadata: matrixMetadata() }]]),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.every((row) => row.action === 'Move')).toBe(true)
+  })
+
+  test('conflicts with a release NFO moved as a sidecar', () => {
+    const releaseNfo = sourceFile({
+      fullPath: 'C:\\Inbox\\The.Matrix.1999.nfo',
+      baseName: 'The.Matrix.1999',
+      extension: '.nfo',
+    })
+    const rows = run({
+      allFiles: [matrixFile, releaseNfo],
+      config: metadataConfig,
+      tmdbMatches: matrixMatch(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.find((row) => row.action === 'MoveSidecar')?.status).toBe('Planned')
+    expect(rows.find((row) => row.action === 'WriteNfo')?.status).toBe('Conflict')
+  })
+})
+
+describe('computePlan tagInPlace scope', () => {
+  const moviesRoot = 'C:\\Library\\Movies'
+  const showsRoot = 'C:\\Library\\TV Shows'
+  const tagConfig = (sourcePath: string, contentType: 'Movies' | 'TV') =>
+    baseConfig({
+      sourcePath,
+      contentType,
+      enableOnlineLookup: true,
+      tmdbApiKey: 'key',
+      writeNfo: true,
+      moveUnmatched: true,
+      unmatchedPath: 'C:\\Library\\_Review',
+    })
+  const organizedMovie = sourceFile({
+    fullPath: `${moviesRoot}\\The Matrix (1999)\\The Matrix (1999).mkv`,
+    directoryName: `${moviesRoot}\\The Matrix (1999)`,
+    baseName: 'The Matrix (1999)',
+  })
+  const movieMatch = (baseName: string, directory: string): Map<string, TmdbMatch> =>
+    new Map([[`${directory}|${baseName}`.toLowerCase(), { kind: 'movie', title: 'The Matrix', year: 1999, metadata: matrixMetadata() }]])
+
+  test('keeps an organized movie in place and writes metadata next to it', () => {
+    const rows = run({
+      allFiles: [organizedMovie],
+      config: tagConfig(moviesRoot, 'Movies'),
+      scope: 'tagInPlace',
+      mode: 'Tag',
+      tmdbMatches: movieMatch(organizedMovie.baseName, organizedMovie.directoryName),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.map((row) => [row.action, row.status])).toEqual([
+      ['None', 'AlreadyCorrect'],
+      ['WriteNfo', 'Planned'],
+    ])
+    expect(rows[1]?.destination).toBe(`${moviesRoot}\\The Matrix (1999)\\The Matrix (1999).nfo`)
+    expect(rows[1]?.mode).toBe('Tag')
+  })
+
+  test('flags a misnamed file for review but still tags it where it is', () => {
+    const misnamed = sourceFile({
+      fullPath: `${moviesRoot}\\matrix\\The.Matrix.1999.mkv`,
+      directoryName: `${moviesRoot}\\matrix`,
+      baseName: 'The.Matrix.1999',
+    })
+    const rows = run({
+      allFiles: [misnamed],
+      config: tagConfig(moviesRoot, 'Movies'),
+      scope: 'tagInPlace',
+      tmdbMatches: movieMatch(misnamed.baseName, misnamed.directoryName),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows[0]).toMatchObject({ action: 'Review', status: 'NeedsReview' })
+    expect(rows[0]?.destination).toBe(`${moviesRoot}\\The Matrix (1999)\\The Matrix (1999).mkv`)
+    expect(rows[0]?.reason).toContain('spusti apply')
+    expect(rows[1]?.destination).toBe(`${moviesRoot}\\matrix\\The.Matrix.1999.nfo`)
+    expect(rows.some((row) => row.action === 'Move')).toBe(false)
+  })
+
+  test('plans no sidecars and does not move unmatched files', () => {
+    const subtitle = sourceFile({
+      fullPath: `${moviesRoot}\\The Matrix (1999)\\The Matrix (1999).en.srt`,
+      directoryName: `${moviesRoot}\\The Matrix (1999)`,
+      baseName: 'The Matrix (1999).en',
+      extension: '.srt',
+    })
+    const unknown = sourceFile({
+      fullPath: `${moviesRoot}\\random.mkv`,
+      directoryName: moviesRoot,
+      baseName: 'random',
+    })
+    const rows = run({
+      allFiles: [organizedMovie, subtitle, unknown],
+      config: tagConfig(moviesRoot, 'Movies'),
+      scope: 'tagInPlace',
+    })
+    expect(rows.some((row) => row.action === 'MoveSidecar')).toBe(false)
+    expect(rows.find((row) => row.source === unknown.fullPath)).toMatchObject({ action: 'Review', destination: '' })
+  })
+
+  test('finds the show folder under the TV library root', () => {
+    const episodePath = `${showsRoot}\\Game of Thrones (2011)\\Season 01\\Game of Thrones (2011) - S01E01 - Winter Is Coming.mkv`
+    const episode = sourceFile({
+      fullPath: episodePath,
+      directoryName: `${showsRoot}\\Game of Thrones (2011)\\Season 01`,
+      baseName: 'Game of Thrones (2011) - S01E01 - Winter Is Coming',
+    })
+    const rows = run({
+      allFiles: [episode],
+      config: tagConfig(showsRoot, 'TV'),
+      scope: 'tagInPlace',
+      tmdbMatches: new Map([
+        [
+          `${episode.directoryName}|${episode.baseName}`.toLowerCase(),
+          { kind: 'tv', title: 'Game of Thrones', year: 2011, episodeTitle: 'Winter Is Coming', metadata: thronesEpisodeMetadata(1) },
+        ],
+      ]),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows[0]).toMatchObject({ action: 'None', status: 'AlreadyCorrect' })
+    expect(rows.map((row) => row.destination)).toContain(`${showsRoot}\\Game of Thrones (2011)\\tvshow.nfo`)
+  })
+})
+
+describe('buildTagPlan', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-tagplan-'))
+    await mkdir(join(dir, 'Movies', 'The Matrix (1999)'), { recursive: true })
+    await mkdir(join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01'), { recursive: true })
+    await writeFile(join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999).mkv'), '')
+    await writeFile(
+      join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01', 'Game of Thrones (2011) - S01E01 - Winter Is Coming.mkv'),
+      '',
+    )
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  test('tags both libraries in place', async () => {
+    const config = baseConfig({
+      sourcePath: join(dir, 'inbox-not-used'),
+      moviesPath: join(dir, 'Movies'),
+      tvShowsPath: join(dir, 'TV Shows'),
+      enableOnlineLookup: true,
+      tmdbApiKey: 'key',
+      writeNfo: true,
+      minimumVideoSizeMB: 0,
+    })
+    const client = fakeTmdbClient({
+      searchMovie: async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }],
+      getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
+      searchTv: async () => [{ id: 1399, name: 'Game of Thrones', firstAirYear: 2011 }],
+      getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
+      getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
+    })
+    const rows = await buildTagPlan(config, 'r1', 't1', {
+      client,
+      cache: fakeTmdbCache(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.every((row) => row.mode === 'Tag')).toBe(true)
+    expect(rows.some((row) => row.action === 'Move')).toBe(false)
+    const nfoTargets = rows.filter((row) => row.action === 'WriteNfo').map((row) => row.destination)
+    expect(nfoTargets).toEqual([
+      join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999).nfo'),
+      join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01', 'Game of Thrones (2011) - S01E01 - Winter Is Coming.nfo'),
+      join(dir, 'TV Shows', 'Game of Thrones (2011)', 'tvshow.nfo'),
+    ])
+  })
+
+  test('skips a library folder that does not exist', async () => {
+    const config = baseConfig({
+      moviesPath: join(dir, 'Movies'),
+      tvShowsPath: join(dir, 'Missing'),
+      enableOnlineLookup: true,
+      tmdbApiKey: 'key',
+      writeNfo: true,
+      minimumVideoSizeMB: 0,
+    })
+    const rows = await buildTagPlan(config, 'r1', 't1', {
+      client: fakeTmdbClient(),
+      cache: fakeTmdbCache(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.every((row) => row.source.startsWith(join(dir, 'Movies')))).toBe(true)
+  })
+})
+
+describe('buildPlan metadata', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-buildplan-metadata-'))
+    await writeFile(join(dir, 'The.Matrix.1999.mkv'), '')
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  test('plans metadata rows when an output is enabled', async () => {
+    const config = baseConfig({ sourcePath: dir, enableOnlineLookup: true, tmdbApiKey: 'key', writeNfo: true, minimumVideoSizeMB: 0 })
+    const client = fakeTmdbClient({
+      searchMovie: async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }],
+      getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
+    })
+    const rows = await buildPlan(config, 'r1', 't1', 'Apply', {
+      client,
+      cache: fakeTmdbCache(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
+    expect(rows.map((row) => row.action)).toEqual(['Move', 'WriteNfo'])
   })
 })
