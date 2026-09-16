@@ -158,7 +158,7 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     },
 
     async dispose() {
-      // cleanup runs after the log is written; a failing step must not skip the next one or reject
+      // a failing cleanup step must not skip the next one or reject
       const opened = await session?.catch(() => null)
       await opened?.close().catch(() => undefined)
       const directory = await workDirectory?.catch(() => null)
