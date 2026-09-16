@@ -1,0 +1,141 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import type { ExplorerFields, RatingStars } from './explorerFields.ts'
+import propertyStoreScript from './windowsPropertyStore.ps1' with { type: 'text' }
+
+export type WindowsPropertyName =
+  | 'System.Title'
+  | 'System.Media.SubTitle'
+  | 'System.Rating'
+  | 'System.Keywords'
+  | 'System.Comment'
+  | 'System.Music.Artist'
+  | 'System.Media.Year'
+  | 'System.Music.Genre'
+  | 'System.Video.Director'
+  | 'System.Media.Producer'
+  | 'System.Media.Writer'
+  | 'System.Media.Publisher'
+  | 'System.Media.ContentDistributor'
+  | 'System.Media.AuthorUrl'
+  | 'System.Media.PromotionUrl'
+  | 'System.ParentalRating'
+  | 'System.Music.Composer'
+
+export type WindowsPropertyValue = string | string[] | number
+export type WindowsPropertyValues = Partial<Record<WindowsPropertyName, WindowsPropertyValue>>
+
+export const WINDOWS_RATING_BY_STARS: Record<RatingStars, number> = { 1: 1, 2: 25, 3: 50, 4: 75, 5: 99 }
+
+const CONTENT_DISTRIBUTOR = 'TMDb'
+// the MP4 handler silently drops a multi-value artist vector; a single joined string is stored
+const ARTIST_SEPARATOR = '; '
+
+export function mp4PropertyValues(fields: ExplorerFields): WindowsPropertyValues {
+  const values: WindowsPropertyValues = {}
+  const setText = (name: WindowsPropertyName, value: string | null) => {
+    if (value !== null && value !== '') values[name] = value
+  }
+  const setList = (name: WindowsPropertyName, list: string[]) => {
+    if (list.length > 0) values[name] = list
+  }
+  setText('System.Title', fields.title)
+  setText('System.Media.SubTitle', fields.subtitle)
+  setText('System.Comment', fields.comment)
+  if (fields.year !== null) values['System.Media.Year'] = fields.year
+  setText('System.Music.Genre', fields.genre)
+  setList('System.Video.Director', fields.directors)
+  setList('System.Media.Writer', fields.writers)
+  setList('System.Media.Producer', fields.producers)
+  setText('System.Media.Publisher', fields.publisher)
+  setText('System.Music.Artist', fields.artists.join(ARTIST_SEPARATOR))
+  setList('System.Music.Composer', fields.composers)
+  setText('System.ParentalRating', fields.parentalRating)
+  if (fields.ratingStars !== null) values['System.Rating'] = WINDOWS_RATING_BY_STARS[fields.ratingStars]
+  setList('System.Keywords', fields.keywords)
+  setText('System.Media.AuthorUrl', fields.authorUrl)
+  setText('System.Media.PromotionUrl', fields.promotionUrl)
+  values['System.Media.ContentDistributor'] = CONTENT_DISTRIBUTOR
+  return values
+}
+
+export class WindowsPropertyError extends Error {}
+
+export interface WindowsPropertySession {
+  write(path: string, values: WindowsPropertyValues): Promise<void>
+  read(path: string, names: WindowsPropertyName[]): Promise<Partial<Record<WindowsPropertyName, string>>>
+  close(): Promise<void>
+}
+
+type SessionRequest =
+  | { op: 'write'; path: string; values: WindowsPropertyValues }
+  | { op: 'read'; path: string; names: WindowsPropertyName[] }
+
+const SessionResponseSchema = z.object({
+  ok: z.boolean(),
+  error: z.string().optional(),
+  values: z.record(z.string(), z.string()).optional(),
+})
+
+async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for await (const chunk of stream) {
+    buffer += decoder.decode(chunk, { stream: true })
+    let newline = buffer.indexOf('\n')
+    while (newline >= 0) {
+      yield buffer.slice(0, newline).replace(/\r$/, '')
+      buffer = buffer.slice(newline + 1)
+      newline = buffer.indexOf('\n')
+    }
+  }
+}
+
+export async function openWindowsPropertySession(workDirectory: string): Promise<WindowsPropertySession> {
+  const scriptPath = join(workDirectory, 'windowsPropertyStore.ps1')
+  await writeFile(scriptPath, propertyStoreScript, 'utf8')
+  const child = Bun.spawn(
+    ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
+  )
+  const lines = readLines(child.stdout)
+  let queue: Promise<unknown> = Promise.resolve()
+  let closed = false
+
+  async function send(request: SessionRequest): Promise<Partial<Record<WindowsPropertyName, string>>> {
+    if (closed) throw new WindowsPropertyError('PowerShell session je ukončená.')
+    child.stdin.write(`${JSON.stringify(request)}\n`)
+    await child.stdin.flush()
+    const next = await lines.next()
+    if (next.done) {
+      closed = true
+      const stderr = (await new Response(child.stderr).text()).trim()
+      throw new WindowsPropertyError(`PowerShell session skončila. ${stderr}`.trim())
+    }
+    const response = SessionResponseSchema.parse(JSON.parse(next.value))
+    if (!response.ok) throw new WindowsPropertyError(response.error ?? 'Neznáma chyba Windows Property System.')
+    return response.values ?? {}
+  }
+
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = queue.then(task, task)
+    queue = result.catch(() => undefined)
+    return result
+  }
+
+  return {
+    write: (path, values) =>
+      enqueue(async () => {
+        await send({ op: 'write', path, values })
+      }),
+    read: (path, names) => enqueue(() => send({ op: 'read', path, names })),
+    close: async () => {
+      if (!closed) {
+        closed = true
+        child.stdin.end()
+      }
+      await child.exited
+    },
+  }
+}
