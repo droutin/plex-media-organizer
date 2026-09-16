@@ -61,6 +61,55 @@ nástroj spoľahlivo vráti k pôvodnému správaniu (lokálny parse z názvu
 súboru), nič sa nezablokuje. Kľúč si zadáš pri prvom spustení cez
 `plexorg config` (bezplatná registrácia na themoviedb.org).
 
+## Metadáta do súborov
+
+Keď je TMDb zapnuté, `plexorg` zapíše k filmom a seriálom všetko, čo o nich
+TMDb vie, aby si to nemusel hľadať znova:
+
+- **tagy priamo vo videu** — Windows ich ukáže v *Properties → Details*
+  (Title, Subtitle, Comments, Year, Genre, Directors, Writers, Producers,
+  Publisher, Contributing artists, Parental rating, Rating, Tags, URL…),
+- **`.nfo`** vedľa videa (a `tvshow.nfo` v priečinku seriálu) s kompletnými
+  údajmi vrátane hercov a ich rolí — číta ho Kodi, Jellyfin, Emby aj Plex
+  (PMS 1.43.1+, agent „Plex NFO“),
+- **obrázky** `poster.jpg`, `fanart.jpg`, `seasonXX-poster.jpg` a skrytý
+  `folder.jpg` (náhľad priečinka vo Windows),
+- **obal vložený do MKV**.
+
+Zapisuje sa pri `plexorg apply` (po presune) a príkazom `plexorg tag`, ktorý
+prejde už usporiadanú knižnicu (`moviesPath`, `tvShowsPath`) a nič nepresúva.
+Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
+
+### Predpoklady
+
+- **MKVToolNix** pre MKV: `winget install MoritzBunkus.MKVToolNix`
+  (cesta sa nastavuje v `mkvToolNixPath`).
+- **Icaros** pre zobrazenie MKV tagov v Exploreri:
+  `winget install Xanashi.Icaros`, potom spusti `IcarosConfig.exe` (ako
+  administrátor), na stránke *Properties* nechaj zaškrtnuté `.mkv` a klikni
+  *Activate*. Bez Icarosu Windows z MKV ukáže len Title.
+- MP4/M4V nepotrebujú nič navyše — zapisuje sa cez Windows Property System,
+  rovnako ako keď upravuješ Details v Exploreri.
+
+### Čo treba vedieť
+
+- `plexorg undo` zmaže vytvorené `.nfo` a obrázky, ale **tagy vo videu
+  nevracia**.
+- Existujúci `.nfo` alebo obrázok, ktorý nevytvoril `plexorg`, sa nikdy
+  neprepíše.
+- MP4 s indexom na začiatku súboru (faststart) Windows pri zápise prepíše
+  celé — pri veľkých súboroch to chvíľu trvá; náhľad na to upozorní.
+- Viac žánrov (napr. „Action / Science Fiction“) Icaros v Details zobrazí
+  oddelené bodkočiarkou.
+
+### Nastavenia
+
+- `writeFileTags` (predvolene `true`) — tagy do MKV/MP4
+- `embedCoverArt` (predvolene `true`) — obal ako príloha MKV
+- `writeNfo` (predvolene `true`) — `.nfo` súbory
+- `downloadArtwork` (predvolene `true`) — poster, fanart, postery sezón
+- `mkvToolNixPath` (predvolene `C:\Program Files\MKVToolNix`)
+
 ## Zostavenie
 
 ```bash
@@ -120,7 +169,8 @@ vždy použi náhľad.
 3. V TUI skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
 4. `plexorg apply` — zobrazí ten istý plán, po potvrdení reálne presunie
    súbory a zapíše CSV log do `logs`.
-5. V Plexe spusti `Scan Library Files`.
+5. `plexorg tag` — doplní metadáta k už usporiadanej knižnici.
+6. V Plexe spusti `Scan Library Files`.
 
 Každý príkaz vie prijať aj `--config <cesta>` na iný konfiguračný súbor.
 
@@ -175,7 +225,7 @@ konflikt.
 
 - bez TMDb kľúča nehľadá metadáta online a nepotrebuje žiadny API kľúč,
 - neurčuje správne poradie epizód medzi TMDb/TVDB,
-- neprepisuje video tagy ani obsah súboru,
+- nemení obsah videa (obraz, zvuk, titulky) — mení len tagy, ak je zapnuté `writeFileTags`,
 - nehýbe všeobecnými obrázkami `poster.jpg`, `fanart.jpg` a podobne,
 - nemaže zdrojové priečinky, pokiaľ to výslovne nezapneš,
 - neorganizuje hudbu.
