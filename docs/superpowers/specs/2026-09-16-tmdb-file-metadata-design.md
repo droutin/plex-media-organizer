@@ -186,14 +186,16 @@ ktorý nastavujeme na rovnakú hodnotu, takže overenie platí aj tam.
 - UTF-8, prvý riadok po XML deklarácii je `<!-- plexorg -->` (značka
   „náš súbor“).
 - `<movie>`: title, originaltitle, year, premiered, plot, tagline, runtime,
-  mpaa, genre*, studio*, country*, director*, credits*, actor* (name, role,
-  order, thumb), uniqueid (tmdb default, imdb), ratings/rating
-  name="themoviedb" (value, votes), thumb aspect="poster", fanart/thumb, set/name.
+  mpaa, genre*, studio*, country*, director*, credits*, tag* (keywords),
+  actor* (name, role, order, thumb), uniqueid (tmdb default, imdb),
+  ratings/rating name="themoviedb" (value, votes), thumb aspect="poster",
+  fanart/thumb, set/name.
 - `<episodedetails>` (jeden na epizódu v súbore): title, showtitle, season,
-  episode, aired, plot, director*, credits*, actor* (hostia), uniqueid tmdb
-  (ID seriálu), ratings, thumb (still).
+  episode, aired, premiered (= aired), plot, director*, credits*, mpaa
+  (seriálu), actor* (hostia), uniqueid tmdb (TMDb ID epizódy — Kodi a
+  tinyMediaManager tu očakávajú ID epizódy, nie seriálu), ratings, thumb (still).
 - `<tvshow>` v `tvshow.nfo`: title, originaltitle, year, premiered, plot,
-  mpaa, genre*, studio* (networks), country*, credits* (tvorcovia), actor*,
+  tagline, mpaa, tag* (keywords), genre*, studio* (networks), country*, credits* (tvorcovia), actor*,
   uniqueid tmdb/imdb/tvdb, ratings, thumb aspect="poster", thumb
   aspect="poster" type="season" season="N", fanart/thumb.
 - URL obrázkov: `https://image.tmdb.org/t/p/original{path}`.
