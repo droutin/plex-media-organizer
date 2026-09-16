@@ -357,7 +357,14 @@ export async function buildTagPlan(
   ]
   const rows: PlanRow[] = []
   for (const pass of passes) {
-    if (!existsSync(pass.sourcePath)) continue
+    if (!existsSync(pass.sourcePath)) {
+      rows.push({
+        runId, timestamp, mode: 'Tag', action: 'Review', mediaType: 'Directory',
+        source: pass.sourcePath, destination: '', status: 'NeedsReview', confidence: '',
+        reason: 'Priečinok knižnice neexistuje; preskočený.',
+      })
+      continue
+    }
     const passConfig: ResolvedConfig = { ...config, ...pass }
     const allFiles = await scanSourceFiles(pass.sourcePath)
     const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig) : undefined

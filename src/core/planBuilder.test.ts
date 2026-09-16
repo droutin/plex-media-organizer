@@ -502,7 +502,7 @@ describe('buildTagPlan', () => {
     ])
   })
 
-  test('skips a library folder that does not exist', async () => {
+  test('reports a library folder that does not exist', async () => {
     const config = baseConfig({
       moviesPath: join(dir, 'Movies'),
       tvShowsPath: join(dir, 'Missing'),
@@ -516,7 +516,15 @@ describe('buildTagPlan', () => {
       cache: fakeTmdbCache(),
       metadataEnvironment: fakeMetadataEnvironment(),
     })
-    expect(rows.every((row) => row.source.startsWith(join(dir, 'Movies')))).toBe(true)
+    const missingRoot = join(dir, 'Missing')
+    expect(rows.filter((row) => row.source.startsWith(missingRoot))).toEqual([
+      {
+        runId: 'r1', timestamp: 't1', mode: 'Tag', action: 'Review', mediaType: 'Directory',
+        source: missingRoot, destination: '', status: 'NeedsReview', confidence: '',
+        reason: 'Priečinok knižnice neexistuje; preskočený.',
+      },
+    ])
+    expect(rows.every((row) => row.source.startsWith(join(dir, 'Movies')) || row.source === missingRoot)).toBe(true)
   })
 })
 
