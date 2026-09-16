@@ -127,6 +127,56 @@ describe('applyPlan metadata rows', () => {
     expect(writer.calls).toEqual([])
   })
 
+  test('skips tags and NFO when the video move ended in a conflict', async () => {
+    const source = join(dir, 'movie.mkv')
+    const destination = join(dir, 'out', 'movie.mkv')
+    await writeFile(source, 'ours')
+    await mkdir(join(dir, 'out'))
+    await writeFile(destination, 'foreign')
+    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const results = await applyPlan(
+      [
+        row({ source, destination }),
+        row({
+          action: 'WriteTags',
+          source,
+          destination,
+          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null },
+        }),
+        row({
+          action: 'WriteNfo',
+          source,
+          destination: join(dir, 'out', 'movie.nfo'),
+          payload: { kind: 'nfo', content: '', videoPath: destination },
+        }),
+      ],
+      writer,
+    )
+    expect(results.map((result) => result?.status)).toEqual(['Conflict', 'Skipped', 'Skipped'])
+    expect(writer.calls).toEqual([])
+  })
+
+  test('writes tags after a successful move', async () => {
+    const source = join(dir, 'movie.mkv')
+    const destination = join(dir, 'out', 'movie.mkv')
+    await writeFile(source, 'ours')
+    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const results = await applyPlan(
+      [
+        row({ source, destination }),
+        row({
+          action: 'WriteTags',
+          source,
+          destination,
+          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null },
+        }),
+      ],
+      writer,
+    )
+    expect(results.map((result) => result?.status)).toEqual(['Moved', 'Written'])
+    expect(writer.calls).toEqual([`mkv:${destination}`])
+  })
+
   test('skips a video NFO when its video is missing, but writes a show NFO into an existing folder', async () => {
     const writer = recordingWriter({ status: 'Written', reason: '' })
     const results = await applyPlan(

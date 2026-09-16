@@ -1,10 +1,28 @@
 import { mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
-import { pathExists } from './paths.ts'
+import { pathExists, samePath } from './paths.ts'
 import type { MetadataPayload, PlanAction, PlanRow, RunMode } from './types.ts'
 
 const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork'])
+
+function movedVideoPathFor(row: PlanRow, payload: MetadataPayload): string | null {
+  switch (payload.kind) {
+    case 'matroskaTags':
+    case 'mp4Properties':
+      return row.destination
+    case 'nfo':
+      return payload.videoPath
+    case 'artwork':
+      return null
+  }
+}
+
+async function videoMoveMissed(row: PlanRow, payload: MetadataPayload): Promise<boolean> {
+  const videoPath = movedVideoPathFor(row, payload)
+  if (videoPath === null || samePath(row.source, videoPath)) return false
+  return pathExists(row.source)
+}
 
 function requiredPathFor(row: PlanRow, payload: MetadataPayload): string {
   switch (payload.kind) {
@@ -21,7 +39,7 @@ function requiredPathFor(row: PlanRow, payload: MetadataPayload): string {
 async function applyMetadataRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
   const payload = row.payload
   if (!payload) return { ...row, status: 'Failed', reason: 'Chýbajú metadáta pre zápis.' }
-  if (!(await pathExists(requiredPathFor(row, payload)))) {
+  if ((await videoMoveMissed(row, payload)) || !(await pathExists(requiredPathFor(row, payload)))) {
     return { ...row, status: 'Skipped', reason: 'Video sa nepresunulo; metadáta sa nezapísali.' }
   }
   const outcome = await (() => {
