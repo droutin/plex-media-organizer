@@ -1,4 +1,5 @@
 import type { EpisodeMetadata, MovieMetadata } from './metadata/mediaMetadata.ts'
+import type { WindowsPropertyValues } from './metadata/windowsPropertyStore.ts'
 
 export type MediaType = 'Movie' | 'MovieExtra' | 'TV'
 
@@ -36,6 +37,9 @@ export type PlanAction =
   | 'Review'
   | 'None'
   | 'RemoveDirectory'
+  | 'WriteTags'
+  | 'WriteNfo'
+  | 'SaveArtwork'
 
 export type PlanStatus =
   | 'Planned'
@@ -46,8 +50,38 @@ export type PlanStatus =
   | 'Moved'
   | 'Failed'
   | 'Removed'
+  | 'Written'
 
-export type RunMode = 'Preview' | 'Apply'
+export type RunMode = 'Preview' | 'Apply' | 'Tag'
+
+export type PlanScope = 'organize' | 'tagInPlace'
+
+export interface MatroskaTagsPayload {
+  kind: 'matroskaTags'
+  segmentTitle: string
+  tagsXml: string
+  coverUrl: string | null
+}
+
+export interface Mp4PropertiesPayload {
+  kind: 'mp4Properties'
+  values: WindowsPropertyValues
+  expectedTitle: string
+}
+
+export interface NfoPayload {
+  kind: 'nfo'
+  content: string
+  videoPath: string | null
+}
+
+export interface ArtworkPayload {
+  kind: 'artwork'
+  url: string
+  hidden: boolean
+}
+
+export type MetadataPayload = MatroskaTagsPayload | Mp4PropertiesPayload | NfoPayload | ArtworkPayload
 
 export interface PlanRow {
   runId: string
@@ -60,6 +94,7 @@ export interface PlanRow {
   status: PlanStatus
   confidence: 'High' | 'Medium' | 'Low' | ''
   reason: string
+  payload?: MetadataPayload
 }
 
 export type TmdbMatch =

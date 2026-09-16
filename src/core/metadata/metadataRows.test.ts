@@ -1,0 +1,227 @@
+import { describe, expect, test } from 'bun:test'
+import type { ResolvedConfig } from '../config.ts'
+import { baseConfig } from '../testing/baseConfig.ts'
+import {
+  fakeMetadataEnvironment,
+  matrixMetadata,
+  thronesEpisodeMetadata,
+} from '../testing/metadataFakes.ts'
+import type { MetadataEnvironment } from './metadataEnvironment.ts'
+import { buildMetadataRows, type MetadataVideo } from './metadataRows.ts'
+
+const allOutputs: Partial<ResolvedConfig> = {
+  enableOnlineLookup: true,
+  tmdbApiKey: 'key',
+  writeFileTags: true,
+  writeNfo: true,
+  downloadArtwork: true,
+  embedCoverArt: true,
+}
+const movieFolder = 'C:\\Library\\Movies\\The Matrix (1999)'
+const showFolder = 'C:\\Library\\TV Shows\\Game of Thrones (2011)'
+
+function movieVideo(extension = '.mkv', sizeBytes = 2 * 1024 ** 3): MetadataVideo {
+  return {
+    source: {
+      fullPath: `C:\\Inbox\\The.Matrix.1999${extension}`,
+      directoryName: 'C:\\Inbox',
+      baseName: 'The.Matrix.1999',
+      extension,
+      sizeBytes,
+    },
+    targetPath: `${movieFolder}\\The Matrix (1999)${extension}`,
+    showDirectory: null,
+    mediaType: 'Movie',
+    confidence: 'High',
+    metadata: matrixMetadata(),
+  }
+}
+
+function episodeVideo(season: number, episode: number): MetadataVideo {
+  const code = `S0${season}E0${episode}`
+  const metadata = thronesEpisodeMetadata(1)
+  return {
+    source: {
+      fullPath: `C:\\Inbox\\GoT.${code}.mkv`,
+      directoryName: 'C:\\Inbox',
+      baseName: `GoT.${code}`,
+      extension: '.mkv',
+      sizeBytes: 1,
+    },
+    targetPath: `${showFolder}\\Season 0${season}\\Game of Thrones (2011) - ${code}.mkv`,
+    showDirectory: showFolder,
+    mediaType: 'TV',
+    confidence: 'High',
+    metadata: { ...metadata, season },
+  }
+}
+
+function build(
+  videos: MetadataVideo[],
+  options: {
+    config?: Partial<ResolvedConfig>
+    environment?: Partial<MetadataEnvironment>
+    existing?: string[]
+    planned?: string[]
+  } = {},
+) {
+  const existing = new Set((options.existing ?? []).map((path) => path.toLowerCase()))
+  const plannedTargets = new Set((options.planned ?? []).map((path) => path.toLowerCase()))
+  const rows = buildMetadataRows({
+    videos,
+    config: baseConfig({ ...allOutputs, ...options.config }),
+    context: { runId: 'r1', timestamp: 't1', mode: 'Apply' },
+    environment: fakeMetadataEnvironment(options.environment),
+    destinationExists: (path) => existing.has(path.toLowerCase()),
+    plannedTargets,
+  })
+  return { rows, plannedTargets }
+}
+
+describe('buildMetadataRows for a movie', () => {
+  test('plans tags, NFO and artwork in that order', () => {
+    const { rows } = build([movieVideo()])
+    expect(rows.map((row) => [row.action, row.status, row.destination])).toEqual([
+      ['WriteTags', 'Planned', `${movieFolder}\\The Matrix (1999).mkv`],
+      ['WriteNfo', 'Planned', `${movieFolder}\\The Matrix (1999).nfo`],
+      ['SaveArtwork', 'Planned', `${movieFolder}\\poster.jpg`],
+      ['SaveArtwork', 'Planned', `${movieFolder}\\folder.jpg`],
+      ['SaveArtwork', 'Planned', `${movieFolder}\\fanart.jpg`],
+    ])
+    expect(rows.every((row) => row.runId === 'r1' && row.mode === 'Apply' && row.mediaType === 'Movie')).toBe(true)
+  })
+
+  test('uses the video source for tags and NFO so excluding the video excludes them', () => {
+    const { rows } = build([movieVideo()])
+    expect(rows[0]?.source).toBe('C:\\Inbox\\The.Matrix.1999.mkv')
+    expect(rows[1]?.source).toBe('C:\\Inbox\\The.Matrix.1999.mkv')
+    expect(rows[2]?.source).toBe(movieFolder)
+  })
+
+  test('carries a Matroska payload with a w500 cover', () => {
+    const payload = build([movieVideo()]).rows[0]?.payload
+    expect(payload?.kind).toBe('matroskaTags')
+    if (payload?.kind !== 'matroskaTags') return
+    expect(payload.segmentTitle).toBe('The Matrix')
+    expect(payload.tagsXml).toContain('<Name>DIRECTOR</Name>')
+    expect(payload.coverUrl).toBe('https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg')
+  })
+
+  test('leaves the cover out when embedCoverArt is off', () => {
+    const payload = build([movieVideo()], { config: { embedCoverArt: false } }).rows[0]?.payload
+    expect(payload?.kind === 'matroskaTags' && payload.coverUrl).toBeNull()
+  })
+
+  test('needs review when MKVToolNix is missing', () => {
+    const row = build([movieVideo()], { environment: { mkvToolNixAvailable: false } }).rows[0]
+    expect(row?.status).toBe('NeedsReview')
+    expect(row?.reason).toContain('winget install MoritzBunkus.MKVToolNix')
+  })
+
+  test('warns that Explorer shows only the title without Icaros', () => {
+    const row = build([movieVideo()], { environment: { mkvPropertyHandler: 'other' } }).rows[0]
+    expect(row?.status).toBe('Planned')
+    expect(row?.reason).toContain('Icaros')
+  })
+
+  test('carries MP4 property values and warns about a full rewrite of a faststart file', () => {
+    const row = build([movieVideo('.mp4')], { environment: { isMoovBeforeMdat: () => true } }).rows[0]
+    expect(row?.status).toBe('Planned')
+    expect(row?.reason).toContain('Windows prepíše celý súbor (2.0 GB)')
+    expect(row?.payload?.kind === 'mp4Properties' && row.payload.values['System.Title']).toBe('The Matrix')
+    expect(row?.payload?.kind === 'mp4Properties' && row.payload.expectedTitle).toBe('The Matrix')
+  })
+
+  test('does not mention a rewrite for an MP4 with mdat first', () => {
+    expect(build([movieVideo('.m4v')]).rows[0]?.reason).not.toContain('prepíše')
+  })
+
+  test('writes no tags into formats without tag support but still writes the NFO', () => {
+    const actions = build([movieVideo('.avi')]).rows.map((row) => row.action)
+    expect(actions).not.toContain('WriteTags')
+    expect(actions).toContain('WriteNfo')
+  })
+
+  test('skips each output that is switched off', () => {
+    expect(build([movieVideo()], { config: { writeFileTags: false } }).rows.map((row) => row.action)).not.toContain('WriteTags')
+    expect(build([movieVideo()], { config: { writeNfo: false } }).rows.map((row) => row.action)).not.toContain('WriteNfo')
+    expect(build([movieVideo()], { config: { downloadArtwork: false } }).rows.map((row) => row.action)).not.toContain('SaveArtwork')
+    expect(build([movieVideo()], { config: { writeFileTags: false, writeNfo: false, downloadArtwork: false } }).rows).toEqual([])
+  })
+})
+
+describe('buildMetadataRows NFO and artwork safety', () => {
+  const nfoPath = `${movieFolder}\\The Matrix (1999).nfo`
+
+  test('conflicts with an NFO another row already plans', () => {
+    const row = build([movieVideo()], { planned: [nfoPath] }).rows.find((entry) => entry.action === 'WriteNfo')
+    expect(row?.status).toBe('Conflict')
+  })
+
+  test('skips a foreign NFO', () => {
+    const row = build([movieVideo()], { existing: [nfoPath] }).rows.find((entry) => entry.action === 'WriteNfo')
+    expect(row?.status).toBe('Skipped')
+    expect(row?.reason).toContain('Cudzí')
+  })
+
+  test('refreshes an NFO plexorg wrote earlier', () => {
+    const row = build([movieVideo()], { existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows.find(
+      (entry) => entry.action === 'WriteNfo',
+    )
+    expect(row?.status).toBe('Planned')
+    expect(row?.reason).toContain('Obnoví')
+  })
+
+  test('skips artwork that already exists and records planned targets', () => {
+    const { rows, plannedTargets } = build([movieVideo()], { existing: [`${movieFolder}\\poster.jpg`] })
+    const poster = rows.find((row) => row.destination.endsWith('poster.jpg'))
+    expect(poster?.status).toBe('Skipped')
+    expect(plannedTargets.has(`${movieFolder}\\fanart.jpg`.toLowerCase())).toBe(true)
+    expect(plannedTargets.has(nfoPath.toLowerCase())).toBe(true)
+  })
+
+  test('carries NFO content that points back at its video', () => {
+    const row = build([movieVideo()]).rows.find((entry) => entry.action === 'WriteNfo')
+    expect(row?.payload?.kind === 'nfo' && row.payload.videoPath).toBe(`${movieFolder}\\The Matrix (1999).mkv`)
+    expect(row?.payload?.kind === 'nfo' && row.payload.content).toContain('<movie>')
+  })
+})
+
+describe('buildMetadataRows for episodes', () => {
+  const { rows } = build([episodeVideo(1, 1), episodeVideo(1, 2), episodeVideo(0, 1)])
+
+  test('writes one tvshow.nfo per show with the show folder as source', () => {
+    const showRows = rows.filter((row) => row.destination === `${showFolder}\\tvshow.nfo`)
+    expect(showRows).toHaveLength(1)
+    expect(showRows[0]?.source).toBe(showFolder)
+    expect(showRows[0]?.payload?.kind === 'nfo' && showRows[0].payload.videoPath).toBeNull()
+    expect(showRows[0]?.payload?.kind === 'nfo' && showRows[0].payload.content).toContain('<tvshow>')
+  })
+
+  test('writes one episode NFO per video', () => {
+    expect(rows.filter((row) => row.action === 'WriteNfo' && row.destination.includes('Season'))).toHaveLength(3)
+  })
+
+  test('downloads show artwork once, with posters for the seasons present', () => {
+    expect(rows.filter((row) => row.action === 'SaveArtwork').map((row) => row.destination)).toEqual([
+      `${showFolder}\\poster.jpg`,
+      `${showFolder}\\folder.jpg`,
+      `${showFolder}\\fanart.jpg`,
+      `${showFolder}\\season-specials-poster.jpg`,
+      `${showFolder}\\season01-poster.jpg`,
+    ])
+  })
+
+  test('orders tags before NFOs before artwork', () => {
+    const actions = rows.map((row) => row.action)
+    expect(actions.lastIndexOf('WriteTags')).toBeLessThan(actions.indexOf('WriteNfo'))
+    expect(actions.lastIndexOf('WriteNfo')).toBeLessThan(actions.indexOf('SaveArtwork'))
+  })
+
+  test('writes no show-level rows when the show folder is unknown', () => {
+    const video = { ...episodeVideo(1, 1), showDirectory: null }
+    const destinations = build([video]).rows.map((row) => row.destination)
+    expect(destinations.some((destination) => destination.endsWith('tvshow.nfo'))).toBe(false)
+    expect(destinations.some((destination) => destination.endsWith('.jpg'))).toBe(false)
+  })
+})

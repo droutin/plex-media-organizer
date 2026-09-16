@@ -7,6 +7,7 @@ import {
   type MovieMetadata,
   type ShowMetadata,
 } from '../metadata/mediaMetadata.ts'
+import type { MetadataEnvironment } from '../metadata/metadataEnvironment.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../tmdbSchemas.ts'
 
 export function matrixMetadata(): MovieMetadata {
@@ -22,4 +23,14 @@ export function thronesEpisodeMetadata(firstEpisode = 1, lastEpisode: number | n
   const metadata = episodeMetadataFromTmdb(thronesShowMetadata(), season, firstEpisode, lastEpisode)
   if (!metadata) throw new Error(`fixture season has no episodes ${firstEpisode}-${lastEpisode}`)
   return metadata
+}
+
+export function fakeMetadataEnvironment(overrides: Partial<MetadataEnvironment> = {}): MetadataEnvironment {
+  return {
+    mkvToolNixAvailable: true,
+    mkvPropertyHandler: 'icaros',
+    isPlexorgNfo: () => false,
+    isMoovBeforeMdat: () => false,
+    ...overrides,
+  }
 }

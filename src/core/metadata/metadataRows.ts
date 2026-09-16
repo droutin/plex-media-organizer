@@ -1,0 +1,192 @@
+import { basename, dirname, extname, join } from 'node:path'
+import type { ResolvedConfig } from '../config.ts'
+import type { SourceFile } from '../parseTvEpisode.ts'
+import type { MetadataPayload, NfoPayload, PlanRow, RunMode } from '../types.ts'
+import { coverImageUrl, movieArtworkTargets, showArtworkTargets, type ArtworkTarget } from './artwork.ts'
+import { buildExplorerFields } from './explorerFields.ts'
+import { buildEpisodeNfo, buildMovieNfo, buildTvShowNfo, TVSHOW_NFO_FILE } from './kodiNfo.ts'
+import { buildMatroskaTagsXml } from './matroskaTags.ts'
+import type { MediaMetadata, ShowMetadata } from './mediaMetadata.ts'
+import type { MetadataEnvironment } from './metadataEnvironment.ts'
+import { mp4PropertyValues } from './windowsPropertyStore.ts'
+
+export interface MetadataVideo {
+  source: SourceFile
+  targetPath: string
+  showDirectory: string | null
+  mediaType: 'Movie' | 'TV'
+  confidence: 'High' | 'Medium'
+  metadata: MediaMetadata
+}
+
+export interface MetadataRowsInput {
+  videos: MetadataVideo[]
+  config: ResolvedConfig
+  context: { runId: string; timestamp: string; mode: RunMode }
+  environment: MetadataEnvironment
+  destinationExists: (path: string) => boolean
+  plannedTargets: Set<string>
+}
+
+type RowDraft = Omit<PlanRow, 'runId' | 'timestamp' | 'mode'> & { payload: MetadataPayload }
+
+interface ArtworkFolder {
+  directory: string
+  video: MetadataVideo
+  targets: ArtworkTarget[]
+}
+
+const MATROSKA_EXTENSIONS: ReadonlySet<string> = new Set(['.mkv'])
+const MP4_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v'])
+const BYTES_PER_GIGABYTE = 1024 ** 3
+
+function tagRows(video: MetadataVideo, config: ResolvedConfig, environment: MetadataEnvironment): RowDraft[] {
+  const extension = extname(video.targetPath).toLowerCase()
+  const fields = buildExplorerFields(video.metadata)
+  const base = {
+    action: 'WriteTags' as const,
+    mediaType: video.mediaType,
+    source: video.source.fullPath,
+    destination: video.targetPath,
+    confidence: video.confidence,
+  }
+
+  if (MATROSKA_EXTENSIONS.has(extension)) {
+    const payload: MetadataPayload = {
+      kind: 'matroskaTags',
+      segmentTitle: fields.title,
+      tagsXml: buildMatroskaTagsXml(video.metadata, fields),
+      coverUrl: config.embedCoverArt ? coverImageUrl(video.metadata) : null,
+    }
+    if (!environment.mkvToolNixAvailable) {
+      return [
+        {
+          ...base,
+          payload,
+          status: 'NeedsReview',
+          reason: `MKVToolNix sa nenašiel v ${config.mkvToolNixPath} (winget install MoritzBunkus.MKVToolNix).`,
+        },
+      ]
+    }
+    const icarosNote =
+      environment.mkvPropertyHandler === 'icaros' ? '' : ' Explorer ukáže len Title — nainštaluj a aktivuj Icaros.'
+    return [{ ...base, payload, status: 'Planned', reason: `Tagy do MKV: ${fields.title}.${icarosNote}` }]
+  }
+
+  if (MP4_EXTENSIONS.has(extension)) {
+    const payload: MetadataPayload = {
+      kind: 'mp4Properties',
+      values: mp4PropertyValues(fields),
+      expectedTitle: fields.title,
+    }
+    const rewriteNote = environment.isMoovBeforeMdat(video.source.fullPath)
+      ? ` Windows prepíše celý súbor (${(video.source.sizeBytes / BYTES_PER_GIGABYTE).toFixed(1)} GB).`
+      : ''
+    return [{ ...base, payload, status: 'Planned', reason: `Tagy do MP4: ${fields.title}.${rewriteNote}` }]
+  }
+
+  return []
+}
+
+function nfoDraft(input: MetadataRowsInput, video: MetadataVideo, source: string, nfoPath: string, payload: NfoPayload): RowDraft {
+  const base = {
+    action: 'WriteNfo' as const,
+    mediaType: video.mediaType,
+    source,
+    destination: nfoPath,
+    confidence: video.confidence,
+    payload,
+  }
+  const key = nfoPath.toLowerCase()
+  if (input.plannedTargets.has(key)) {
+    return { ...base, status: 'Conflict', reason: 'Cieľový .nfo plánuje iný riadok (napr. .nfo z release); nič sa neprepíše.' }
+  }
+  const exists = input.destinationExists(nfoPath)
+  if (exists && !input.environment.isPlexorgNfo(nfoPath)) {
+    return { ...base, status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' }
+  }
+  input.plannedTargets.add(key)
+  return { ...base, status: 'Planned', reason: exists ? 'Obnoví .nfo od plexorg.' : 'Kodi/Plex NFO.' }
+}
+
+function nfoRows(input: MetadataRowsInput): RowDraft[] {
+  const videoDrafts: RowDraft[] = []
+  const shows = new Map<string, { directory: string; video: MetadataVideo; show: ShowMetadata }>()
+  for (const video of input.videos) {
+    const extension = extname(video.targetPath)
+    const nfoPath = join(dirname(video.targetPath), `${basename(video.targetPath, extension)}.nfo`)
+    const content = video.metadata.kind === 'movie' ? buildMovieNfo(video.metadata) : buildEpisodeNfo(video.metadata)
+    videoDrafts.push(
+      nfoDraft(input, video, video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath }),
+    )
+    if (video.metadata.kind === 'episode' && video.showDirectory !== null) {
+      const key = video.showDirectory.toLowerCase()
+      if (!shows.has(key)) shows.set(key, { directory: video.showDirectory, video, show: video.metadata.show })
+    }
+  }
+  const showDrafts = [...shows.values()].map(({ directory, video, show }) =>
+    nfoDraft(input, video, directory, join(directory, TVSHOW_NFO_FILE), {
+      kind: 'nfo',
+      content: buildTvShowNfo(show),
+      videoPath: null,
+    }),
+  )
+  return [...videoDrafts, ...showDrafts]
+}
+
+function artworkFolders(videos: MetadataVideo[]): ArtworkFolder[] {
+  const seasonsByShow = new Map<string, number[]>()
+  for (const video of videos) {
+    if (video.metadata.kind !== 'episode' || video.showDirectory === null) continue
+    const key = video.showDirectory.toLowerCase()
+    seasonsByShow.set(key, [...(seasonsByShow.get(key) ?? []), video.metadata.season])
+  }
+
+  const folders = new Map<string, ArtworkFolder>()
+  for (const video of videos) {
+    if (video.metadata.kind === 'movie') {
+      const directory = dirname(video.targetPath)
+      const key = directory.toLowerCase()
+      if (!folders.has(key)) folders.set(key, { directory, video, targets: movieArtworkTargets(video.metadata) })
+    } else if (video.showDirectory !== null) {
+      const key = video.showDirectory.toLowerCase()
+      if (!folders.has(key)) {
+        const targets = showArtworkTargets(video.metadata.show, seasonsByShow.get(key) ?? [])
+        folders.set(key, { directory: video.showDirectory, video, targets })
+      }
+    }
+  }
+  return [...folders.values()]
+}
+
+function artworkRows(input: MetadataRowsInput): RowDraft[] {
+  return artworkFolders(input.videos).flatMap(({ directory, video, targets }) =>
+    targets.map((target): RowDraft => {
+      const destination = join(directory, target.fileName)
+      const key = destination.toLowerCase()
+      const base = {
+        action: 'SaveArtwork' as const,
+        mediaType: video.mediaType,
+        source: directory,
+        destination,
+        confidence: video.confidence,
+        payload: { kind: 'artwork' as const, url: target.url, hidden: target.hidden },
+      }
+      if (input.plannedTargets.has(key) || input.destinationExists(destination)) {
+        return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+      }
+      input.plannedTargets.add(key)
+      return { ...base, status: 'Planned', reason: `Obrázok z TMDb: ${target.fileName}` }
+    }),
+  )
+}
+
+export function buildMetadataRows(input: MetadataRowsInput): PlanRow[] {
+  const { videos, config, context, environment } = input
+  const drafts: RowDraft[] = [
+    ...(config.writeFileTags ? videos.flatMap((video) => tagRows(video, config, environment)) : []),
+    ...(config.writeNfo ? nfoRows(input) : []),
+    ...(config.downloadArtwork ? artworkRows(input) : []),
+  ]
+  return drafts.map((draft) => ({ ...context, ...draft }))
+}
