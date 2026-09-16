@@ -1,3 +1,7 @@
+import type { z } from 'zod'
+import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from './tmdbSchemas.ts'
+import type { TmdbMovieDetails, TmdbSeason, TmdbTvDetails } from './tmdbSchemas.ts'
+
 export class TmdbNetworkError extends Error {}
 
 export interface TmdbMovieResult {
@@ -15,11 +19,12 @@ export interface TmdbTvResult {
 export interface TmdbClient {
   searchMovie(query: string, year: number | null): Promise<TmdbMovieResult[]>
   searchTv(query: string): Promise<TmdbTvResult[]>
-  getSeasonEpisodeNames(showId: number, season: number): Promise<Record<number, string>>
+  getMovieDetails(movieId: number): Promise<TmdbMovieDetails | null>
+  getTvDetails(showId: number): Promise<TmdbTvDetails | null>
+  getSeason(showId: number, season: number): Promise<TmdbSeason | null>
 }
 
 const BASE_URL = 'https://api.themoviedb.org/3'
-const EPISODE_PLACEHOLDER_PATTERN = /^Episode\s+\d+$/i
 const V4_TOKEN_PATTERN = /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/
 
 function yearFromDate(date: string | undefined): number | null {
@@ -62,6 +67,20 @@ async function fetchJson(url: string, headers: Record<string, string> | undefine
   return response.json()
 }
 
+async function fetchParsed<T extends z.ZodType>(
+  url: string,
+  headers: Record<string, string> | undefined,
+  schema: T,
+): Promise<z.output<T> | null> {
+  const data = await fetchJson(url, headers)
+  if (data === null) return null
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) {
+    throw new TmdbNetworkError(`TMDb vrátilo neočakávanú odpoveď: ${parsed.error.message}`)
+  }
+  return parsed.data
+}
+
 export function createTmdbClient(apiKey: string): TmdbClient {
   const auth = resolveAuth(apiKey)
 
@@ -97,21 +116,25 @@ export function createTmdbClient(apiKey: string): TmdbClient {
       })
     },
 
-    async getSeasonEpisodeNames(showId, season) {
+    getMovieDetails(movieId) {
+      const params = buildParams({
+        language: 'en-US',
+        append_to_response: 'credits,release_dates,keywords,external_ids',
+      })
+      return fetchParsed(`${BASE_URL}/movie/${movieId}?${params}`, auth.headers, TmdbMovieDetailsSchema)
+    },
+
+    getTvDetails(showId) {
+      const params = buildParams({
+        language: 'en-US',
+        append_to_response: 'credits,content_ratings,keywords,external_ids',
+      })
+      return fetchParsed(`${BASE_URL}/tv/${showId}?${params}`, auth.headers, TmdbTvDetailsSchema)
+    },
+
+    getSeason(showId, season) {
       const params = buildParams({ language: 'en-US' })
-      const data = (await fetchJson(`${BASE_URL}/tv/${showId}/season/${season}?${params}`, auth.headers)) as
-        | { episodes?: unknown[] }
-        | null
-      const episodes = data?.episodes ?? []
-      const names: Record<number, string> = {}
-      for (const raw of episodes) {
-        const item = raw as { episode_number: number; name?: string }
-        const name = item.name?.trim() ?? ''
-        if (name !== '' && !EPISODE_PLACEHOLDER_PATTERN.test(name)) {
-          names[item.episode_number] = name
-        }
-      }
-      return names
+      return fetchParsed(`${BASE_URL}/tv/${showId}/season/${season}?${params}`, auth.headers, TmdbSeasonSchema)
     },
   }
 }

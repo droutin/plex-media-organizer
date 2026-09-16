@@ -5,9 +5,8 @@ import { join } from 'node:path'
 import { buildPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
 import { baseConfig } from './testing/baseConfig.ts'
+import { fakeTmdbCache, fakeTmdbClient, seasonWithEpisodeNames } from './testing/tmdbFakes.ts'
 import type { TitleOverride } from './types.ts'
-import type { TmdbCache } from './tmdbCache.ts'
-import type { TmdbClient } from './tmdbClient.ts'
 
 function sourceFile(overrides: Partial<SourceFile>): SourceFile {
   return {
@@ -195,17 +194,6 @@ describe('buildPlan', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  function fakeCache(): TmdbCache {
-    const store = new Map<string, unknown>()
-    return {
-      get: (key) => store.get(key),
-      set: (key, value) => {
-        store.set(key, value)
-      },
-      save: async () => {},
-    }
-  }
-
   test('skips TMDb enrichment entirely when disabled', async () => {
     const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview')
@@ -214,14 +202,12 @@ describe('buildPlan', () => {
 
   test('applies a TMDb override end-to-end when enabled with an injected client', async () => {
     const config = baseConfig({ sourcePath: dir, enableOnlineLookup: true, tmdbApiKey: 'test-key' })
-    const client: TmdbClient = {
+    const client = fakeTmdbClient({
       searchMovie: async () => [{ id: 1, title: 'The Lion King', releaseYear: 1994 }],
-      searchTv: async () => [],
-      getSeasonEpisodeNames: async () => ({}),
-    }
+    })
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
       client,
-      cache: fakeCache(),
+      cache: fakeTmdbCache(),
     })
     expect(plan[0]?.status).toBe('Planned')
     expect(plan[0]?.destination).toContain('The Lion King (1994)')
@@ -242,18 +228,13 @@ describe('buildPlan', () => {
       '',
     )
 
-    const client: TmdbClient = {
-      searchMovie: async () => [],
+    const client = fakeTmdbClient({
       searchTv: async () => [{ id: 94997, name: 'House of the Dragon', firstAirYear: 2022 }],
-      getSeasonEpisodeNames: async (_showId, season) => {
-        const names: Record<number, string> = {}
-        if (season === 1) names[1] = 'The Heirs of the Dragon'
-        return names
-      },
-    }
+      getSeason: async (_showId, season) => seasonWithEpisodeNames(season, season === 1 ? { 1: 'The Heirs of the Dragon' } : {}),
+    })
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
       client,
-      cache: fakeCache(),
+      cache: fakeTmdbCache(),
     })
 
     const row = plan.find((entry) => entry.mediaType === 'TV')

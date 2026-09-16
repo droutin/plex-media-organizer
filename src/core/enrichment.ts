@@ -3,6 +3,7 @@ import { guessMovieTitle, parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { TmdbNetworkError, type TmdbClient, type TmdbMovieResult, type TmdbTvResult } from './tmdbClient.ts'
 import type { TmdbCache } from './tmdbCache.ts'
+import { realEpisodeName, type TmdbSeason } from './tmdbSchemas.ts'
 import type { EnrichmentProgress, TitleOverride } from './types.ts'
 import { selectCandidateVideoFiles } from './videoFiles.ts'
 
@@ -187,24 +188,27 @@ export async function buildTitleOverrides(
     }
 
     const seasonsNeeded = [...new Set([...show.episodes.values()].map((need) => need.season))]
-    const episodeNamesBySeason = new Map<number, Record<number, string>>()
+    const seasons = new Map<number, TmdbSeason | null>()
     for (const season of seasonsNeeded) {
-      const seasonCacheKey = `season|${match.id}|${season}`
-      let names = cache.get(seasonCacheKey) as Record<number, string> | undefined
-      if (names === undefined) {
-        const fetched = await withCircuitBreaker(() => client.getSeasonEpisodeNames(match.id, season))
+      const seasonCacheKey = `seasonDetails|${match.id}|${season}`
+      let seasonData = cache.get(seasonCacheKey) as TmdbSeason | null | undefined
+      if (seasonData === undefined) {
+        const fetched = await withCircuitBreaker(() => client.getSeason(match.id, season))
         if (fetched === undefined) {
-          names = {}
+          seasonData = null
         } else {
-          names = fetched
-          cache.set(seasonCacheKey, names)
+          seasonData = fetched
+          cache.set(seasonCacheKey, fetched)
         }
       }
-      episodeNamesBySeason.set(season, names)
+      seasons.set(season, seasonData)
     }
 
     for (const episodeNeed of show.episodes.values()) {
-      const episodeTitle = episodeNamesBySeason.get(episodeNeed.season)?.[episodeNeed.episode]
+      const episodeName = seasons
+        .get(episodeNeed.season)
+        ?.episodes.find((episode) => episode.episode_number === episodeNeed.episode)?.name
+      const episodeTitle = episodeName === undefined ? undefined : realEpisodeName(episodeName)
       for (const fileKey of episodeNeed.fileKeys) {
         overrides.set(fileKey, { kind: 'tv', title: match.name, year: match.firstAirYear, episodeTitle })
       }

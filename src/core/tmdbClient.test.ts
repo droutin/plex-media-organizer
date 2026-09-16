@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { loadJsonFixture } from './metadata/fixtures/fixtures.ts'
 import { createTmdbClient, TmdbNetworkError } from './tmdbClient.ts'
+import { realEpisodeName } from './tmdbSchemas.ts'
 
 const originalFetch = globalThis.fetch
 
@@ -92,34 +94,87 @@ describe('createTmdbClient', () => {
     })
   })
 
-  describe('getSeasonEpisodeNames', () => {
-    test('returns a map of episode number to English name for the whole season in one request', async () => {
-      mockFetchOnce(200, {
-        episodes: [
-          { episode_number: 1, name: 'Winter Is Coming' },
-          { episode_number: 2, name: 'The Kingsroad' },
-        ],
-      })
+  describe('getMovieDetails', () => {
+    test('requests credits, release dates, keywords and external ids in one call', async () => {
+      const captured = mockFetchCapture(200, loadJsonFixture('tmdb-movie-603.json'))
       const client = createTmdbClient('test-key')
-      expect(await client.getSeasonEpisodeNames(1399, 1)).toEqual({ 1: 'Winter Is Coming', 2: 'The Kingsroad' })
+      await client.getMovieDetails(603)
+      const url = new URL(captured.calls[0]![0])
+      expect(url.pathname).toBe('/3/movie/603')
+      expect(url.searchParams.get('append_to_response')).toBe('credits,release_dates,keywords,external_ids')
+      expect(url.searchParams.get('language')).toBe('en-US')
     })
 
-    test('omits episodes with a placeholder or missing name', async () => {
-      mockFetchOnce(200, {
-        episodes: [
-          { episode_number: 1, name: 'Episode 1' },
-          { episode_number: 2 },
-          { episode_number: 3, name: 'Real Title' },
-        ],
-      })
-      const client = createTmdbClient('test-key')
-      expect(await client.getSeasonEpisodeNames(1399, 1)).toEqual({ 3: 'Real Title' })
+    test('parses the details response', async () => {
+      mockFetchOnce(200, loadJsonFixture('tmdb-movie-603.json'))
+      const details = await createTmdbClient('test-key').getMovieDetails(603)
+      expect(details?.title).toBe('The Matrix')
+      expect(details?.credits.cast).toHaveLength(3)
+      expect(details?.release_dates.find((entry) => entry.iso_3166_1 === 'US')?.release_dates).toHaveLength(2)
+      expect(details?.keywords.map((keyword) => keyword.name)).toContain('dystopia')
+      expect(details?.belongs_to_collection?.name).toBe('The Matrix Collection')
     })
 
-    test('returns an empty map on HTTP 404', async () => {
+    test('fills missing optional fields with empty values', async () => {
+      mockFetchOnce(200, { id: 1, title: 'Bare', tagline: null, release_date: '' })
+      const details = await createTmdbClient('test-key').getMovieDetails(1)
+      expect(details?.tagline).toBe('')
+      expect(details?.release_date).toBeNull()
+      expect(details?.credits).toEqual({ cast: [], crew: [] })
+      expect(details?.keywords).toEqual([])
+      expect(details?.external_ids.imdb_id).toBeNull()
+    })
+
+    test('returns null on 404', async () => {
+      mockFetchOnce(404, { status_message: 'not found' })
+      expect(await createTmdbClient('test-key').getMovieDetails(1)).toBeNull()
+    })
+
+    test('throws TmdbNetworkError on a malformed body', async () => {
+      mockFetchOnce(200, { id: 'not-a-number' })
+      await expect(createTmdbClient('test-key').getMovieDetails(1)).rejects.toBeInstanceOf(TmdbNetworkError)
+    })
+  })
+
+  describe('getTvDetails', () => {
+    test('requests content ratings and external ids and parses them', async () => {
+      const captured = mockFetchCapture(200, loadJsonFixture('tmdb-tv-1399.json'))
+      const details = await createTmdbClient('test-key').getTvDetails(1399)
+      const url = new URL(captured.calls[0]![0])
+      expect(url.pathname).toBe('/3/tv/1399')
+      expect(url.searchParams.get('append_to_response')).toBe('credits,content_ratings,keywords,external_ids')
+      expect(details?.external_ids.tvdb_id).toBe(121361)
+      expect(details?.content_ratings.find((entry) => entry.iso_3166_1 === 'US')?.rating).toBe('TV-MA')
+      expect(details?.seasons.map((season) => season.poster_path)).toEqual([
+        '/kMTcwNRfFKCZ0O2OaBZGSgGNfnF.jpg',
+        '/wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg',
+        null,
+      ])
+    })
+  })
+
+  describe('getSeason', () => {
+    test('parses episodes and coerces null counts and text', async () => {
+      mockFetchOnce(200, loadJsonFixture('tmdb-season-1399-1.json'))
+      const season = await createTmdbClient('test-key').getSeason(1399, 1)
+      expect(season?.episodes).toHaveLength(3)
+      expect(season?.episodes[0]?.crew.map((member) => member.job)).toContain('Director')
+      expect(season?.episodes[2]?.overview).toBe('')
+      expect(season?.episodes[2]?.vote_count).toBe(0)
+      expect(season?.episodes[2]?.crew).toEqual([])
+    })
+
+    test('returns null on 404', async () => {
       mockFetchOnce(404, {})
-      const client = createTmdbClient('test-key')
-      expect(await client.getSeasonEpisodeNames(1399, 99)).toEqual({})
+      expect(await createTmdbClient('test-key').getSeason(1399, 99)).toBeNull()
+    })
+  })
+
+  describe('realEpisodeName', () => {
+    test('drops TMDb placeholder names and blanks', () => {
+      expect(realEpisodeName('Episode 3')).toBeUndefined()
+      expect(realEpisodeName('   ')).toBeUndefined()
+      expect(realEpisodeName(' The Kingsroad ')).toBe('The Kingsroad')
     })
   })
 

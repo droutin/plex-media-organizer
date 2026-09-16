@@ -1,0 +1,46 @@
+{
+  "id": 603,
+  "imdb_id": "tt0133093",
+  "title": "The Matrix",
+  "original_title": "The Matrix",
+  "release_date": "1999-03-31",
+  "tagline": "Welcome to the Real World.",
+  "overview": "Set in the 22nd century, The Matrix tells the story of a computer hacker who joins a group of underground insurgents fighting the vast and powerful computers who now rule the earth.",
+  "runtime": 136,
+  "genres": [{ "id": 28, "name": "Action" }, { "id": 878, "name": "Science Fiction" }],
+  "production_companies": [
+    { "id": 174, "name": "Warner Bros. Pictures", "logo_path": "/zhD3hhtKB5qyv7ZeL4uLpNxgMVU.png", "origin_country": "US" },
+    { "id": 79, "name": "Village Roadshow Pictures", "logo_path": null, "origin_country": "US" }
+  ],
+  "production_countries": [{ "iso_3166_1": "US", "name": "United States of America" }],
+  "vote_average": 8.2,
+  "vote_count": 26143,
+  "poster_path": "/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg",
+  "backdrop_path": "/ncEsesgOJDNrTUED89hYbA117wo.jpg",
+  "belongs_to_collection": { "id": 2344, "name": "The Matrix Collection", "poster_path": "/bV9qTVHTVf0gkW0j7p7M0ILD4pG.jpg", "backdrop_path": null },
+  "credits": {
+    "cast": [
+      { "name": "Laurence Fishburne", "character": "Morpheus", "order": 1, "profile_path": "/iwx7h0AfUb8cKj5FVr9dT1vmWxQ.jpg" },
+      { "name": "Keanu Reeves", "character": "Thomas A. Anderson / Neo", "order": 0, "profile_path": "/4D0PpNI0kmP58hgrwGC3wCjxhnm.jpg" },
+      { "name": "Carrie-Anne Moss", "character": "Trinity", "order": 2, "profile_path": null }
+    ],
+    "crew": [
+      { "name": "Lana Wachowski", "job": "Director", "department": "Directing" },
+      { "name": "Lilly Wachowski", "job": "Director", "department": "Directing" },
+      { "name": "Lana Wachowski", "job": "Writer", "department": "Writing" },
+      { "name": "Lilly Wachowski", "job": "Writer", "department": "Writing" },
+      { "name": "Joel Silver", "job": "Producer", "department": "Production" },
+      { "name": "Barrie M. Osborne", "job": "Executive Producer", "department": "Production" },
+      { "name": "Don Davis", "job": "Original Music Composer", "department": "Sound" },
+      { "name": "Bill Pope", "job": "Director of Photography", "department": "Camera" }
+    ]
+  },
+  "release_dates": {
+    "results": [
+      { "iso_3166_1": "SK", "release_dates": [{ "certification": "15", "type": 3 }] },
+      { "iso_3166_1": "US", "release_dates": [{ "certification": "", "type": 1 }, { "certification": "R", "type": 3 }] }
+    ]
+  },
+  "keywords": { "keywords": [{ "id": 83, "name": "saving the world" }, { "id": 310, "name": "artificial intelligence (a.i.)" }, { "id": 4565, "name": "dystopia" }] },
+  "external_ids": { "imdb_id": "tt0133093", "wikidata_id": "Q83495", "facebook_id": null }
+}

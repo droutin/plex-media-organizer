@@ -3,9 +3,8 @@ import type { ResolvedConfig } from './config.ts'
 import { buildTitleOverrides } from './enrichment.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
 import { baseConfig as sharedBaseConfig } from './testing/baseConfig.ts'
-import type { TmdbCache } from './tmdbCache.ts'
+import { fakeTmdbCache as fakeCache, fakeTmdbClient as fakeClient, seasonWithEpisodeNames } from './testing/tmdbFakes.ts'
 import { TmdbNetworkError } from './tmdbClient.ts'
-import type { TmdbClient } from './tmdbClient.ts'
 
 function baseConfig(overrides: Partial<ResolvedConfig> = {}): ResolvedConfig {
   return sharedBaseConfig({ enableOnlineLookup: true, tmdbApiKey: 'test-key', ...overrides })
@@ -19,26 +18,6 @@ function sourceFile(overrides: Partial<SourceFile>): SourceFile {
     extension: '.mkv',
     sizeBytes: 2_000_000_000,
     ...overrides,
-  }
-}
-
-function fakeClient(overrides: Partial<TmdbClient> = {}): TmdbClient {
-  return {
-    searchMovie: async () => [],
-    searchTv: async () => [],
-    getSeasonEpisodeNames: async () => ({}),
-    ...overrides,
-  }
-}
-
-function fakeCache(): TmdbCache {
-  const store = new Map<string, unknown>()
-  return {
-    get: (key) => store.get(key),
-    set: (key, value) => {
-      store.set(key, value)
-    },
-    save: async () => {},
   }
 }
 
@@ -72,7 +51,7 @@ describe('buildTitleOverrides', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
     const client = fakeClient({
       searchTv: async () => [{ id: 99, name: 'Game of Thrones', firstAirYear: 2011 }],
-      getSeasonEpisodeNames: async () => ({ 1: 'Winter Is Coming' }),
+      getSeason: async () => seasonWithEpisodeNames(1, { 1: 'Winter Is Coming' }),
     })
     const overrides = await buildTitleOverrides([file], baseConfig(), client, fakeCache())
     expect(overrides.get('c:\\inbox|hra o truny s01e01')).toEqual({
@@ -87,7 +66,7 @@ describe('buildTitleOverrides', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
     const client = fakeClient({
       searchTv: async () => [{ id: 99, name: 'Game of Thrones', firstAirYear: 2011 }],
-      getSeasonEpisodeNames: async () => ({}),
+      getSeason: async () => seasonWithEpisodeNames(1, {}),
     })
     const overrides = await buildTitleOverrides([file], baseConfig(), client, fakeCache())
     expect(overrides.get('c:\\inbox|hra o truny s01e01')?.episodeTitle).toBeUndefined()
@@ -103,9 +82,9 @@ describe('buildTitleOverrides', () => {
         searchCalls += 1
         return [{ id: 1, name: 'Show', firstAirYear: null }]
       },
-      getSeasonEpisodeNames: async () => {
+      getSeason: async () => {
         seasonCalls += 1
-        return { 1: 'First Episode', 2: 'Second Episode' }
+        return seasonWithEpisodeNames(1, { 1: 'First Episode', 2: 'Second Episode' })
       },
     })
     const overrides = await buildTitleOverrides([fileA, fileB], baseConfig(), client, fakeCache())
@@ -152,6 +131,16 @@ describe('buildTitleOverrides', () => {
     await buildTitleOverrides([file], baseConfig(), fakeClient(), fakeCache(), (progress) => progressUpdates.push(progress))
     expect(progressUpdates[0]).toEqual({ done: 0, total: 1 })
     expect(progressUpdates[progressUpdates.length - 1]).toEqual({ done: 1, total: 1 })
+  })
+
+  test('ignores a TMDb placeholder episode name', async () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\Show S01E03.mkv', baseName: 'Show S01E03' })
+    const client = fakeClient({
+      searchTv: async () => [{ id: 1, name: 'Show', firstAirYear: 2011 }],
+      getSeason: async () => seasonWithEpisodeNames(1, { 3: 'Episode 3' }),
+    })
+    const overrides = await buildTitleOverrides([file], baseConfig(), client, fakeCache())
+    expect(overrides.get('c:\\inbox|show s01e03')?.episodeTitle).toBeUndefined()
   })
 
   test('does not query TMDb for a sample file below the size threshold', async () => {

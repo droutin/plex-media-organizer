@@ -1,0 +1,44 @@
+{
+  "season_number": 1,
+  "poster_path": "/wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg",
+  "episodes": [
+    {
+      "id": 63056,
+      "episode_number": 1,
+      "name": "Winter Is Coming",
+      "air_date": "2011-04-17",
+      "overview": "Jon Arryn, the Hand of the King, is dead.",
+      "vote_average": 7.9,
+      "vote_count": 380,
+      "still_path": "/9hGF3WUkBf7cSjMg0cdMDHJkByd.jpg",
+      "crew": [
+        { "name": "Tim Van Patten", "job": "Director", "department": "Directing" },
+        { "name": "David Benioff", "job": "Writer", "department": "Writing" },
+        { "name": "D. B. Weiss", "job": "Writer", "department": "Writing" }
+      ],
+      "guest_stars": [{ "name": "Jamie Sives", "character": "Jory Cassel", "order": 500, "profile_path": null }]
+    },
+    {
+      "id": 63057,
+      "episode_number": 2,
+      "name": "The Kingsroad",
+      "air_date": "2011-04-24",
+      "overview": "",
+      "vote_average": 0,
+      "vote_count": 0,
+      "still_path": null,
+      "crew": [{ "name": "Tim Van Patten", "job": "Director", "department": "Directing" }],
+      "guest_stars": []
+    },
+    {
+      "id": 63058,
+      "episode_number": 3,
+      "name": "Episode 3",
+      "air_date": null,
+      "overview": null,
+      "vote_average": null,
+      "vote_count": null,
+      "still_path": null
+    }
+  ]
+}
