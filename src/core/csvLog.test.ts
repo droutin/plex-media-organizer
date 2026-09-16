@@ -78,6 +78,17 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     const [parsedRow] = parseCsvLog(csv)
     expect(parsedRow!.source).toBe('=Document, Jan 2026.mkv')
   })
+
+  test('round-trips metadata actions, the Written status and the Tag mode', () => {
+    const rows: PlanRow[] = [
+      {
+        runId: 'r1', timestamp: 't1', mode: 'Tag', action: 'WriteTags', mediaType: 'Movie',
+        source: 'C:\\a.mkv', destination: 'C:\\a.mkv', status: 'Written', confidence: 'High',
+        reason: 'Explorer tagy nevidí (prečítané: "x, y").',
+      },
+    ]
+    expect(parseCsvLog(writeCsvLog(rows))).toEqual(rows)
+  })
 })
 
 describe('saveRunLog / readRunLog / listRunLogs', () => {

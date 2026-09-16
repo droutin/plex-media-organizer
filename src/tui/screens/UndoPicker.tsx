@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Box, Text, useInput } from 'ink'
 import SelectInput from 'ink-select-input'
 import { listRunLogs, readRunLog } from '../../core/csvLog.ts'
-import { applyUndoRow, buildUndoPlan, type UndoRow } from '../../core/undoPlan.ts'
+import { applyUndoRow, buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
 
 export interface UndoPickerProps {
@@ -17,7 +17,7 @@ interface LogOption {
 
 function describeLogFile(fullPath: string): string {
   const fileName = fullPath.split(/[\\/]/).pop() ?? fullPath
-  const match = /^plex-organizer-(\d{8}-\d{6})-(preview|apply)\.csv$/i.exec(fileName)
+  const match = /^plex-organizer-(\d{8}-\d{6})-(preview|apply|tag)\.csv$/i.exec(fileName)
   if (!match) return fileName
   return `${match[1]} (${match[2]})`
 }
@@ -26,7 +26,7 @@ type Stage =
   | { kind: 'loading' }
   | { kind: 'no-logs' }
   | { kind: 'select-log'; options: LogOption[] }
-  | { kind: 'preview'; logPath: string; undoRows: UndoRow[] }
+  | { kind: 'preview'; logPath: string; undoRows: UndoRow[]; retainedTagWrites: number }
   | { kind: 'applying'; undoRows: UndoRow[]; index: number }
   | { kind: 'done'; undoRows: UndoRow[] }
 
@@ -35,7 +35,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
 
   useEffect(() => {
     void listRunLogs(logsPath).then((logs) => {
-      const applyLogs = logs.filter((path) => path.includes('-apply.csv'))
+      const applyLogs = logs.filter((path) => path.includes('-apply.csv') || path.includes('-tag.csv'))
       if (applyLogs.length === 0) {
         setStage({ kind: 'no-logs' })
         return
@@ -54,7 +54,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
 
   async function selectLog(logPath: string) {
     const rows = await readRunLog(logPath)
-    setStage({ kind: 'preview', logPath, undoRows: buildUndoPlan(rows) })
+    setStage({ kind: 'preview', logPath, undoRows: buildUndoPlan(rows), retainedTagWrites: countRetainedTagWrites(rows) })
   }
 
   async function runUndo(undoRows: UndoRow[]) {
@@ -72,7 +72,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
   if (stage.kind === 'no-logs') {
     return (
       <Box flexDirection="column">
-        <Text color="yellow">V priečinku logov sa nenašiel žiadny apply log.</Text>
+        <Text color="yellow">V priečinku logov sa nenašiel žiadny apply ani tag log.</Text>
         <Text dimColor>Stlač akúkoľvek klávesu pre návrat.</Text>
       </Box>
     )
@@ -89,13 +89,20 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
 
   if (stage.kind === 'preview') {
     const reversibleCount = stage.undoRows.length
+    const moves = stage.undoRows.filter((row) => row.kind === 'move').length
+    const deletes = stage.undoRows.length - moves
     return (
       <Box flexDirection="column">
         <Text bold>Log: {stage.logPath}</Text>
-        <Text>Na vrátenie: {reversibleCount} presunov.</Text>
+        <Text>
+          Na vrátenie: {moves} presunov, {deletes} vytvorených súborov na zmazanie.
+        </Text>
+        {stage.retainedTagWrites > 0 && (
+          <Text color="yellow">{stage.retainedTagWrites} súborov má nové tagy — undo ich nevracia.</Text>
+        )}
         {stage.undoRows.slice(0, 15).map((row) => (
-          <Text key={`${row.source}->${row.destination}`}>
-            {row.source} {'->'} {row.destination}
+          <Text key={`${row.kind}:${row.source}`}>
+            {row.kind === 'delete' ? `zmazať ${row.source}` : `${row.source} -> ${row.destination}`}
           </Text>
         ))}
         {reversibleCount === 0 ? (
@@ -119,12 +126,13 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
   }
 
   const moved = stage.undoRows.filter((row) => row.status === 'Moved').length
+  const deleted = stage.undoRows.filter((row) => row.status === 'Deleted').length
   const skipped = stage.undoRows.filter((row) => row.status === 'Skipped').length
   const conflicts = stage.undoRows.filter((row) => row.status === 'Conflict').length
   return (
     <Box flexDirection="column">
       <Text color="green">
-        Hotovo. Vrátených: {moved}, preskočených: {skipped}, konfliktov: {conflicts}.
+        Hotovo. Vrátených: {moved}, zmazaných: {deleted}, preskočených: {skipped}, konfliktov: {conflicts}.
       </Text>
       <Text dimColor>Stlač akúkoľvek klávesu pre návrat.</Text>
     </Box>

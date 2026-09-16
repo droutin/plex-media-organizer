@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyUndoRow, buildUndoPlan, checkUndoRow } from './undoPlan.ts'
+import { buildMovieNfo } from './metadata/kodiNfo.ts'
+import { matrixMetadata } from './testing/metadataFakes.ts'
+import { applyUndoRow, buildUndoPlan, checkUndoRow, countRetainedTagWrites } from './undoPlan.ts'
 import type { PlanRow } from './types.ts'
 
 function row(overrides: Partial<PlanRow>): PlanRow {
@@ -23,8 +25,8 @@ describe('buildUndoPlan', () => {
     ]
     const undoRows = buildUndoPlan(rows)
     expect(undoRows).toHaveLength(2)
-    expect(undoRows[0]).toEqual({ source: 'C:\\Library\\a.srt', destination: 'C:\\Inbox\\a.srt', status: 'Pending', reason: '' })
-    expect(undoRows[1]).toEqual({ source: 'C:\\Library\\a.mkv', destination: 'C:\\Inbox\\a.mkv', status: 'Pending', reason: '' })
+    expect(undoRows[0]).toEqual({ kind: 'move', source: 'C:\\Library\\a.srt', destination: 'C:\\Inbox\\a.srt', status: 'Pending', reason: '' })
+    expect(undoRows[1]).toEqual({ kind: 'move', source: 'C:\\Library\\a.mkv', destination: 'C:\\Inbox\\a.mkv', status: 'Pending', reason: '' })
   })
 
   test('excludes rows whose action is not reversible', () => {
@@ -46,7 +48,7 @@ describe('checkUndoRow / applyUndoRow', () => {
 
   test('marks Skipped when the current file no longer exists', async () => {
     const result = await checkUndoRow({
-      source: join(dir, 'missing.mkv'), destination: join(dir, 'orig.mkv'), status: 'Pending', reason: '',
+      kind: 'move', source: join(dir, 'missing.mkv'), destination: join(dir, 'orig.mkv'), status: 'Pending', reason: '',
     })
     expect(result.status).toBe('Skipped')
   })
@@ -56,7 +58,7 @@ describe('checkUndoRow / applyUndoRow', () => {
     const original = join(dir, 'orig.mkv')
     await writeFile(current, 'x')
     await writeFile(original, 'y')
-    const result = await checkUndoRow({ source: current, destination: original, status: 'Pending', reason: '' })
+    const result = await checkUndoRow({ kind: 'move', source: current, destination: original, status: 'Pending', reason: '' })
     expect(result.status).toBe('Conflict')
   })
 
@@ -64,9 +66,71 @@ describe('checkUndoRow / applyUndoRow', () => {
     const current = join(dir, 'current.mkv')
     const original = join(dir, 'nested', 'orig.mkv')
     await writeFile(current, 'x')
-    const result = await applyUndoRow({ source: current, destination: original, status: 'Pending', reason: '' })
+    const result = await applyUndoRow({ kind: 'move', source: current, destination: original, status: 'Pending', reason: '' })
     expect(result.status).toBe('Moved')
     // Verify file was moved by checking it exists
     expect(await access(original).then(() => true).catch(() => false)).toBe(true)
+  })
+})
+
+describe('buildUndoPlan for metadata rows', () => {
+  test('deletes created NFO and artwork files before undoing moves', () => {
+    const rows = [
+      row({ source: 'C:\\Inbox\\a.mkv', destination: 'C:\\Library\\a.mkv' }),
+      row({ action: 'WriteTags', status: 'Written', destination: 'C:\\Library\\a.mkv' }),
+      row({ action: 'WriteNfo', status: 'Written', source: 'C:\\Inbox\\a.mkv', destination: 'C:\\Library\\a.nfo' }),
+      row({ action: 'SaveArtwork', status: 'Written', source: 'C:\\Library', destination: 'C:\\Library\\poster.jpg' }),
+      row({ action: 'SaveArtwork', status: 'Skipped', source: 'C:\\Library', destination: 'C:\\Library\\fanart.jpg' }),
+    ]
+    expect(buildUndoPlan(rows)).toEqual([
+      { kind: 'delete', source: 'C:\\Library\\poster.jpg', destination: '', status: 'Pending', reason: '' },
+      { kind: 'delete', source: 'C:\\Library\\a.nfo', destination: '', status: 'Pending', reason: '' },
+      { kind: 'move', source: 'C:\\Library\\a.mkv', destination: 'C:\\Inbox\\a.mkv', status: 'Pending', reason: '' },
+    ])
+  })
+
+  test('counts tag writes that undo keeps', () => {
+    const rows = [
+      row({ action: 'WriteTags', status: 'Written' }),
+      row({ action: 'WriteTags', status: 'Failed' }),
+      row({ action: 'WriteNfo', status: 'Written' }),
+    ]
+    expect(countRetainedTagWrites(rows)).toBe(1)
+  })
+})
+
+describe('undo delete rows', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-delete-'))
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  const deleteRow = (source: string) => ({ kind: 'delete' as const, source, destination: '', status: 'Pending' as const, reason: '' })
+
+  test('skips a file that is already gone', async () => {
+    expect((await checkUndoRow(deleteRow(join(dir, 'gone.jpg')))).status).toBe('Skipped')
+  })
+
+  test('refuses to delete an NFO plexorg did not write', async () => {
+    const nfo = join(dir, 'movie.nfo')
+    await writeFile(nfo, 'someone else')
+    expect((await applyUndoRow(deleteRow(nfo))).status).toBe('Conflict')
+    await expect(access(nfo)).resolves.toBeDefined()
+  })
+
+  test('deletes a plexorg NFO and an image', async () => {
+    const nfo = join(dir, 'movie.nfo')
+    const poster = join(dir, 'poster.jpg')
+    await writeFile(nfo, buildMovieNfo(matrixMetadata()))
+    await writeFile(poster, 'x')
+    expect((await applyUndoRow(deleteRow(nfo))).status).toBe('Deleted')
+    expect((await applyUndoRow(deleteRow(poster))).status).toBe('Deleted')
+    await expect(access(nfo)).rejects.toThrow()
+    await expect(access(poster)).rejects.toThrow()
   })
 })
