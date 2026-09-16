@@ -100,6 +100,8 @@ export async function openWindowsPropertySession(workDirectory: string): Promise
     { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
   )
   const lines = readLines(child.stdout)
+  // drained from the start so a chatty stderr cannot fill the pipe and block the session
+  const stderrText = new Response(child.stderr).text()
   let queue: Promise<unknown> = Promise.resolve()
   let closed = false
 
@@ -110,7 +112,7 @@ export async function openWindowsPropertySession(workDirectory: string): Promise
     const next = await lines.next()
     if (next.done) {
       closed = true
-      const stderr = (await new Response(child.stderr).text()).trim()
+      const stderr = (await stderrText).trim()
       throw new WindowsPropertyError(`PowerShell session skončila. ${stderr}`.trim())
     }
     const response = SessionResponseSchema.parse(JSON.parse(next.value))

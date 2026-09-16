@@ -158,14 +158,11 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     },
 
     async dispose() {
-      if (session) {
-        const opened = await session.catch(() => null)
-        await opened?.close()
-      }
-      if (workDirectory) {
-        const directory = await workDirectory
-        await rm(directory, { recursive: true, force: true })
-      }
+      // cleanup runs after the log is written; a failing step must not skip the next one or reject
+      const opened = await session?.catch(() => null)
+      await opened?.close().catch(() => undefined)
+      const directory = await workDirectory?.catch(() => null)
+      if (directory) await rm(directory, { recursive: true, force: true })
     },
   }
 }
