@@ -1,6 +1,7 @@
 import { Command } from 'commander'
 import { render } from 'ink'
 import { existsSync } from 'node:fs'
+import { createInterface } from 'node:readline/promises'
 import { resolve } from 'node:path'
 import React from 'react'
 import { removeEmptyFolders } from '../core/applyPlan.ts'
@@ -11,9 +12,14 @@ import { buildPlan, buildTagPlan } from '../core/planBuilder.ts'
 import type { EnrichmentProgress, PlanRow, RunMode } from '../core/types.ts'
 import { ApplyProgress } from '../tui/screens/ApplyProgress.tsx'
 import { ConfigWizard } from '../tui/screens/ConfigWizard.tsx'
+import { MainMenu, type MainMenuChoice } from '../tui/screens/MainMenu.tsx'
 import { PlanReview } from '../tui/screens/PlanReview.tsx'
 import { TmdbLookupProgress } from '../tui/screens/TmdbLookupProgress.tsx'
 import { UndoPicker } from '../tui/screens/UndoPicker.tsx'
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 function defaultConfigPath(): string {
   return resolve(process.cwd(), 'organizer.config.json')
@@ -156,6 +162,45 @@ async function runUndo(configPath: string): Promise<void> {
   await waitUntilExit()
 }
 
+async function pickMenuChoice(): Promise<MainMenuChoice> {
+  return new Promise((resolve) => {
+    const { unmount } = render(
+      React.createElement(MainMenu, {
+        onSelect: (choice: MainMenuChoice) => {
+          unmount()
+          resolve(choice)
+        },
+      }),
+    )
+  })
+}
+
+const MENU_ACTIONS: Record<Exclude<MainMenuChoice, 'exit'>, (configPath: string) => Promise<void>> = {
+  preview: (configPath) => runPlanFlow(configPath, 'Preview'),
+  apply: (configPath) => runPlanFlow(configPath, 'Apply'),
+  tag: (configPath) => runPlanFlow(configPath, 'Tag'),
+  undo: runUndo,
+  config: runConfigWizard,
+}
+
+async function runMainMenu(configPath: string): Promise<void> {
+  while (true) {
+    const choice = await pickMenuChoice()
+    if (choice === 'exit') return
+    try {
+      await MENU_ACTIONS[choice](configPath)
+    } catch (error) {
+      console.error(errorMessage(error))
+    }
+  }
+}
+
+async function waitForEnter(message: string): Promise<void> {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout })
+  await prompt.question(message)
+  prompt.close()
+}
+
 const program = new Command()
 program.name('plexorg').description('Organizér médií pre Plex')
 
@@ -208,11 +253,14 @@ program
   })
 
 async function main(): Promise<void> {
+  const launchedWithoutArguments = process.argv.length <= 2
   try {
-    await program.parseAsync(process.argv)
+    if (launchedWithoutArguments) await runMainMenu(defaultConfigPath())
+    else await program.parseAsync(process.argv)
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
+    console.error(errorMessage(error))
     process.exitCode = 1
+    if (launchedWithoutArguments) await waitForEnter('Stlač Enter pre zatvorenie okna.')
   }
 }
 
