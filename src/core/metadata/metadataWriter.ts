@@ -144,8 +144,13 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
       try {
         const downloaded = await downloadOnce(payload.url)
         await saveNewFile(imagePath, new Uint8Array(await readFile(downloaded)))
-        if (payload.hidden) await hideFile(imagePath)
-        return written()
+        if (!payload.hidden) return written()
+        try {
+          await hideFile(imagePath)
+          return written()
+        } catch (error) {
+          return written(`skrytie zlyhalo: ${errorMessage(error)}`)
+        }
       } catch (error) {
         if (error instanceof ArtworkExistsError) return { status: 'Conflict', reason: EXISTING_TARGET_REASON }
         return failed(errorMessage(error))
