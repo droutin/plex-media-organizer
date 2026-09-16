@@ -274,7 +274,13 @@ Icaros sa zisťuje cez `reg query` na
   `createMetadataWriter(config)` (drží PowerShell session a temp priečinok,
   `dispose()` na konci behu).
 - Metadátový riadok pred vykonaním overí, že video (`WriteTags`) alebo
-  cieľový priečinok existuje; inak `Skipped` („video sa nepresunulo“).
+  cieľový priečinok existuje a že sa presun videa naozaj uskutočnil (zdroj
+  už na pôvodnom mieste nie je); inak `Skipped` („video sa nepresunulo“).
+  Inak by sa po konflikte presunu zapísali tagy do cudzieho súboru.
+- Chyba cover-u (stiahnutie alebo `mkvpropedit`) nezablokuje zápis tagov —
+  výsledok je `Written` s varovaním „cover sa nevložil“.
+- Výnimka v ktoromkoľvek riadku sa zmení na `Failed` a apply pokračuje, takže
+  CSV log sa zapíše vždy.
 - `WriteNfo`: cudzí súbor vzniknutý počas behu → `Conflict`.
   `SaveArtwork`: cieľ vzniknutý počas behu → `Conflict`.
 - Úspech → `Written` (reason nesie prípadné varovanie), chyba → `Failed`.
