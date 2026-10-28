@@ -106,7 +106,8 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
   async function rebuildSeekHeadWarning(videoPath: string): Promise<string> {
     try {
       const missing = readMissingSeekHeadTargets(videoPath)
-      if (missing === 'unknown' || missing.length === 0) return ''
+      if (missing === 'unknown') return 'SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.'
+      if (missing.length === 0) return ''
       const remux = await remuxMatroska(tools, videoPath)
       return remux.ok ? remux.warning : `SeekHead sa neopravil: ${remux.error}`
     } catch (error) {

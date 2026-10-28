@@ -29,7 +29,7 @@ export function mp4AtomOrder(read: ByteReader, fileSize: number): Mp4AtomOrder {
   return 'unknown'
 }
 
-export function readMp4AtomOrder(path: string): Mp4AtomOrder {
+export function withByteReader<T>(path: string, inspect: (read: ByteReader, fileSize: number) => T): T {
   const descriptor = openSync(path, 'r')
   try {
     const read: ByteReader = (offset, length) => {
@@ -37,8 +37,12 @@ export function readMp4AtomOrder(path: string): Mp4AtomOrder {
       const bytesRead = readSync(descriptor, buffer, 0, length, offset)
       return buffer.subarray(0, bytesRead)
     }
-    return mp4AtomOrder(read, fstatSync(descriptor).size)
+    return inspect(read, fstatSync(descriptor).size)
   } finally {
     closeSync(descriptor)
   }
+}
+
+export function readMp4AtomOrder(path: string): Mp4AtomOrder {
+  return withByteReader(path, mp4AtomOrder)
 }

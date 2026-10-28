@@ -112,8 +112,9 @@ export async function remuxMatroska(paths: MkvToolNixPaths, videoPath: string): 
     const outcome = mkvMergeOutcome(await runProcess(paths.mkvmerge, remuxArgs(videoPath, outputPath)))
     if (!outcome.ok) return outcome
     const missing = readMissingSeekHeadTargets(outputPath)
-    if (missing === 'unknown' || missing.length > 0) {
-      return { ok: false, error: `mkvmerge nevytvoril úplný SeekHead (chýba: ${missing}).` }
+    if (missing === 'unknown') return { ok: false, error: 'SeekHead výstupu mkvmerge sa nedal prečítať.' }
+    if (missing.length > 0) {
+      return { ok: false, error: `mkvmerge nevytvoril úplný SeekHead (chýba: ${missing.join(', ')}).` }
     }
     await rename(outputPath, videoPath)
     return outcome

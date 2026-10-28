@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { baseConfig } from '../testing/baseConfig.ts'
@@ -13,7 +13,7 @@ import { buildMatroskaTagsXml } from './matroskaTags.ts'
 import type { MediaMetadata } from './mediaMetadata.ts'
 import { detectMetadataEnvironment } from './metadataEnvironment.ts'
 import { createMetadataWriter, type MetadataWriter } from './metadataWriter.ts'
-import { attachmentNamesFromIdentify, isMkvToolNixAvailable, mkvToolNixPaths } from './mkvToolNix.ts'
+import { attachmentNamesFromIdentify, isMkvToolNixAvailable, mkvToolNixPaths, remuxMatroska } from './mkvToolNix.ts'
 import { runProcess } from './runProcess.ts'
 import {
   mp4PropertyValues,
@@ -53,6 +53,11 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     return attachmentNamesFromIdentify((await runProcess(tools.mkvmerge, ['-J', video])).stdout)
   }
 
+  async function trackCodecs(video: string): Promise<string[]> {
+    const identify = JSON.parse((await runProcess(tools.mkvmerge, ['-J', video])).stdout) as { tracks: { codec: string }[] }
+    return identify.tracks.map((track) => track.codec)
+  }
+
   async function extractedTags(video: string): Promise<string> {
     const output = join(dir, `tags-${copies}.xml`)
     const result = await runProcess(join(config.mkvToolNixPath, 'mkvextract.exe'), [video, 'tags', output])
@@ -80,10 +85,12 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   test('writes MKV tags and a cover, and Explorer reads the title back', async () => {
     const video = await copyFixture('clip.mkv')
+    const tracksBefore = await trackCodecs(video)
     expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))).toEqual({
       status: 'Written',
       reason: '',
     })
+    expect(await trackCodecs(video)).toEqual(tracksBefore)
     expect(await attachments(video)).toEqual(['cover.jpg'])
     const tags = await extractedTags(video)
     expect(tags).toContain('Lana Wachowski; Lilly Wachowski')
@@ -110,6 +117,32 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(outcome.reason).toContain('SeekHead sa neopravil')
     expect(await attachments(video)).toEqual(['cover.jpg'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'The Matrix' })
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('leaves an MKV with a complete SeekHead without remuxing', async () => {
+    const video = await copyFixture('clip.mkv')
+    // no mkvmerge in this folder: a remux attempt would surface as a warning
+    const propeditOnly = join(dir, `propedit-only-${copies}`)
+    await mkdir(propeditOnly)
+    await copyFile(tools.mkvpropedit, join(propeditOnly, 'mkvpropedit.exe'))
+    const propeditWriter = createMetadataWriter(baseConfig({ mkvToolNixPath: propeditOnly }))
+    try {
+      const outcome = await propeditWriter.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
+      expect(outcome).toEqual({ status: 'Written', reason: '' })
+      expect(readMissingSeekHeadTargets(video)).toEqual([])
+    } finally {
+      await propeditWriter.dispose()
+    }
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('remux keeps the original and removes its output when mkvmerge fails', async () => {
+    const video = join(dir, 'not-matroska.mkv')
+    await writeFile(video, 'not a matroska file')
+    const outcome = await remuxMatroska(tools, video)
+    expect(outcome.ok).toBe(false)
+    expect(outcome.ok ? '' : outcome.error).toContain('mkvmerge zlyhal')
+    expect(existsSync(`${video}.remux.tmp`)).toBe(false)
+    expect(await readFile(video, 'utf8')).toBe('not a matroska file')
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('writes MKV tags when the cover download fails', async () => {

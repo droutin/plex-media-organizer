@@ -1,5 +1,4 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
-import type { ByteReader } from './mp4Layout.ts'
+import { withByteReader, type ByteReader } from './mp4Layout.ts'
 
 // Jellyfin's keyframe extractor reads only the first SeekHead and needs these three entries
 export type SeekHeadTarget = 'Info' | 'Tracks' | 'Cues'
@@ -94,15 +93,5 @@ export function missingSeekHeadTargets(read: ByteReader, fileSize: number): Seek
 }
 
 export function readMissingSeekHeadTargets(path: string): SeekHeadCheck {
-  const descriptor = openSync(path, 'r')
-  try {
-    const read: ByteReader = (offset, length) => {
-      const buffer = Buffer.alloc(length)
-      const bytesRead = readSync(descriptor, buffer, 0, length, offset)
-      return buffer.subarray(0, bytesRead)
-    }
-    return missingSeekHeadTargets(read, fstatSync(descriptor).size)
-  } finally {
-    closeSync(descriptor)
-  }
+  return withByteReader(path, missingSeekHeadTargets)
 }
