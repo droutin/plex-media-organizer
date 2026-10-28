@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { baseConfig } from '../testing/baseConfig.ts'
@@ -7,6 +8,7 @@ import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes
 import type { MatroskaTagsPayload } from '../types.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { fixturePath } from './fixtures/fixtures.ts'
+import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { buildMatroskaTagsXml } from './matroskaTags.ts'
 import type { MediaMetadata } from './mediaMetadata.ts'
 import { detectMetadataEnvironment } from './metadataEnvironment.ts'
@@ -86,6 +88,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     const tags = await extractedTags(video)
     expect(tags).toContain('Lana Wachowski; Lilly Wachowski')
     expect(tags).toContain('movie/603')
+    expect(readMissingSeekHeadTargets(video)).toEqual([])
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('rewrites an MKV that already has plexorg tags and a cover', async () => {
@@ -95,6 +98,18 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(second).toEqual({ status: 'Written', reason: '' })
     expect(await attachments(video)).toEqual(['cover.jpg'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'Second Pass' })
+    expect(readMissingSeekHeadTargets(video)).toEqual([])
+    expect(existsSync(`${video}.remux.tmp`)).toBe(false)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('keeps the edited MKV and warns when the remux cannot write its output', async () => {
+    const video = await copyFixture('clip.mkv')
+    await mkdir(`${video}.remux.tmp`)
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))
+    expect(outcome.status).toBe('Written')
+    expect(outcome.reason).toContain('SeekHead sa neopravil')
+    expect(await attachments(video)).toEqual(['cover.jpg'])
+    expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'The Matrix' })
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('writes MKV tags when the cover download fails', async () => {

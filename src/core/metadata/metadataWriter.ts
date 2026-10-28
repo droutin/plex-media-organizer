@@ -7,7 +7,8 @@ import { isFileExistsError } from '../paths.ts'
 import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, PlanStatus } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
 import { isPlexorgNfoFile } from './kodiNfo.ts'
-import { embedCover, mkvToolNixPaths, writeTags } from './mkvToolNix.ts'
+import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
+import { embedCover, mkvToolNixPaths, remuxMatroska, writeTags } from './mkvToolNix.ts'
 import { openWindowsPropertySession, type WindowsPropertySession } from './windowsPropertyStore.ts'
 
 export interface WriteOutcome {
@@ -101,6 +102,18 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     }
   }
 
+  // mkvpropedit appends what no longer fits and chains a second SeekHead, which Jellyfin's keyframe reader rejects
+  async function rebuildSeekHeadWarning(videoPath: string): Promise<string> {
+    try {
+      const missing = readMissingSeekHeadTargets(videoPath)
+      if (missing === 'unknown' || missing.length === 0) return ''
+      const remux = await remuxMatroska(tools, videoPath)
+      return remux.ok ? remux.warning : `SeekHead sa neopravil: ${remux.error}`
+    } catch (error) {
+      return `SeekHead sa neopravil: ${errorMessage(error)}`
+    }
+  }
+
   return {
     async writeMatroskaTags(videoPath, payload) {
       const coverWarning = payload.coverUrl === null ? '' : await embedCoverWarning(videoPath, payload.coverUrl)
@@ -109,7 +122,8 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
         await writeFile(tagsPath, payload.tagsXml, 'utf8')
         const tags = await writeTags(tools, videoPath, payload.segmentTitle, tagsPath)
         if (!tags.ok) return failed(tags.error)
-        return written(coverWarning, tags.warning, await verifyTitle(videoPath, payload.segmentTitle))
+        const remuxWarning = await rebuildSeekHeadWarning(videoPath)
+        return written(coverWarning, tags.warning, remuxWarning, await verifyTitle(videoPath, payload.segmentTitle))
       } catch (error) {
         return failed(`Zápis MKV tagov zlyhal: ${errorMessage(error)}`)
       }
