@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
+import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { runProcess, type ProcessResult } from './runProcess.ts'
 
 export const MKV_COVER_ATTACHMENT_NAME = 'cover.jpg'
@@ -12,8 +14,9 @@ export interface MkvToolNixPaths {
 
 export type MkvToolOutcome = { ok: true; warning: string } | { ok: false; error: string }
 
-const MKVPROPEDIT_SUCCESS = 0
-const MKVPROPEDIT_WARNING = 1
+const MKVTOOL_SUCCESS = 0
+const MKVTOOL_WARNING = 1
+const REMUX_SUFFIX = '.remux.tmp'
 // mkvmerge -J: 0 = identified, 1 = identified with warnings
 const MKVMERGE_IDENTIFIED_CODES = new Set([0, 1])
 const DIAGNOSTIC_LINE_PATTERN = /^(Error|Warning):/
@@ -50,6 +53,14 @@ export function coverAttachmentArgs(videoPath: string, coverPath: string, replac
   ]
 }
 
+export function remuxOutputPath(videoPath: string): string {
+  return `${videoPath}${REMUX_SUFFIX}`
+}
+
+export function remuxArgs(videoPath: string, outputPath: string): string[] {
+  return ['-o', outputPath, videoPath]
+}
+
 export function tagsArgs(videoPath: string, segmentTitle: string, tagsXmlPath: string): string[] {
   return [videoPath, '--edit', 'info', '--set', `title=${segmentTitle}`, '--tags', `global:${tagsXmlPath}`]
 }
@@ -62,12 +73,21 @@ function diagnosticLine(result: ProcessResult): string {
   return lines.find((line) => DIAGNOSTIC_LINE_PATTERN.test(line)) ?? lines[lines.length - 1] ?? ''
 }
 
-export function mkvPropeditOutcome(result: ProcessResult): MkvToolOutcome {
-  if (result.exitCode === MKVPROPEDIT_SUCCESS) return { ok: true, warning: '' }
-  if (result.exitCode === MKVPROPEDIT_WARNING) {
-    return { ok: true, warning: `mkvpropedit varovanie: ${diagnosticLine(result)}` }
+// mkvpropedit and mkvmerge share exit codes: 0 = success, 1 = success with warnings, 2 = error
+function toolOutcome(tool: 'mkvpropedit' | 'mkvmerge', result: ProcessResult): MkvToolOutcome {
+  if (result.exitCode === MKVTOOL_SUCCESS) return { ok: true, warning: '' }
+  if (result.exitCode === MKVTOOL_WARNING) {
+    return { ok: true, warning: `${tool} varovanie: ${diagnosticLine(result)}` }
   }
-  return { ok: false, error: `mkvpropedit zlyhal (kód ${result.exitCode}): ${diagnosticLine(result)}` }
+  return { ok: false, error: `${tool} zlyhal (kód ${result.exitCode}): ${diagnosticLine(result)}` }
+}
+
+export function mkvPropeditOutcome(result: ProcessResult): MkvToolOutcome {
+  return toolOutcome('mkvpropedit', result)
+}
+
+export function mkvMergeOutcome(result: ProcessResult): MkvToolOutcome {
+  return toolOutcome('mkvmerge', result)
 }
 
 async function listAttachmentNames(paths: MkvToolNixPaths, videoPath: string): Promise<string[]> {
@@ -83,6 +103,23 @@ export async function embedCover(paths: MkvToolNixPaths, videoPath: string, cove
   return mkvPropeditOutcome(
     await runProcess(paths.mkvpropedit, coverAttachmentArgs(videoPath, coverPath, replaceExisting)),
   )
+}
+
+// rewrites the file so its first SeekHead lists Info, Tracks and Cues; the original stays on any failure
+export async function remuxMatroska(paths: MkvToolNixPaths, videoPath: string): Promise<MkvToolOutcome> {
+  const outputPath = remuxOutputPath(videoPath)
+  try {
+    const outcome = mkvMergeOutcome(await runProcess(paths.mkvmerge, remuxArgs(videoPath, outputPath)))
+    if (!outcome.ok) return outcome
+    const missing = readMissingSeekHeadTargets(outputPath)
+    if (missing === 'unknown' || missing.length > 0) {
+      return { ok: false, error: `mkvmerge nevytvoril úplný SeekHead (chýba: ${missing}).` }
+    }
+    await rename(outputPath, videoPath)
+    return outcome
+  } finally {
+    await rm(outputPath, { force: true })
+  }
 }
 
 export async function writeTags(

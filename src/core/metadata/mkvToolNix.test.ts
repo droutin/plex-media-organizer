@@ -3,8 +3,11 @@ import {
   attachmentNamesFromIdentify,
   coverAttachmentArgs,
   isMkvToolNixAvailable,
+  mkvMergeOutcome,
   mkvPropeditOutcome,
   mkvToolNixPaths,
+  remuxArgs,
+  remuxOutputPath,
   tagsArgs,
 } from './mkvToolNix.ts'
 import { runProcess } from './runProcess.ts'
@@ -56,6 +59,16 @@ describe('command arguments', () => {
   })
 })
 
+describe('remux arguments', () => {
+  test('writes the remux next to the video', () => {
+    expect(remuxOutputPath('D:\\Movies\\m.mkv')).toBe('D:\\Movies\\m.mkv.remux.tmp')
+  })
+
+  test('copies every track, attachment and tag into the output', () => {
+    expect(remuxArgs('C:\\m.mkv', 'C:\\m.mkv.remux.tmp')).toEqual(['-o', 'C:\\m.mkv.remux.tmp', 'C:\\m.mkv'])
+  })
+})
+
 describe('attachmentNamesFromIdentify', () => {
   test('lists attachment file names', () => {
     const json = JSON.stringify({ attachments: [{ id: 1, file_name: 'cover.jpg' }, { id: 2, file_name: 'font.ttf' }] })
@@ -85,6 +98,24 @@ describe('mkvPropeditOutcome', () => {
     expect(mkvPropeditOutcome({ exitCode: 2, stdout, stderr: '' })).toEqual({
       ok: false,
       error: 'mkvpropedit zlyhal (kód 2): Error: The file could not be opened.',
+    })
+  })
+})
+
+describe('mkvMergeOutcome', () => {
+  test('treats exit code 1 as success with the warning line', () => {
+    const stdout = 'Progress: 100%\nWarning: odd timestamps\n'
+    expect(mkvMergeOutcome({ exitCode: 1, stdout, stderr: '' })).toEqual({
+      ok: true,
+      warning: 'mkvmerge varovanie: Warning: odd timestamps',
+    })
+  })
+
+  test('treats exit code 2 as failure with the error line', () => {
+    const stdout = 'Error: There is not enough space on the disk.\n'
+    expect(mkvMergeOutcome({ exitCode: 2, stdout, stderr: '' })).toEqual({
+      ok: false,
+      error: 'mkvmerge zlyhal (kód 2): Error: There is not enough space on the disk.',
     })
   })
 })
