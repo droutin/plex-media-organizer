@@ -59,6 +59,16 @@ describe('selectCandidateVideoFiles', () => {
     expect(selectCandidateVideoFiles([file], baseConfig())).toEqual([])
   })
 
+  test('drops a release sample over the size threshold when its stem ends with sample', () => {
+    const file = sourceFile({ baseName: 'Star.Wars.Episode.IV.A.New.Hope.1977.1080p.BluRay.x264-LEGi0N.sample', sizeBytes: 100_000_000 })
+    expect(selectCandidateVideoFiles([file], baseConfig())).toEqual([])
+  })
+
+  test('keeps a large file with sample in the middle of its stem', () => {
+    const file = sourceFile({ baseName: 'The.Sample.2020.1080p', sizeBytes: 2_000_000_000 })
+    expect(selectCandidateVideoFiles([file], baseConfig())).toEqual([file])
+  })
+
   test('keeps a small sample file when skipSamples is off', () => {
     const file = sourceFile({ baseName: 'movie.2020.sample', sizeBytes: 10_000_000 })
     expect(selectCandidateVideoFiles([file], baseConfig({ skipSamples: false }))).toEqual([file])

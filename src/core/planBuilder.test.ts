@@ -68,6 +68,16 @@ describe('computePlan', () => {
     expect(row?.status).toBe('Skipped')
   })
 
+  test('skips a release sample over the size threshold instead of planning a conflicting move', () => {
+    const file = sourceFile({
+      fullPath: 'C:\\Inbox\\Movie.2020.1080p.BluRay.x264-GRP.sample.mkv',
+      baseName: 'Movie.2020.1080p.BluRay.x264-GRP.sample',
+      sizeBytes: 100_000_000,
+    })
+    const [row] = run({ allFiles: [file] })
+    expect(row?.status).toBe('Skipped')
+  })
+
   test('marks an unparseable file NeedsReview when moveUnmatched is off', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\random.mkv', baseName: 'random' })
     const [row] = run({ allFiles: [file] })

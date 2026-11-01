@@ -6,7 +6,7 @@ import { metadataOutputsEnabled } from './config.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
-import { isExcluded, SAMPLE_PATTERN, VIDEO_EXTENSIONS } from './videoFiles.ts'
+import { isExcluded, isSample, VIDEO_EXTENSIONS } from './videoFiles.ts'
 import type { EnrichmentProgress, PlanRow, PlanScope, RunMode, TmdbMatch } from './types.ts'
 import { matchFilesOnTmdb } from './enrichment.ts'
 import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
@@ -102,11 +102,11 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
   const sampleThresholdBytes = config.minimumVideoSizeMB * 1024 * 1024
 
   for (const file of videoFiles) {
-    if (config.skipSamples && SAMPLE_PATTERN.test(file.baseName) && file.sizeBytes < sampleThresholdBytes) {
+    if (config.skipSamples && isSample(file, sampleThresholdBytes)) {
       plan.push({
         runId, timestamp, mode, action: 'Skip', mediaType: 'Unknown',
         source: file.fullPath, destination: '', status: 'Skipped',
-        reason: `Sample pod ${config.minimumVideoSizeMB} MB`, confidence: 'High',
+        reason: 'Sample súbor; nepresúva sa.', confidence: 'High',
       })
       continue
     }

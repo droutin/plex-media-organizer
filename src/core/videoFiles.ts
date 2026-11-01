@@ -8,6 +8,13 @@ export const VIDEO_EXTENSIONS = new Set([
 ])
 
 export const SAMPLE_PATTERN = /(^|[\s._-])sample($|[\s._-])/i
+// Scene releases name their sample `<release>.sample.mkv`; those often exceed the size threshold.
+const RELEASE_SAMPLE_SUFFIX = /[\s._-]sample$/i
+
+export function isSample(file: SourceFile, sampleThresholdBytes: number): boolean {
+  if (RELEASE_SAMPLE_SUFFIX.test(file.baseName)) return true
+  return SAMPLE_PATTERN.test(file.baseName) && file.sizeBytes < sampleThresholdBytes
+}
 
 export function isExcluded(file: SourceFile, excludedRoots: string[], sourcePath: string): boolean {
   for (const root of excludedRoots) {
@@ -25,7 +32,7 @@ export function selectCandidateVideoFiles(files: SourceFile[], config: ResolvedC
   return files.filter((file) => {
     if (!VIDEO_EXTENSIONS.has(file.extension)) return false
     if (isExcluded(file, excludedRoots, config.sourcePath)) return false
-    if (config.skipSamples && SAMPLE_PATTERN.test(file.baseName) && file.sizeBytes < sampleThresholdBytes) return false
+    if (config.skipSamples && isSample(file, sampleThresholdBytes)) return false
     return true
   })
 }
