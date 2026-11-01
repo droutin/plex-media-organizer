@@ -223,6 +223,10 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
     })
   }
 
+  // Mirrors the video selection below: buildMetadataRows writes an NFO for exactly these videos.
+  const willWriteNfo = (media: { metadata: unknown; mediaType: string }): boolean =>
+    metadataEnvironment !== undefined && config.writeNfo && media.metadata !== null && media.mediaType !== 'MovieExtra'
+
   if (scope === 'organize' && config.includeSidecars) {
     for (const media of mapping.values()) {
       const sourceFile = media.original
@@ -249,6 +253,15 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
 
         const sidecarTarget = join(media.targetDirectory, media.targetBaseName + suffix + ext)
         if (sidecar.fullPath.toLowerCase() === sidecarTarget.toLowerCase()) continue
+
+        if (ext === '.nfo' && willWriteNfo(media)) {
+          plan.push({
+            runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
+            source: sidecar.fullPath, destination: sidecarTarget, status: 'Skipped',
+            confidence: media.confidence, reason: 'Release .nfo ostáva; nahradí ho NFO z TMDb.',
+          })
+          continue
+        }
 
         if (destinationExists(sidecarTarget) || plannedTargets.has(sidecarTarget.toLowerCase())) {
           plan.push({

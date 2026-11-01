@@ -342,7 +342,7 @@ describe('computePlan metadata rows', () => {
     expect(rows.every((row) => row.action === 'Move')).toBe(true)
   })
 
-  test('conflicts with a release NFO moved as a sidecar', () => {
+  test('leaves the release NFO behind so the TMDb NFO takes its name', () => {
     const releaseNfo = sourceFile({
       fullPath: 'C:\\Inbox\\The.Matrix.1999.nfo',
       baseName: 'The.Matrix.1999',
@@ -354,8 +354,23 @@ describe('computePlan metadata rows', () => {
       tmdbMatches: matrixMatch(),
       metadataEnvironment: fakeMetadataEnvironment(),
     })
+    expect(rows.find((row) => row.action === 'MoveSidecar')?.status).toBe('Skipped')
+    expect(rows.find((row) => row.action === 'WriteNfo')?.status).toBe('Planned')
+  })
+
+  test('moves the release NFO as a sidecar when no NFO is written', () => {
+    const releaseNfo = sourceFile({
+      fullPath: 'C:\\Inbox\\The.Matrix.1999.nfo',
+      baseName: 'The.Matrix.1999',
+      extension: '.nfo',
+    })
+    const rows = run({
+      allFiles: [matrixFile, releaseNfo],
+      config: { ...metadataConfig, writeNfo: false },
+      tmdbMatches: matrixMatch(),
+      metadataEnvironment: fakeMetadataEnvironment(),
+    })
     expect(rows.find((row) => row.action === 'MoveSidecar')?.status).toBe('Planned')
-    expect(rows.find((row) => row.action === 'WriteNfo')?.status).toBe('Conflict')
   })
 })
 
