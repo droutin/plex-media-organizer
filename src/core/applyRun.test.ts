@@ -1,0 +1,211 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  applyRows,
+  assertTagConfigured,
+  finishApplyRun,
+  loadPlan,
+  makeRunId,
+  RUN_STOPPED_REASON,
+  runLogName,
+  TagNotConfiguredError,
+  usesOnlineLookup,
+} from './applyRun.ts'
+import type { MetadataWriter } from './metadata/metadataWriter.ts'
+import { baseConfig } from './testing/baseConfig.ts'
+import type { PlanRow } from './types.ts'
+
+let dir: string
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'plexorg-run-'))
+})
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true })
+})
+
+function row(overrides: Partial<PlanRow>): PlanRow {
+  return {
+    runId: 'r1', timestamp: 't1', mode: 'Apply', action: 'Move', mediaType: 'Movie',
+    source: '', destination: '', status: 'Planned', confidence: 'High', reason: '',
+    ...overrides,
+  }
+}
+
+function fakeWriter(overrides: Partial<MetadataWriter> = {}): MetadataWriter {
+  return {
+    writeMatroskaTags: async () => ({ status: 'Written', reason: '' }),
+    writeMp4Properties: async () => ({ status: 'Written', reason: '' }),
+    writeNfo: async () => ({ status: 'Written', reason: '' }),
+    saveArtwork: async () => ({ status: 'Written', reason: '' }),
+    dispose: async () => undefined,
+    ...overrides,
+  }
+}
+
+const taggingConfig = { enableOnlineLookup: true, tmdbApiKey: 'key', writeNfo: true }
+
+describe('run naming', () => {
+  test('makeRunId formats local date and time with zero padding', () => {
+    expect(makeRunId(new Date(2026, 0, 2, 3, 4, 5))).toBe('20260102-030405')
+  })
+
+  test('runLogName lowercases the mode', () => {
+    expect(runLogName('20260102-030405', 'Apply')).toBe('plex-organizer-20260102-030405-apply.csv')
+    expect(runLogName('20260102-030405', 'Tag')).toBe('plex-organizer-20260102-030405-tag.csv')
+  })
+})
+
+describe('usesOnlineLookup', () => {
+  test('needs the flag and a non-empty key', () => {
+    expect(usesOnlineLookup(baseConfig({ enableOnlineLookup: true, tmdbApiKey: 'key' }))).toBe(true)
+    expect(usesOnlineLookup(baseConfig({ enableOnlineLookup: true, tmdbApiKey: '' }))).toBe(false)
+    expect(usesOnlineLookup(baseConfig({ enableOnlineLookup: false, tmdbApiKey: 'key' }))).toBe(false)
+  })
+})
+
+describe('tag guard', () => {
+  test('assertTagConfigured throws without metadata outputs', () => {
+    expect(() => assertTagConfigured(baseConfig())).toThrow(TagNotConfiguredError)
+    expect(() => assertTagConfigured(baseConfig({ enableOnlineLookup: true, tmdbApiKey: 'key' }))).toThrow(
+      'plexorg tag potrebuje enableOnlineLookup',
+    )
+  })
+
+  test('assertTagConfigured passes with lookup and an output', () => {
+    expect(() => assertTagConfigured(baseConfig(taggingConfig))).not.toThrow()
+  })
+
+  test('loadPlan rejects Tag mode without metadata outputs', async () => {
+    await expect(loadPlan(baseConfig(), 'Tag', 'r1', 't1', {})).rejects.toBeInstanceOf(TagNotConfiguredError)
+  })
+
+  test('loadPlan builds an organize plan for Preview', async () => {
+    await writeFile(join(dir, 'Heat.1995.1080p.mkv'), 'x'.repeat(10))
+    const config = baseConfig({ sourcePath: dir, moviesPath: join(dir, 'Movies'), minimumVideoSizeMB: 0 })
+    const plan = await loadPlan(config, 'Preview', 'r1', 't1', {})
+    expect(plan.map((planned) => planned.mode)).toEqual(['Preview'])
+  })
+})
+
+describe('applyRows', () => {
+  test('a throwing writer marks the row Failed with the message and continues', async () => {
+    const nfoPath = join(dir, 'movie.nfo')
+    const nfoRow = row({
+      action: 'WriteNfo', source: 'movie.mkv', destination: nfoPath,
+      payload: { kind: 'nfo', content: '<movie/>', videoPath: null },
+    })
+    const skipRow = row({ status: 'Skipped', reason: 'kept' })
+    const writer = fakeWriter({ writeNfo: async () => { throw new Error('disk gone') } })
+
+    const results = await applyRows([nfoRow, skipRow], writer, { onRow: () => undefined, shouldStop: () => false })
+
+    expect(results[0]).toEqual({ ...nfoRow, status: 'Failed', reason: 'disk gone' })
+    expect(results[1]).toEqual(skipRow)
+  })
+
+  test('stopping after the first row skips the rest and still reports every row', async () => {
+    const source = join(dir, 'a.mkv')
+    await writeFile(source, 'content')
+    const first = row({ source, destination: join(dir, 'out', 'a.mkv') })
+    const second = row({ source: join(dir, 'b.mkv'), destination: join(dir, 'out', 'b.mkv') })
+    const third = row({ source: join(dir, 'c.mkv'), destination: join(dir, 'out', 'c.mkv') })
+    const reported: Array<[number, string]> = []
+    let stop = false
+
+    const results = await applyRows([first, second, third], fakeWriter(), {
+      onRow: (reportedRow, index) => {
+        reported.push([index, reportedRow.status])
+        stop = true
+      },
+      shouldStop: () => stop,
+    })
+
+    expect(results.map((result) => result.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
+    expect(results[1]?.reason).toBe(RUN_STOPPED_REASON)
+    expect(results[2]?.reason).toBe(RUN_STOPPED_REASON)
+    expect(reported).toEqual([[0, 'Moved'], [1, 'Skipped'], [2, 'Skipped']])
+  })
+})
+
+describe('finishApplyRun', () => {
+  async function sourceWithEmptyFolder(): Promise<string> {
+    const source = join(dir, 'source')
+    await mkdir(join(source, 'empty'), { recursive: true })
+    return source
+  }
+
+  test('Apply with removeEmptyFolders logs the removed folder', async () => {
+    const source = await sourceWithEmptyFolder()
+    const config = baseConfig({ sourcePath: source, logsPath: join(dir, 'logs'), removeEmptyFolders: true })
+
+    const logPath = await finishApplyRun({
+      config, writer: fakeWriter(), rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
+    })
+
+    expect(logPath).toBe(join(dir, 'logs', 'plex-organizer-r1-apply.csv'))
+    const csv = await readFile(logPath, 'utf8')
+    expect(csv).toContain('RemoveDirectory')
+    expect(csv).toContain('Removed')
+  })
+
+  test('Tag mode does not remove folders', async () => {
+    const source = await sourceWithEmptyFolder()
+    const config = baseConfig({ sourcePath: source, logsPath: join(dir, 'logs'), removeEmptyFolders: true })
+
+    const logPath = await finishApplyRun({
+      config, writer: fakeWriter(), rows: [], runId: 'r1', timestamp: 't1', mode: 'Tag',
+    })
+
+    expect(await readFile(logPath, 'utf8')).not.toContain('RemoveDirectory')
+  })
+
+  test('a save failure is rethrown after the writer is disposed', async () => {
+    const logsPath = join(dir, 'not-a-folder')
+    await writeFile(logsPath, 'file')
+    let disposed = false
+    const writer = fakeWriter({ dispose: async () => { disposed = true } })
+
+    const failure = finishApplyRun({
+      config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
+    })
+
+    await expect(failure).rejects.not.toBeInstanceOf(AggregateError)
+    expect(disposed).toBe(true)
+  })
+
+  test('a dispose failure alone is thrown after the log is saved', async () => {
+    const logsPath = join(dir, 'logs')
+    const writer = fakeWriter({ dispose: async () => { throw new Error('rm failed') } })
+
+    const failure = finishApplyRun({
+      config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
+    })
+
+    await expect(failure).rejects.toThrow('Upratanie dočasných súborov zlyhalo: rm failed')
+    expect(await readFile(join(logsPath, 'plex-organizer-r1-apply.csv'), 'utf8')).toContain('RunId')
+  })
+
+  test('save and dispose failures are both kept in an AggregateError', async () => {
+    const logsPath = join(dir, 'not-a-folder')
+    await writeFile(logsPath, 'file')
+    const writer = fakeWriter({ dispose: async () => { throw new Error('rm failed') } })
+
+    const failure = finishApplyRun({
+      config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    )
+
+    const error = await failure
+    expect(error).toBeInstanceOf(AggregateError)
+    if (!(error instanceof AggregateError)) return
+    expect(error.errors).toHaveLength(2)
+    expect(error.errors[1]).toBeInstanceOf(Error)
+    expect(error.errors[1]?.message).toContain('rm failed')
+  })
+})

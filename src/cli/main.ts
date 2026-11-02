@@ -4,11 +4,18 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import React from 'react'
-import { removeEmptyFolders } from '../core/applyPlan.ts'
-import { loadConfig, metadataOutputsEnabled, type ResolvedConfig } from '../core/config.ts'
+import {
+  assertTagConfigured,
+  finishApplyRun,
+  loadPlan,
+  makeRunId,
+  runLogName,
+  usesOnlineLookup,
+} from '../core/applyRun.ts'
+import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { saveRunLog } from '../core/csvLog.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
-import { buildPlan, buildTagPlan } from '../core/planBuilder.ts'
+import { buildPlan } from '../core/planBuilder.ts'
 import type { EnrichmentProgress, PlanRow, RunMode } from '../core/types.ts'
 import { ApplyProgress } from '../tui/screens/ApplyProgress.tsx'
 import { ConfigWizard } from '../tui/screens/ConfigWizard.tsx'
@@ -23,12 +30,6 @@ function errorMessage(error: unknown): string {
 
 function defaultConfigPath(): string {
   return resolve(process.cwd(), 'organizer.config.json')
-}
-
-function makeRunId(): string {
-  const now = new Date()
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
 }
 
 async function runConfigWizard(configPath: string): Promise<void> {
@@ -53,21 +54,11 @@ async function runApply(
       onFinished: (finishedRows: PlanRow[]) => {
         void (async () => {
           try {
-            let allRows = finishedRows
-            if (mode === 'Apply' && config.removeEmptyFolders) {
-              const removedRows = await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode })
-              allRows = [...finishedRows, ...removedRows]
-            }
-            await saveRunLog(config.logsPath, runLogName(runId, mode), allRows)
+            await finishApplyRun({ config, writer, rows: finishedRows, runId, timestamp, mode })
           } catch (error) {
-            console.error(error instanceof Error ? error.message : String(error))
+            for (const message of failureMessages(error)) console.error(message)
             process.exitCode = 1
           } finally {
-            try {
-              await writer.dispose()
-            } catch (error) {
-              console.error(`Upratanie dočasných súborov zlyhalo: ${error instanceof Error ? error.message : String(error)}`)
-            }
             unmount()
           }
         })()
@@ -77,17 +68,17 @@ async function runApply(
   await waitUntilExit()
 }
 
-function runLogName(runId: string, mode: RunMode): string {
-  return `plex-organizer-${runId}-${mode.toLowerCase()}.csv`
+function failureMessages(error: unknown): string[] {
+  return error instanceof AggregateError ? error.errors.map(errorMessage) : [errorMessage(error)]
 }
 
 type PlanLoader = (onProgress?: (progress: EnrichmentProgress) => void) => Promise<PlanRow[]>
 
-async function runTmdbLookup(loadPlan: PlanLoader): Promise<PlanRow[]> {
+async function runTmdbLookup(load: PlanLoader): Promise<PlanRow[]> {
   return new Promise((resolve) => {
     const { unmount } = render(
       React.createElement(TmdbLookupProgress, {
-        loadPlan,
+        loadPlan: load,
         onDone: (plan: PlanRow[]) => {
           unmount()
           resolve(plan)
@@ -102,18 +93,11 @@ async function runPlanFlow(configPath: string, mode: RunMode): Promise<void> {
     await runConfigWizard(configPath)
   }
   const config = await loadConfig(configPath)
-  if (mode === 'Tag' && !metadataOutputsEnabled(config)) {
-    throw new Error(
-      'plexorg tag potrebuje enableOnlineLookup, tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (plexorg config).',
-    )
-  }
-  const runId = makeRunId()
+  if (mode === 'Tag') assertTagConfigured(config)
+  const runId = makeRunId(new Date())
   const timestamp = new Date().toISOString()
-  const loadPlan: PlanLoader = (onProgress) =>
-    mode === 'Tag'
-      ? buildTagPlan(config, runId, timestamp, { onProgress })
-      : buildPlan(config, runId, timestamp, mode, { onProgress })
-  const plan = config.enableOnlineLookup && config.tmdbApiKey !== '' ? await runTmdbLookup(loadPlan) : await loadPlan()
+  const load: PlanLoader = (onProgress) => loadPlan(config, mode, runId, timestamp, { onProgress })
+  const plan = usesOnlineLookup(config) ? await runTmdbLookup(load) : await load()
   const applyRun = { started: false, done: Promise.resolve() }
 
   const { waitUntilExit, unmount } = render(
@@ -141,7 +125,7 @@ async function runPlanFlow(configPath: string, mode: RunMode): Promise<void> {
 
 async function runDebugPlan(configPath: string): Promise<void> {
   const config = await loadConfig(configPath)
-  const runId = makeRunId()
+  const runId = makeRunId(new Date())
   const timestamp = new Date().toISOString()
   const plan = await buildPlan(config, runId, timestamp, 'Preview')
 

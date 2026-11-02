@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Box, Text, useInput } from 'ink'
 import SelectInput from 'ink-select-input'
 import { listRunLogs, readRunLog } from '../../core/csvLog.ts'
-import { applyUndoRow, buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
+import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
+import { countUndoKinds, isUndoableLog, summarizeUndo, undoRows } from '../../core/undoRun.ts'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
 
 export interface UndoPickerProps {
@@ -35,7 +36,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
 
   useEffect(() => {
     void listRunLogs(logsPath).then((logs) => {
-      const applyLogs = logs.filter((path) => path.includes('-apply.csv') || path.includes('-tag.csv'))
+      const applyLogs = logs.filter(isUndoableLog)
       if (applyLogs.length === 0) {
         setStage({ kind: 'no-logs' })
         return
@@ -57,13 +58,16 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
     setStage({ kind: 'preview', logPath, undoRows: buildUndoPlan(rows), retainedTagWrites: countRetainedTagWrites(rows) })
   }
 
-  async function runUndo(undoRows: UndoRow[]) {
-    setStage({ kind: 'applying', undoRows, index: 0 })
-    const results = [...undoRows]
-    for (let i = 0; i < results.length; i += 1) {
-      results[i] = await applyUndoRow(results[i]!)
-      setStage({ kind: 'applying', undoRows: [...results], index: i + 1 })
-    }
+  async function runUndo(rowsToUndo: UndoRow[]) {
+    setStage({ kind: 'applying', undoRows: rowsToUndo, index: 0 })
+    const progress = [...rowsToUndo]
+    const results = await undoRows(rowsToUndo, {
+      onRow: (row, index) => {
+        progress[index] = row
+        setStage({ kind: 'applying', undoRows: [...progress], index: index + 1 })
+      },
+      shouldStop: () => false,
+    })
     setStage({ kind: 'done', undoRows: results })
   }
 
@@ -89,8 +93,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
 
   if (stage.kind === 'preview') {
     const reversibleCount = stage.undoRows.length
-    const moves = stage.undoRows.filter((row) => row.kind === 'move').length
-    const deletes = stage.undoRows.length - moves
+    const { moves, deletes } = countUndoKinds(stage.undoRows)
     return (
       <Box flexDirection="column">
         <Text bold>Log: {stage.logPath}</Text>
@@ -125,10 +128,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
     )
   }
 
-  const moved = stage.undoRows.filter((row) => row.status === 'Moved').length
-  const deleted = stage.undoRows.filter((row) => row.status === 'Deleted').length
-  const skipped = stage.undoRows.filter((row) => row.status === 'Skipped').length
-  const conflicts = stage.undoRows.filter((row) => row.status === 'Conflict').length
+  const { moved, deleted, skipped, conflicts } = summarizeUndo(stage.undoRows)
   return (
     <Box flexDirection="column">
       <Text color="green">

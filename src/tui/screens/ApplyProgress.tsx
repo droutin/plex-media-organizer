@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Box, Text } from 'ink'
-import { applyPlanRow } from '../../core/applyPlan.ts'
+import { applyRows } from '../../core/applyRun.ts'
 import type { MetadataWriter } from '../../core/metadata/metadataWriter.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import type { PlanRow } from '../../core/types.ts'
@@ -20,18 +20,15 @@ export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) 
 
     async function run() {
       const next = [...rows]
-      for (let i = 0; i < next.length; i += 1) {
-        if (cancelled) return
-        const row = next[i]!
-        try {
-          next[i] = await applyPlanRow(row, writer)
-        } catch (error) {
-          next[i] = { ...row, status: 'Failed', reason: error instanceof Error ? error.message : String(error) }
-        }
-        setResults([...next])
-        setCurrentIndex(i + 1)
-      }
-      if (!cancelled) onFinished(next)
+      const finished = await applyRows(rows, writer, {
+        onRow: (row, index) => {
+          next[index] = row
+          setResults([...next])
+          setCurrentIndex(index + 1)
+        },
+        shouldStop: () => cancelled,
+      })
+      if (!cancelled) onFinished(finished)
     }
 
     void run()

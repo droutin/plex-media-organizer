@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Box, Text, useInput } from 'ink'
 import { PlanTable } from '../components/PlanTable.tsx'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
+import { skipExcludedSources, summarizeStatuses } from '../../core/planSummary.ts'
 import type { PlanRow, RunMode } from '../../core/types.ts'
 
 export interface PlanReviewProps {
@@ -18,16 +19,10 @@ const TITLES: Record<RunMode, string> = {
 }
 const CONFIRM_WORDS: Record<Exclude<RunMode, 'Preview'>, string> = { Apply: 'APPLY', Tag: 'TAG' }
 
-function summarize(rows: PlanRow[]): Array<[string, number]> {
-  const counts = new Map<string, number>()
-  for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1)
-  return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
-}
-
 export function PlanReview({ rows, mode, onApply, onExit }: PlanReviewProps) {
   const [excludedSources, setExcludedSources] = useState<Set<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
-  const summary = useMemo(() => summarize(rows), [rows])
+  const summary = useMemo(() => summarizeStatuses(rows), [rows])
   const applyMode = mode === 'Preview' ? null : mode
 
   useInput((input, key) => {
@@ -67,15 +62,7 @@ export function PlanReview({ rows, mode, onApply, onExit }: PlanReviewProps) {
       {confirming && applyMode !== null && (
         <ConfirmGate
           word={CONFIRM_WORDS[applyMode]}
-          onConfirm={() =>
-            onApply?.(
-              rows.map((row) =>
-                excludedSources.has(row.source)
-                  ? { ...row, status: 'Skipped' as const, reason: 'Vylúčené používateľom v náhľade.' }
-                  : row,
-              ),
-            )
-          }
+          onConfirm={() => onApply?.(skipExcludedSources(rows, excludedSources))}
           onCancel={() => setConfirming(false)}
         />
       )}

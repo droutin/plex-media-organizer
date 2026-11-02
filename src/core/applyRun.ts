@@ -1,0 +1,122 @@
+import { applyPlanRow, removeEmptyFolders } from './applyPlan.ts'
+import { metadataOutputsEnabled, type ResolvedConfig } from './config.ts'
+import { saveRunLog } from './csvLog.ts'
+import type { MetadataWriter } from './metadata/metadataWriter.ts'
+import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
+import type { PlanRow, RunMode } from './types.ts'
+
+/** Reason set on rows a stopped run never processed. */
+export const RUN_STOPPED_REASON = 'Nespracované: beh bol ukončený.'
+
+const TAG_NOT_CONFIGURED_MESSAGE =
+  'plexorg tag potrebuje enableOnlineLookup, tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (plexorg config).'
+
+/** Raised when Tag mode is requested but no metadata output can be written. */
+export class TagNotConfiguredError extends Error {
+  constructor() {
+    super(TAG_NOT_CONFIGURED_MESSAGE)
+    this.name = 'TagNotConfiguredError'
+  }
+}
+
+interface ApplyHooks {
+  onRow: (row: PlanRow, index: number) => void
+  shouldStop: () => boolean
+}
+
+interface ApplyRunFinish {
+  config: ResolvedConfig
+  writer: MetadataWriter
+  rows: PlanRow[]
+  runId: string
+  timestamp: string
+  mode: RunMode
+}
+
+export function makeRunId(now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}
+
+export function runLogName(runId: string, mode: RunMode): string {
+  return `plex-organizer-${runId}-${mode.toLowerCase()}.csv`
+}
+
+export function usesOnlineLookup(config: ResolvedConfig): boolean {
+  return config.enableOnlineLookup && config.tmdbApiKey !== ''
+}
+
+export function assertTagConfigured(config: ResolvedConfig): void {
+  if (!metadataOutputsEnabled(config)) throw new TagNotConfiguredError()
+}
+
+export async function loadPlan(
+  config: ResolvedConfig,
+  mode: RunMode,
+  runId: string,
+  timestamp: string,
+  options: BuildPlanOptions,
+): Promise<PlanRow[]> {
+  if (mode === 'Tag') {
+    assertTagConfigured(config)
+    return buildTagPlan(config, runId, timestamp, options)
+  }
+  return buildPlan(config, runId, timestamp, mode, options)
+}
+
+/** Applies rows in order; once `shouldStop` is true, the current and all later rows become Skipped. */
+export async function applyRows(rows: PlanRow[], writer: MetadataWriter, hooks: ApplyHooks): Promise<PlanRow[]> {
+  const results: PlanRow[] = []
+  let stopped = false
+  for (const [index, row] of rows.entries()) {
+    stopped ||= hooks.shouldStop()
+    const result: PlanRow = stopped
+      ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }
+      : await applyRow(row, writer)
+    results.push(result)
+    hooks.onRow(result, index)
+  }
+  return results
+}
+
+/** Removes empty folders on Apply, saves the run log and always disposes the writer. Returns the log path. */
+export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
+  const { config, writer, runId, timestamp, mode } = run
+  let logPath: string | null = null
+  let saveError: unknown = null
+  try {
+    const removed =
+      mode === 'Apply' && config.removeEmptyFolders
+        ? await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode })
+        : []
+    logPath = await saveRunLog(config.logsPath, runLogName(runId, mode), [...run.rows, ...removed])
+  } catch (error) {
+    saveError = error
+  }
+
+  let disposeError: Error | null = null
+  try {
+    await writer.dispose()
+  } catch (error) {
+    disposeError = new Error(`Upratanie dočasných súborov zlyhalo: ${errorMessage(error)}`, { cause: error })
+  }
+
+  if (logPath === null) {
+    if (disposeError === null) throw saveError
+    throw new AggregateError([saveError, disposeError], 'Uloženie logu aj upratanie dočasných súborov zlyhalo.')
+  }
+  if (disposeError !== null) throw disposeError
+  return logPath
+}
+
+async function applyRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
+  try {
+    return await applyPlanRow(row, writer)
+  } catch (error) {
+    return { ...row, status: 'Failed', reason: errorMessage(error) }
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

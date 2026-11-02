@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { RUN_STOPPED_REASON } from './applyRun.ts'
+import type { UndoRow } from './undoPlan.ts'
+import { countUndoKinds, isUndoableLog, summarizeUndo, undoRows } from './undoRun.ts'
+
+let dir: string
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-run-'))
+})
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true })
+})
+
+function undoRow(overrides: Partial<UndoRow>): UndoRow {
+  return { kind: 'delete', source: '', destination: '', status: 'Pending', reason: '', ...overrides }
+}
+
+describe('isUndoableLog', () => {
+  test('accepts apply and tag logs only', () => {
+    expect(isUndoableLog('logs/plex-organizer-20260101-000000-apply.csv')).toBe(true)
+    expect(isUndoableLog('logs/plex-organizer-20260101-000000-tag.csv')).toBe(true)
+    expect(isUndoableLog('logs/plex-organizer-20260101-000000-preview.csv')).toBe(false)
+  })
+})
+
+describe('undoRows', () => {
+  test('runs every row and reports each one', async () => {
+    const file = join(dir, 'created.jpg')
+    await writeFile(file, 'x')
+    const reported: number[] = []
+
+    const results = await undoRows([undoRow({ source: file })], {
+      onRow: (_row, index) => reported.push(index),
+      shouldStop: () => false,
+    })
+
+    expect(results.map((result) => result.status)).toEqual(['Deleted'])
+    expect(reported).toEqual([0])
+    await expect(readFile(file)).rejects.toThrow()
+  })
+
+  test('stopping after the first row skips the rest and still reports every row', async () => {
+    const first = join(dir, 'a.jpg')
+    const second = join(dir, 'b.jpg')
+    await writeFile(first, 'x')
+    await writeFile(second, 'x')
+    const reported: Array<[number, string]> = []
+    let stop = false
+
+    const results = await undoRows([undoRow({ source: first }), undoRow({ source: second })], {
+      onRow: (row, index) => {
+        reported.push([index, row.status])
+        stop = true
+      },
+      shouldStop: () => stop,
+    })
+
+    expect(results.map((result) => result.status)).toEqual(['Deleted', 'Skipped'])
+    expect(results[1]?.reason).toBe(RUN_STOPPED_REASON)
+    expect(reported).toEqual([[0, 'Deleted'], [1, 'Skipped']])
+    expect(await readFile(second, 'utf8')).toBe('x')
+  })
+})
+
+describe('undo counts', () => {
+  test('countUndoKinds splits moves from deletes', () => {
+    const rows = [undoRow({ kind: 'move' }), undoRow({ kind: 'delete' }), undoRow({ kind: 'delete' })]
+    expect(countUndoKinds(rows)).toEqual({ moves: 1, deletes: 2 })
+    expect(countUndoKinds([])).toEqual({ moves: 0, deletes: 0 })
+  })
+
+  test('summarizeUndo counts final statuses', () => {
+    const rows = [
+      undoRow({ status: 'Moved' }), undoRow({ status: 'Moved' }), undoRow({ status: 'Deleted' }),
+      undoRow({ status: 'Skipped' }), undoRow({ status: 'Conflict' }), undoRow({ status: 'Failed' }),
+    ]
+    expect(summarizeUndo(rows)).toEqual({ moved: 2, deleted: 1, skipped: 1, conflicts: 1 })
+  })
+})
