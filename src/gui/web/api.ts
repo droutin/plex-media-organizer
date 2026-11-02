@@ -1,11 +1,13 @@
 import type { z } from 'zod'
 import type { ConfigDraft } from '../../core/configFields.ts'
+import type { PlanItemDetail } from '../../core/planDetail.ts'
 import type { RunMode } from '../../core/types.ts'
 import {
   applyEventSchema,
   configStateSchema,
   errorMessageSchema,
   planEventSchema,
+  planItemDetailSchema,
   readEvents,
   runLogEntrySchema,
   undoEventSchema,
@@ -58,6 +60,10 @@ export async function closePlan(): Promise<void> {
 
 export async function startApply(excludedSources: string[], onEvent: (event: ApplyEvent) => void): Promise<void> {
   await stream('/api/apply', { excludedSources }, applyEventSchema, onEvent)
+}
+
+export async function fetchPlanDetail(source: string): Promise<PlanItemDetail> {
+  return planItemDetailSchema.parse(await (await request('POST', '/api/plan/detail', { source })).json())
 }
 
 export async function getUndoLogs(): Promise<RunLogEntry[]> {

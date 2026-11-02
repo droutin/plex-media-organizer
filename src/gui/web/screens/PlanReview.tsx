@@ -5,6 +5,7 @@ import type { PlanEvent, PlanRowView } from '../../protocol.ts'
 import { closePlan } from '../api.ts'
 import { StatusBadge, StatusSummary } from '../components/StatusBadge.tsx'
 import { ConfirmModal } from './ConfirmModal.tsx'
+import { PlanDetailPanel } from './PlanDetailPanel.tsx'
 
 export type PlanSummary = Extract<PlanEvent, { type: 'plan' }>['summary']
 
@@ -28,6 +29,7 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
   const [excludedSources, setExcludedSources] = useState<ReadonlySet<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [detailSource, setDetailSource] = useState<string | null>(null)
   const filteredRows = filterByStatus(rows, filter)
   const processedCount = rows.filter((row) => row.status === 'Planned' && !excludedSources.has(row.source)).length
 
@@ -83,9 +85,13 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
             {filteredRows.map((row) => {
               const excluded = excludedSources.has(row.source)
               return (
-                <tr key={`${row.action}|${row.source}|${row.destination}`} className={excluded ? 'excluded' : undefined}>
+                <tr
+                  key={`${row.action}|${row.source}|${row.destination}`}
+                  className={excluded ? 'excluded' : undefined}
+                  onClick={() => setDetailSource(row.source)}
+                >
                   {mode !== 'Preview' && (
-                    <td>
+                    <td onClick={(event) => event.stopPropagation()}>
                       <input
                         type="checkbox"
                         checked={!excluded}
@@ -99,7 +105,9 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
                   </td>
                   <td>{row.mediaType}</td>
                   <td className="path" title={row.source}>
-                    {row.source}
+                    <button type="button" className="link" onClick={() => setDetailSource(row.source)}>
+                      {row.source}
+                    </button>
                   </td>
                   <td className="path" title={row.destination}>
                     {row.destination}
@@ -129,6 +137,9 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
           Späť do menu
         </button>
       </div>
+      {detailSource !== null && (
+        <PlanDetailPanel source={detailSource} onClose={() => setDetailSource(null)} onError={onError} />
+      )}
       {confirming && (
         <ConfirmModal
           title={mode === 'Tag' ? 'Spustiť zápis metadát?' : 'Spustiť zápis?'}
