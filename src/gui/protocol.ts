@@ -3,34 +3,62 @@ import type { ConfigDraft } from '../core/configFields.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
 
-const planStatusSchema = z.enum([
+/** Compiles only when `List` names every member of `Union`, so a new member breaks the build. */
+type AssertComplete<Union, List extends readonly Union[]> = [Exclude<Union, List[number]>] extends [never] ? true : never
+
+const PLAN_STATUSES = [
   'Planned', 'Skipped', 'NeedsReview', 'AlreadyCorrect', 'Conflict', 'Moved', 'Failed', 'Removed', 'Written',
-] as const satisfies readonly PlanStatus[])
+] as const satisfies readonly PlanStatus[]
+const planStatusesComplete: AssertComplete<PlanStatus, typeof PLAN_STATUSES> = true
+const planStatusSchema = z.enum(PLAN_STATUSES)
 
-const planActionSchema = z.enum([
+const PLAN_ACTIONS = [
   'Move', 'MoveSidecar', 'MoveUnmatched', 'Skip', 'Review', 'None', 'RemoveDirectory', 'WriteTags', 'WriteNfo', 'SaveArtwork',
-] as const satisfies readonly PlanAction[])
+] as const satisfies readonly PlanAction[]
+const planActionsComplete: AssertComplete<PlanAction, typeof PLAN_ACTIONS> = true
+const planActionSchema = z.enum(PLAN_ACTIONS)
 
-const runModeSchema = z.enum(['Preview', 'Apply', 'Tag'] as const satisfies readonly RunMode[])
+const RUN_MODES = ['Preview', 'Apply', 'Tag'] as const satisfies readonly RunMode[]
+const runModesComplete: AssertComplete<RunMode, typeof RUN_MODES> = true
+const runModeSchema = z.enum(RUN_MODES)
+
+const MEDIA_TYPES = [
+  'Movie', 'MovieExtra', 'TV', 'Unknown', 'Sidecar', 'Directory',
+] as const satisfies readonly PlanRow['mediaType'][]
+const mediaTypesComplete: AssertComplete<PlanRow['mediaType'], typeof MEDIA_TYPES> = true
+
+const CONFIDENCES = ['High', 'Medium', 'Low', ''] as const satisfies readonly PlanRow['confidence'][]
+const confidencesComplete: AssertComplete<PlanRow['confidence'], typeof CONFIDENCES> = true
+
+const UNDO_KINDS = ['move', 'delete'] as const satisfies readonly UndoRow['kind'][]
+const undoKindsComplete: AssertComplete<UndoRow['kind'], typeof UNDO_KINDS> = true
+
+const UNDO_STATUSES = [
+  'Pending', 'Skipped', 'Conflict', 'Moved', 'Deleted', 'Failed',
+] as const satisfies readonly UndoRow['status'][]
+const undoStatusesComplete: AssertComplete<UndoRow['status'], typeof UNDO_STATUSES> = true
+
+const CONTENT_TYPES = ['Auto', 'Movies', 'TV'] as const satisfies readonly ConfigDraft['contentType'][]
+const contentTypesComplete: AssertComplete<ConfigDraft['contentType'], typeof CONTENT_TYPES> = true
 
 /** Display fields of a plan row; the browser never sees the metadata payload. */
 export const planRowViewSchema = z.object({
   action: planActionSchema,
-  mediaType: z.enum(['Movie', 'MovieExtra', 'TV', 'Unknown', 'Sidecar', 'Directory'] as const satisfies readonly PlanRow['mediaType'][]),
+  mediaType: z.enum(MEDIA_TYPES),
   source: z.string(),
   destination: z.string(),
   status: planStatusSchema,
-  confidence: z.enum(['High', 'Medium', 'Low', ''] as const satisfies readonly PlanRow['confidence'][]),
+  confidence: z.enum(CONFIDENCES),
   reason: z.string(),
 })
 export type PlanRowView = z.infer<typeof planRowViewSchema>
 
 /** One reversible step of an undo run. */
 export const undoRowSchema = z.object({
-  kind: z.enum(['move', 'delete']),
+  kind: z.enum(UNDO_KINDS),
   source: z.string(),
   destination: z.string(),
-  status: z.enum(['Pending', 'Skipped', 'Conflict', 'Moved', 'Deleted', 'Failed']),
+  status: z.enum(UNDO_STATUSES),
   reason: z.string(),
 }) satisfies z.ZodType<UndoRow>
 
@@ -41,7 +69,7 @@ export const configDraftSchema = z.object({
   tvShowsPath: z.string(),
   unmatchedPath: z.string(),
   logsPath: z.string(),
-  contentType: z.enum(['Auto', 'Movies', 'TV']),
+  contentType: z.enum(CONTENT_TYPES),
   includeSidecars: z.boolean(),
   includeExactArtworkSidecars: z.boolean(),
   keepQualityTags: z.boolean(),
@@ -60,13 +88,10 @@ export const configDraftSchema = z.object({
 }) satisfies z.ZodType<ConfigDraft>
 
 export const planRequestSchema = z.object({ mode: runModeSchema })
-export type PlanRequest = z.infer<typeof planRequestSchema>
 
 export const applyRequestSchema = z.object({ excludedSources: z.array(z.string()) })
-export type ApplyRequest = z.infer<typeof applyRequestSchema>
 
 export const undoPreviewRequestSchema = z.object({ logPath: z.string() })
-export type UndoPreviewRequest = z.infer<typeof undoPreviewRequestSchema>
 
 export const errorCodeSchema = z.enum([
   'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log', 'internal',

@@ -3,6 +3,7 @@ import { applyRows, finishApplyRun, loadPlan, makeRunId, runLogName, TagNotConfi
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
+import { errorMessages } from '../core/errors.ts'
 import { listRunLogs, readRunLog, saveRunLog } from '../core/csvLog.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import type { BuildPlanOptions } from '../core/planBuilder.ts'
@@ -60,10 +61,11 @@ type SessionState =
 
 type StateKind = SessionState['kind']
 
-/** Holds one organizer run at a time and drives it through plan, review, apply and undo. */
 // An undo preview holds no files or writer, so the user may walk away from it to any other flow.
+// A plan under review is left through closePlan, which saves its log first.
 const LEAVABLE_STATES: readonly StateKind[] = ['idle', 'done', 'undoReview']
 
+/** Holds one organizer run at a time and drives it through plan, review, apply and undo. */
 export class GuiSession {
   private state: SessionState = { kind: 'idle' }
   private idleWaiters: Array<() => void> = []
@@ -79,11 +81,13 @@ export class GuiSession {
   }
 
   async saveConfig(draft: ConfigDraft): Promise<void> {
+    if (this.state.kind === 'reviewing') await this.closePlan()
     this.requireOneOf(LEAVABLE_STATES)
     await saveConfigDraft(this.options.configPath, draft)
   }
 
   async buildPlan(mode: RunMode, emit: (event: PlanEvent) => void): Promise<void> {
+    if (this.state.kind === 'reviewing') await this.closePlan()
     this.requireOneOf(LEAVABLE_STATES)
     if (!configFileExists(this.options.configPath)) throw configMissing()
     this.setState({ kind: 'planning', mode })
@@ -105,7 +109,7 @@ export class GuiSession {
         throw new SessionError('tag-not-configured', error.message, { cause: error })
       }
       console.error(error)
-      send({ type: 'error', code: 'internal', message: describeError(error) })
+      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
       return
     }
 
@@ -116,8 +120,8 @@ export class GuiSession {
   async closePlan(): Promise<'saved' | 'nothing-to-save'> {
     const plan = this.state
     if (plan.kind !== 'reviewing') return 'nothing-to-save'
-    await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
     this.setState({ kind: 'done' })
+    await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
     return 'saved'
   }
 
@@ -147,7 +151,7 @@ export class GuiSession {
       send({ type: 'done', logPath, summary: summarizeStatuses(results) })
     } catch (error) {
       console.error(error)
-      send({ type: 'error', code: 'internal', message: describeError(error) })
+      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
@@ -161,6 +165,7 @@ export class GuiSession {
   }
 
   async previewUndo(logPath: string): Promise<UndoPreview> {
+    if (this.state.kind === 'reviewing') await this.closePlan()
     this.requireOneOf(LEAVABLE_STATES)
     if (!(await this.undoablePaths()).includes(logPath)) {
       throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
@@ -186,7 +191,7 @@ export class GuiSession {
       send({ type: 'done', summary: summarizeUndo(results) })
     } catch (error) {
       console.error(error)
-      send({ type: 'error', code: 'internal', message: describeError(error) })
+      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       this.setState({ kind: 'done' })
     }
@@ -281,11 +286,4 @@ function guarded<T>(emit: (event: T) => void): (event: T) => void {
       console.warn('Klient sa odpojil, beh pokračuje bez neho.', error)
     }
   }
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof AggregateError) {
-    return `${error.message} ${error.errors.map(describeError).join('; ')}`
-  }
-  return error instanceof Error ? error.message : String(error)
 }

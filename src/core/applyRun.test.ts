@@ -12,6 +12,7 @@ import {
   runLogName,
   TagNotConfiguredError,
   usesOnlineLookup,
+  WriterDisposeError,
 } from './applyRun.ts'
 import { baseConfig } from './testing/baseConfig.ts'
 import { fakeMetadataWriter } from './testing/metadataFakes.ts'
@@ -168,13 +169,17 @@ describe('finishApplyRun', () => {
 
   test('a dispose failure alone is thrown after the log is saved', async () => {
     const logsPath = join(dir, 'logs')
-    const writer = fakeMetadataWriter({ dispose: async () => { throw new Error('rm failed') } })
+    const original = new Error('rm failed')
+    const writer = fakeMetadataWriter({ dispose: async () => { throw original } })
 
     const failure = finishApplyRun({
       config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
     })
 
     await expect(failure).rejects.toThrow('Upratanie dočasných súborov zlyhalo: rm failed')
+    const thrown = await failure.catch((error: unknown) => error)
+    expect(thrown).toBeInstanceOf(WriterDisposeError)
+    expect(thrown).toHaveProperty('cause', original)
     expect(await readFile(join(logsPath, 'plex-organizer-r1-apply.csv'), 'utf8')).toContain('RunId')
   })
 

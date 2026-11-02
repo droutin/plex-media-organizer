@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RunMode } from '../../../core/types.ts'
+import type { UndoRow } from '../../../core/undoPlan.ts'
 import type { ApplyEvent, PlanRowView, UndoEvent } from '../../protocol.ts'
 import { startApply, startUndo, streamError } from '../api.ts'
 import { StatusBadge, StatusSummary } from '../components/StatusBadge.tsx'
@@ -20,13 +21,14 @@ interface Progress {
   index: number
   total: number
   recentRows: PlanRowView[]
+  recentUndoRows: UndoRow[]
   outcome: Outcome | null
 }
 
 const RECENT_ROW_COUNT = 8
 
 export function RunProgress({ run, onExit, onError }: RunProgressProps) {
-  const [progress, setProgress] = useState<Progress>({ index: 0, total: 0, recentRows: [], outcome: null })
+  const [progress, setProgress] = useState<Progress>({ index: 0, total: 0, recentRows: [], recentUndoRows: [], outcome: null })
 
   useEffect(() => {
     let cancelled = false
@@ -59,7 +61,12 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
         : startUndo((event) => {
             switch (event.type) {
               case 'row':
-                update((current) => ({ ...current, index: event.index + 1, total: event.total }))
+                update((current) => ({
+                  ...current,
+                  index: event.index + 1,
+                  total: event.total,
+                  recentUndoRows: [...current.recentUndoRows, event.row].slice(-RECENT_ROW_COUNT),
+                }))
                 break
               case 'done':
                 update((current) => ({ ...current, outcome: { kind: 'undo', summary: event.summary } }))
@@ -77,7 +84,7 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
     }
   }, [])
 
-  const { index, total, recentRows, outcome } = progress
+  const { index, total, recentRows, recentUndoRows, outcome } = progress
   return (
     <section className="card">
       <h2>{runTitle(run.kind, outcome !== null)}</h2>
@@ -91,6 +98,16 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
           {recentRows.map((row, position) => (
             <li key={`${index}-${position}`}>
               <StatusBadge status={row.status} /> <span className="path">{row.source}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {recentUndoRows.length > 0 && (
+        <ul className="recent">
+          {recentUndoRows.map((row, position) => (
+            <li key={`${index}-${position}`}>
+              <span className="badge">{row.status}</span>{' '}
+              <span className="path">{row.kind === 'delete' ? `zmazať ${row.source}` : row.source}</span>
             </li>
           ))}
         </ul>

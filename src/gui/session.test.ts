@@ -255,6 +255,53 @@ describe('closePlan', () => {
     expect(target.stateKind).toBe('done')
     expect(await target.closePlan()).toBe('nothing-to-save')
   })
+
+  test('rejects an apply started while the log is still being saved', async () => {
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+
+    const closing = target.closePlan()
+    const apply = collector<ApplyEvent>()
+
+    await expect(target.apply([], apply.emit)).rejects.toMatchObject({ code: 'wrong-state' })
+    expect(await closing).toBe('saved')
+    expect(target.stateKind).toBe('done')
+  })
+})
+
+describe('leaving a plan under review', () => {
+  const previewLogs = async () => (await logFiles()).filter((name) => name.endsWith('-preview.csv'))
+
+  test('buildPlan saves the unapplied plan log and plans again', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    await target.buildPlan('Apply', () => undefined)
+
+    expect(await previewLogs()).toHaveLength(1)
+    expect(target.stateKind).toBe('reviewing')
+  })
+
+  test('previewUndo saves the unapplied plan log and previews', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    await target.buildPlan('Preview', () => undefined)
+
+    await target.previewUndo(logPath)
+
+    expect(await previewLogs()).toHaveLength(1)
+    expect(target.stateKind).toBe('undoReview')
+  })
+
+  test('saveConfig saves the unapplied plan log and writes the config', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    await target.saveConfig(draft({ minimumVideoSizeMB: 7 }))
+
+    expect(await previewLogs()).toHaveLength(1)
+    expect(target.configState().draft.minimumVideoSizeMB).toBe(7)
+  })
 })
 
 describe('undo', () => {

@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_CONFIG_DRAFT } from './configFields.ts'
@@ -22,9 +22,26 @@ describe('loadConfigDraft', () => {
     expect(loadConfigDraft(configPath)).toEqual(DEFAULT_CONFIG_DRAFT)
   })
 
-  test('returns defaults when the file is not valid JSON', async () => {
+  test('returns defaults and warns with the path when the file is not valid JSON', async () => {
     await writeFile(configPath, '{ not json', 'utf8')
-    expect(loadConfigDraft(configPath)).toEqual(DEFAULT_CONFIG_DRAFT)
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(loadConfigDraft(configPath)).toEqual(DEFAULT_CONFIG_DRAFT)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain(configPath)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('falls back to Auto for a contentType outside the select options', async () => {
+    await writeFile(configPath, JSON.stringify({ contentType: 'movies' }), 'utf8')
+    expect(loadConfigDraft(configPath).contentType).toBe('Auto')
+  })
+
+  test('rethrows a read error that is not a JSON syntax error', async () => {
+    await mkdir(configPath)
+    expect(() => loadConfigDraft(configPath)).toThrow()
   })
 
   test('keeps only keys whose type matches the default', async () => {

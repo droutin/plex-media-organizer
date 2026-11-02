@@ -11,9 +11,11 @@ import {
   makeRunId,
   runLogName,
   usesOnlineLookup,
+  WriterDisposeError,
 } from '../core/applyRun.ts'
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { saveRunLog } from '../core/csvLog.ts'
+import { errorMessage, errorMessages } from '../core/errors.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlan } from '../core/planBuilder.ts'
 import type { EnrichmentProgress, PlanRow, RunMode } from '../core/types.ts'
@@ -25,10 +27,6 @@ import { MainMenu, type MainMenuChoice } from '../tui/screens/MainMenu.tsx'
 import { PlanReview } from '../tui/screens/PlanReview.tsx'
 import { TmdbLookupProgress } from '../tui/screens/TmdbLookupProgress.tsx'
 import { UndoPicker } from '../tui/screens/UndoPicker.tsx'
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function defaultConfigPath(): string {
   return resolve(process.cwd(), 'organizer.config.json')
@@ -58,8 +56,8 @@ async function runApply(
           try {
             await finishApplyRun({ config, writer, rows: finishedRows, runId, timestamp, mode })
           } catch (error) {
-            for (const message of failureMessages(error)) console.error(message)
-            process.exitCode = 1
+            for (const message of errorMessages(error)) console.error(message)
+            if (!(error instanceof WriterDisposeError)) process.exitCode = 1
           } finally {
             unmount()
           }
@@ -68,10 +66,6 @@ async function runApply(
     }),
   )
   await waitUntilExit()
-}
-
-function failureMessages(error: unknown): string[] {
-  return error instanceof AggregateError ? error.errors.map(errorMessage) : [errorMessage(error)]
 }
 
 type PlanLoader = (onProgress?: (progress: EnrichmentProgress) => void) => Promise<PlanRow[]>
@@ -193,7 +187,7 @@ async function runGui(configPath: string): Promise<void> {
   process.on('SIGINT', () => {
     if (interrupted) process.exit(130)
     interrupted = true
-    console.log('Ukončujem po dokončení rozpracovaného riadku... (Ctrl+C znova = okamžite)')
+    console.log('Ukončujem po dokončení rozpracovanej operácie... (Ctrl+C znova = okamžite)')
     void gui.requestQuit()
   })
   await gui.quitRequested

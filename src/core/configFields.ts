@@ -70,6 +70,13 @@ export const DEFAULT_CONFIG_DRAFT: ConfigDraft = {
   mkvToolNixPath: 'C:\\Program Files\\MKVToolNix',
 }
 
+/** The values `contentType` may hold; config loading accepts only these. */
+export const CONTENT_TYPE_OPTIONS: readonly { label: string; value: ConfigDraft['contentType'] }[] = [
+  { label: 'Auto (filmy aj seriály)', value: 'Auto' },
+  { label: 'Iba filmy', value: 'Movies' },
+  { label: 'Iba seriály', value: 'TV' },
+]
+
 /** Every editable setting in the order the wizards ask for it. */
 export const CONFIG_FIELDS: readonly ConfigField[] = [
   { kind: 'text', key: 'sourcePath', label: 'Zdrojový priečinok (kam padajú stiahnuté súbory)' },
@@ -81,11 +88,7 @@ export const CONFIG_FIELDS: readonly ConfigField[] = [
     kind: 'select',
     key: 'contentType',
     label: 'Typ obsahu',
-    options: [
-      { label: 'Auto (filmy aj seriály)', value: 'Auto' },
-      { label: 'Iba filmy', value: 'Movies' },
-      { label: 'Iba seriály', value: 'TV' },
-    ],
+    options: CONTENT_TYPE_OPTIONS,
   },
   { kind: 'boolean', key: 'includeSidecars', label: 'Presúvať titulky a sidecar súbory?' },
   { kind: 'boolean', key: 'includeExactArtworkSidecars', label: 'Presúvať aj presne pomenované .nfo/.jpg/.png?' },

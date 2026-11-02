@@ -22,7 +22,6 @@ const TITLES: Record<RunMode, string> = {
   Apply: 'Apply — kontrola plánu',
   Tag: 'Tag — kontrola zápisu metadát',
 }
-const MAX_VISIBLE_ROWS = 1000
 
 export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: PlanReviewProps) {
   const [filter, setFilter] = useState<(typeof STATUS_FILTERS)[number]>('All')
@@ -30,7 +29,6 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
   const [confirming, setConfirming] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const filteredRows = filterByStatus(rows, filter)
-  const visibleRows = filteredRows.slice(0, MAX_VISIBLE_ROWS)
   const processedCount = rows.filter((row) => row.status === 'Planned' && !excludedSources.has(row.source)).length
 
   function toggleExclude(source: string) {
@@ -82,7 +80,7 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row) => {
+            {filteredRows.map((row) => {
               const excluded = excludedSources.has(row.source)
               return (
                 <tr key={`${row.action}|${row.source}|${row.destination}`} className={excluded ? 'excluded' : undefined}>
@@ -113,9 +111,6 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
           </tbody>
         </table>
       </div>
-      {filteredRows.length > visibleRows.length && (
-        <p className="muted">a ďalších {filteredRows.length - visibleRows.length}</p>
-      )}
       {filteredRows.length === 0 && <p className="muted">Žiadne riadky.</p>}
       <h3>Súhrn</h3>
       <StatusSummary summary={summary} />

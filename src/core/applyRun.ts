@@ -1,6 +1,7 @@
 import { applyPlanRow, removeEmptyFolders } from './applyPlan.ts'
 import { metadataOutputsEnabled, type ResolvedConfig } from './config.ts'
 import { saveRunLog } from './csvLog.ts'
+import { errorMessage } from './errors.ts'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
 import type { PlanRow, RunMode } from './types.ts'
@@ -79,6 +80,14 @@ export async function applyRows(rows: PlanRow[], writer: MetadataWriter, hooks: 
   return results
 }
 
+/** Only the writer cleanup failed; the run log was saved. */
+export class WriterDisposeError extends Error {
+  constructor(error: unknown) {
+    super(`Upratanie dočasných súborov zlyhalo: ${errorMessage(error)}`, { cause: error })
+    this.name = 'WriterDisposeError'
+  }
+}
+
 /** Removes empty folders on Apply, saves the run log and always disposes the writer. Returns the log path. */
 export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
   const { config, writer, runId, timestamp, mode } = run
@@ -94,11 +103,11 @@ export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
     saveError = error
   }
 
-  let disposeError: Error | null = null
+  let disposeError: WriterDisposeError | null = null
   try {
     await writer.dispose()
   } catch (error) {
-    disposeError = new Error(`Upratanie dočasných súborov zlyhalo: ${errorMessage(error)}`, { cause: error })
+    disposeError = new WriterDisposeError(error)
   }
 
   if (logPath === null) {
@@ -115,8 +124,4 @@ async function applyRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> 
   } catch (error) {
     return { ...row, status: 'Failed', reason: errorMessage(error) }
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

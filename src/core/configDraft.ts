@@ -1,21 +1,29 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from './configFields.ts'
+import { CONTENT_TYPE_OPTIONS, DEFAULT_CONFIG_DRAFT, type ConfigDraft } from './configFields.ts'
 
 /** Reads the draft from disk; a missing or unparsable file yields the defaults. */
 export function loadConfigDraft(configPath: string): ConfigDraft {
   if (!existsSync(configPath)) return DEFAULT_CONFIG_DRAFT
+  const text = readFileSync(configPath, 'utf8')
+  let raw: Record<string, unknown>
   try {
-    const raw: Record<string, unknown> = JSON.parse(readFileSync(configPath, 'utf8'))
-    const draft = { ...DEFAULT_CONFIG_DRAFT }
-    for (const [key, fallback] of Object.entries(DEFAULT_CONFIG_DRAFT)) {
-      const value = raw[key]
-      if (typeof value === typeof fallback) Object.assign(draft, { [key]: value })
-    }
-    return draft
-  } catch {
+    raw = JSON.parse(text)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    console.warn(`Konfiguračný súbor ${configPath} nie je platný JSON, použijem predvolené hodnoty.`, error)
     return DEFAULT_CONFIG_DRAFT
   }
+  const draft = { ...DEFAULT_CONFIG_DRAFT }
+  for (const [key, fallback] of Object.entries(DEFAULT_CONFIG_DRAFT)) {
+    const value = raw[key]
+    if (typeof value === typeof fallback && isAllowedValue(key, value)) Object.assign(draft, { [key]: value })
+  }
+  return draft
+}
+
+function isAllowedValue(key: string, value: unknown): boolean {
+  return key !== 'contentType' || CONTENT_TYPE_OPTIONS.some((option) => option.value === value)
 }
 
 /** Writes the draft as JSON with the path settings first. */

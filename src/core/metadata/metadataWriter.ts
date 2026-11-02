@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
+import { errorMessage } from '../errors.ts'
 import { isFileExistsError } from '../paths.ts'
 import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, PlanStatus } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
@@ -26,10 +27,6 @@ export interface MetadataWriter {
 
 const EXISTING_TARGET_REASON = 'Cieľ vznikol počas behu; nič sa neprepísalo.'
 const FOREIGN_NFO_OUTCOME: WriteOutcome = { status: 'Conflict', reason: 'Cudzí .nfo vznikol počas behu; nič sa neprepísalo.' }
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function written(...warnings: string[]): WriteOutcome {
   return { status: 'Written', reason: warnings.filter((warning) => warning !== '').join(' ') }
