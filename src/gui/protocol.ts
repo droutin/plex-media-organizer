@@ -29,8 +29,6 @@ const MEDIA_TYPES = [
 ] as const satisfies readonly PlanRow['mediaType'][]
 const mediaTypesComplete: AssertComplete<PlanRow['mediaType'], typeof MEDIA_TYPES> = true
 
-const mediaTypeSchema = z.enum(MEDIA_TYPES)
-
 const CONFIDENCES = ['High', 'Medium', 'Low', ''] as const satisfies readonly PlanRow['confidence'][]
 const confidencesComplete: AssertComplete<PlanRow['confidence'], typeof CONFIDENCES> = true
 
@@ -48,7 +46,7 @@ const contentTypesComplete: AssertComplete<ConfigDraft['contentType'], typeof CO
 /** Display fields of a plan row; the browser never sees the metadata payload. */
 export const planRowViewSchema = z.object({
   action: planActionSchema,
-  mediaType: mediaTypeSchema,
+  mediaType: z.enum(MEDIA_TYPES),
   source: z.string(),
   destination: z.string(),
   status: planStatusSchema,
@@ -121,14 +119,7 @@ const tagsDetailSchema = z.discriminatedUnion('container', [
 
 /** What one video will look like after the run, as the plan detail endpoint answers it. */
 export const planItemDetailSchema = z.object({
-  row: z.object({
-    action: planActionSchema,
-    mediaType: mediaTypeSchema,
-    source: z.string(),
-    destination: z.string(),
-    status: planStatusSchema,
-    reason: z.string(),
-  }),
+  row: planRowViewSchema.omit({ confidence: true }),
   name: z.object({ from: z.string(), to: z.string() }),
   folder: z.object({ from: z.string(), to: z.string() }),
   tags: tagsDetailSchema.nullable(),

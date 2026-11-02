@@ -3,7 +3,6 @@ import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
 import { metadataOutputsEnabled } from './config.ts'
-import { isSidecarBaseName } from './naming.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
@@ -244,7 +243,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           sidecar.baseName.toLowerCase() === sourceFile.baseName.toLowerCase()
 
         if (!isSubtitle && !isExactSidecar) continue
-        if (isSubtitle && !isSidecarBaseName(sidecar.baseName, sourceFile.baseName)) continue
+        if (isSubtitle && !sidecar.baseName.toLowerCase().startsWith(sourceFile.baseName.toLowerCase())) continue
 
         let suffix = ''
         if (isSubtitle && sidecar.baseName.length > sourceFile.baseName.length) {
@@ -259,7 +258,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           plan.push({
             runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
             source: sidecar.fullPath, destination: sidecarTarget, status: 'Skipped',
-            confidence: media.confidence, reason: 'Release .nfo ostáva; nahradí ho NFO z TMDb.',
+            ownerSource: sourceFile.fullPath, confidence: media.confidence, reason: 'Release .nfo ostáva; nahradí ho NFO z TMDb.',
           })
           continue
         }
@@ -268,7 +267,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           plan.push({
             runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
             source: sidecar.fullPath, destination: sidecarTarget, status: 'Conflict',
-            confidence: media.confidence, reason: 'Cieľový sidecar už existuje; nič sa neprepíše.',
+            ownerSource: sourceFile.fullPath, confidence: media.confidence, reason: 'Cieľový sidecar už existuje; nič sa neprepíše.',
           })
           continue
         }
@@ -277,7 +276,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
         plan.push({
           runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
           source: sidecar.fullPath, destination: sidecarTarget, status: 'Planned',
-          confidence: media.confidence, reason: `Sidecar pre ${basename(sourceFile.fullPath)}`,
+          ownerSource: sourceFile.fullPath, confidence: media.confidence, reason: `Sidecar pre ${basename(sourceFile.fullPath)}`,
         })
       }
     }

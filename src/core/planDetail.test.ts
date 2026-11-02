@@ -75,8 +75,8 @@ describe('buildPlanItemDetail for a movie', () => {
     row({ action: 'WriteNfo', destination: `${movieFolder}\\Movie (2020).nfo`, payload: nfo('<movie/>') }),
     row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\poster.jpg`, payload: poster('https://x/p') }),
     row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\folder.jpg`, payload: poster('https://x/p', true) }),
-    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt` }),
-    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: 'C:\\Other\\Movie.2020.en.srt', destination: 'C:\\Elsewhere\\x.srt' }),
+    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, ownerSource: movieSource }),
+    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: 'C:\\Other\\Movie.2020.en.srt', destination: 'C:\\Elsewhere\\x.srt', ownerSource: 'C:\\Other\\Movie.2020.mkv' }),
   ]
 
   test('gathers name, folder, tags, NFO, artwork and sidecars of the clicked video', () => {
@@ -118,8 +118,12 @@ describe('buildPlanItemDetail for a movie', () => {
     const conflict = [row({ status: 'Conflict', reason: 'Cieľ už existuje' }), ...rows.slice(1)]
     const detail = buildPlanItemDetail(conflict, movieSource)
     expect(detail?.row.status).toBe('Conflict')
-    expect(detail?.tags?.container).toBe('MKV')
     expect(detail?.name.to).toBe('Movie (2020).mkv')
+  })
+
+  test('gives a Conflict anchor no tags, NFO, artwork or sidecars', () => {
+    const conflict = [row({ status: 'Conflict', reason: 'Cieľ už existuje' }), ...rows.slice(1)]
+    expect(buildPlanItemDetail(conflict, movieSource)).toMatchObject({ tags: null, nfos: [], artwork: [], sidecars: [] })
   })
 
   test('shows an unchanged name with from equal to to', () => {
@@ -174,6 +178,24 @@ describe('buildPlanItemDetail for tag in place', () => {
   })
 })
 
+describe('buildPlanItemDetail for an unmatched file in tag mode', () => {
+  const unknown = row({ action: 'Review', mediaType: 'Unknown', status: 'NeedsReview', source: `${inbox}\\Unknown.mkv`, destination: '' })
+  const rows = [
+    unknown,
+    row({ source: `${inbox}\\Real.mkv`, destination: `${inbox}\\Real.mkv`, action: 'Review', status: 'NeedsReview' }),
+    row({ action: 'SaveArtwork', source: inbox, destination: `${inbox}\\poster.jpg`, payload: poster('https://x/p') }),
+    row({ action: 'WriteNfo', source: inbox, destination: `${inbox}\\Real.nfo`, payload: nfo('<movie/>') }),
+  ]
+
+  test('describes the Unknown row without artwork or NFO', () => {
+    expect(buildPlanItemDetail(rows, unknown.source)).toMatchObject({ tags: null, nfos: [], artwork: [], sidecars: [] })
+  })
+
+  test('opens the real video from a folder row instead of the Unknown row', () => {
+    expect(buildPlanItemDetail(rows, inbox)?.row.source).toBe(`${inbox}\\Real.mkv`)
+  })
+})
+
 describe('buildPlanItemDetail for TV', () => {
   const rows = [
     ...episodeRows(showA, 'A.S01E01'),
@@ -205,6 +227,13 @@ describe('buildPlanItemDetail without a video behind the row', () => {
     expect(detail).toMatchObject({ tags: null, nfos: [], artwork: [], sidecars: [] })
   })
 
+  test('shows the real move of a row that has a destination', () => {
+    const moved = row({ action: 'MoveUnmatched', mediaType: 'Unknown', source: `${inbox}\\x.mkv`, destination: 'C:\\Library\\Unmatched\\x.mkv' })
+    const detail = buildPlanItemDetail([moved], moved.source)
+    expect(detail?.name).toEqual({ from: 'x.mkv', to: 'x.mkv' })
+    expect(detail?.folder).toEqual({ from: inbox, to: 'C:\\Library\\Unmatched' })
+  })
+
   test('describes a folder row with no video under it as itself', () => {
     const rows = showRows(showA, 'a')
     const detail = buildPlanItemDetail(rows, showA)
@@ -214,26 +243,22 @@ describe('buildPlanItemDetail without a video behind the row', () => {
 })
 
 describe('buildPlanItemDetail sidecars', () => {
-  const sidecar = (name: string): PlanRow =>
-    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\${name}`, destination: `${movieFolder}\\${name}` })
   const rows = [
     row({ source: `${inbox}\\Movie.mkv` }),
-    row({ source: `${inbox}\\Movie 2.mkv`, destination: `${movieFolder}\\Movie 2.mkv` }),
-    sidecar('Movie.srt'),
-    sidecar('Movie 2.srt'),
+    row({ source: `${inbox}\\Movie 2.mkv`, destination: `${movieFolder}\\Movie 2.mkv`, status: 'Conflict' }),
+    row({
+      action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie 2.srt`, destination: `${movieFolder}\\Movie 2.srt`,
+      ownerSource: `${inbox}\\Movie.mkv`,
+    }),
   ]
 
-  test('gives a sidecar only to the video with the longest matching base name', () => {
-    expect(buildPlanItemDetail(rows, `${inbox}\\Movie.mkv`)?.sidecars.map((entry) => basename(entry.source))).toEqual(['Movie.srt'])
-    expect(buildPlanItemDetail(rows, `${inbox}\\Movie 2.mkv`)?.sidecars.map((entry) => basename(entry.source))).toEqual(['Movie 2.srt'])
+  test('gives a sidecar to the video that owns it, not to a video with a longer matching name', () => {
+    expect(buildPlanItemDetail(rows, `${inbox}\\Movie.mkv`)?.sidecars.map((entry) => basename(entry.source))).toEqual(['Movie 2.srt'])
+    expect(buildPlanItemDetail(rows, `${inbox}\\Movie 2.mkv`)?.sidecars).toEqual([])
   })
 
-  test('ignores sidecars of another directory and of other base names', () => {
-    const other = [
-      row({ source: `${inbox}\\Movie.mkv` }),
-      row({ action: 'MoveSidecar', source: 'C:\\Else\\Movie.srt', destination: 'C:\\x.srt' }),
-      sidecar('Different.srt'),
-    ]
-    expect(buildPlanItemDetail(other, `${inbox}\\Movie.mkv`)?.sidecars).toEqual([])
+  test('ignores a sidecar row without an owner', () => {
+    const orphan = row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie.srt`, destination: `${movieFolder}\\Movie.srt` })
+    expect(buildPlanItemDetail([rows[0] as PlanRow, orphan], `${inbox}\\Movie.mkv`)?.sidecars).toEqual([])
   })
 })

@@ -93,7 +93,7 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
 })
 
 describe('writeCsvLog and display-only payload fields', () => {
-  test('serializes a row with tags and artwork payloads exactly like the same row without one', () => {
+  test('serializes a row with a payload or an owner exactly like the same row without one', () => {
     const tags: PlanRow = {
       ...sampleRow,
       action: 'WriteTags',
@@ -104,8 +104,9 @@ describe('writeCsvLog and display-only payload fields', () => {
       action: 'SaveArtwork',
       payload: { kind: 'artwork', url: 'https://x/o.jpg', previewUrl: 'https://x/w342.jpg', hidden: false },
     }
-    const bare = [tags, artwork].map(({ payload: _payload, ...rest }): PlanRow => rest)
-    expect(writeCsvLog([tags, artwork])).toBe(writeCsvLog(bare))
+    const sidecar: PlanRow = { ...sampleRow, action: 'MoveSidecar', ownerSource: 'C:\Inbox\Movie.mkv' }
+    const bare = [tags, artwork, sidecar].map(({ payload: _payload, ownerSource: _ownerSource, ...rest }): PlanRow => rest)
+    expect(writeCsvLog([tags, artwork, sidecar])).toBe(writeCsvLog(bare))
   })
 })
 

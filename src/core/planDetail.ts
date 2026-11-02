@@ -1,8 +1,7 @@
-import { basename, dirname, extname } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { explorerFieldList, type ExplorerFieldEntry } from './metadata/explorerFields.ts'
-import { isSidecarBaseName } from './naming.ts'
 import { isUnderPath, samePath } from './paths.ts'
-import type { PlanAction, PlanRow, PlanStatus } from './types.ts'
+import type { MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
 
 /** The tag block of one video: what Explorer will show after the tag write. */
 export type TagsDetail =
@@ -22,6 +21,7 @@ export interface PlanItemDetail {
 }
 
 const ANCHOR_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'None', 'Review'])
+const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(['Movie', 'MovieExtra', 'TV'])
 const FOLDER_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['SaveArtwork', 'WriteNfo'])
 
 export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDetail | null {
@@ -29,29 +29,36 @@ export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDe
   const first = clicked[0]
   if (first === undefined) return null
 
-  const anchors = rows.filter((row) => ANCHOR_ACTIONS.has(row.action))
+  const anchors = rows.filter(isAnchor)
   const anchor =
-    clicked.find((row) => ANCHOR_ACTIONS.has(row.action)) ??
+    clicked.find(isAnchor) ??
     (FOLDER_ACTIONS.has(first.action) ? anchors.find((candidate) => isUnderPath(videoPath(candidate), source)) : undefined)
   if (anchor === undefined) return detailWithoutVideo(first)
 
   const video = videoPath(anchor)
+  const written = anchor.status !== 'Conflict'
   return {
     row: pickRow(anchor),
     name: { from: basename(anchor.source), to: basename(video) },
     folder: { from: dirname(anchor.source), to: dirname(video) },
-    tags: tagsOf(rows, anchor),
-    nfos: nfosOf(rows, anchor, video),
-    artwork: artworkOf(rows, video),
-    sidecars: sidecarsOf(rows, anchors, anchor),
+    tags: written ? tagsOf(rows, anchor) : null,
+    nfos: written ? nfosOf(rows, anchor, video) : [],
+    artwork: written ? artworkOf(rows, video) : [],
+    sidecars: written ? sidecarsOf(rows, anchor) : [],
   }
 }
 
+// A video row: a Review row of an unmatched file in tag mode has mediaType 'Unknown' and is not one.
+function isAnchor(row: PlanRow): boolean {
+  return ANCHOR_ACTIONS.has(row.action) && VIDEO_MEDIA_TYPES.has(row.mediaType)
+}
+
 function detailWithoutVideo(row: PlanRow): PlanItemDetail {
+  const target = row.destination === '' ? row.source : row.destination
   return {
     row: pickRow(row),
-    name: { from: basename(row.source), to: basename(row.source) },
-    folder: { from: dirname(row.source), to: dirname(row.source) },
+    name: { from: basename(row.source), to: basename(target) },
+    folder: { from: dirname(row.source), to: dirname(target) },
     tags: null,
     nfos: [],
     artwork: [],
@@ -67,10 +74,6 @@ function pickRow(row: PlanRow): PlanItemDetail['row'] {
 // A tag-in-place Review row names the video's target, but the metadata goes to the file where it is.
 function videoPath(anchor: PlanRow): string {
   return anchor.action === 'Review' ? anchor.source : anchor.destination
-}
-
-function baseNameOf(path: string): string {
-  return basename(path, extname(path))
 }
 
 function tagsOf(rows: PlanRow[], anchor: PlanRow): TagsDetail | null {
@@ -118,18 +121,10 @@ function artworkOf(rows: PlanRow[], video: string): PlanItemDetail['artwork'] {
   )
 }
 
-function sidecarsOf(rows: PlanRow[], anchors: PlanRow[], anchor: PlanRow): PlanItemDetail['sidecars'] {
-  const directory = dirname(anchor.source)
-  const neighbours = anchors.filter((candidate) => samePath(dirname(candidate.source), directory))
-  return rows.flatMap(({ action, source, destination, status, reason }) => {
-    if (action !== 'MoveSidecar' || !samePath(dirname(source), directory)) return []
-    const sidecarBase = baseNameOf(source)
-    const longestMatch = Math.max(
-      ...neighbours
-        .filter((candidate) => isSidecarBaseName(sidecarBase, baseNameOf(candidate.source)))
-        .map((candidate) => baseNameOf(candidate.source).length),
-    )
-    const ownBase = baseNameOf(anchor.source)
-    return isSidecarBaseName(sidecarBase, ownBase) && ownBase.length === longestMatch ? [{ source, destination, status, reason }] : []
-  })
+function sidecarsOf(rows: PlanRow[], anchor: PlanRow): PlanItemDetail['sidecars'] {
+  return rows.flatMap(({ action, source, destination, status, reason, ownerSource }) =>
+    action === 'MoveSidecar' && ownerSource !== undefined && samePath(ownerSource, anchor.source)
+      ? [{ source, destination, status, reason }]
+      : [],
+  )
 }

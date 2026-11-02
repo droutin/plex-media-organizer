@@ -70,7 +70,6 @@ export interface Mp4PropertiesPayload {
   kind: 'mp4Properties'
   values: WindowsPropertyValues
   expectedTitle: string
-  /** Display only in the plan detail; never logged or written. */
   fields: ExplorerFields
 }
 
@@ -84,7 +83,6 @@ export interface ArtworkPayload {
   kind: 'artwork'
   url: string
   hidden: boolean
-  /** Display only in the plan detail; never logged or written. */
   previewUrl: string
 }
 
@@ -102,6 +100,8 @@ export interface PlanRow {
   confidence: 'High' | 'Medium' | 'Low' | ''
   reason: string
   payload?: MetadataPayload
+  /** Source of the video a MoveSidecar row moves with. Set by planBuilder; not logged. */
+  ownerSource?: string
 }
 
 export type TmdbMatch =
