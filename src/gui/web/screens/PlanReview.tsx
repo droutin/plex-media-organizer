@@ -105,7 +105,7 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
                   </td>
                   <td>{row.mediaType}</td>
                   <td className="path" title={row.source}>
-                    <button type="button" className="link" onClick={() => setDetailSource(row.source)}>
+                    <button type="button" className="link">
                       {row.source}
                     </button>
                   </td>
@@ -142,7 +142,12 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
         </button>
       </div>
       {detailSource !== null && (
-        <PlanDetailPanel source={detailSource} onClose={() => setDetailSource(null)} onError={onError} />
+        <PlanDetailPanel
+          source={detailSource}
+          excluded={excludedSources.has(detailSource)}
+          onClose={() => setDetailSource(null)}
+          onError={onError}
+        />
       )}
       {confirming && (
         <ConfirmModal

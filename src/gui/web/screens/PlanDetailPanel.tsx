@@ -5,11 +5,12 @@ import { StatusBadge } from '../components/StatusBadge.tsx'
 
 export interface PlanDetailPanelProps {
   source: string
+  excluded: boolean
   onClose: () => void
   onError: (error: unknown) => void
 }
 
-export function PlanDetailPanel({ source, onClose, onError }: PlanDetailPanelProps) {
+export function PlanDetailPanel({ source, excluded, onClose, onError }: PlanDetailPanelProps) {
   const [detail, setDetail] = useState<PlanItemDetail | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const latest = useRef({ onClose, onError })
@@ -50,15 +51,16 @@ export function PlanDetailPanel({ source, onClose, onError }: PlanDetailPanelPro
           Zavrieť
         </button>
       </header>
-      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} />}
+      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excluded={excluded} />}
     </aside>
   )
 }
 
-function DetailBody({ detail }: { detail: PlanItemDetail }) {
+function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: boolean }) {
   const { tags } = detail
   return (
     <>
+      {excluded && <p className="muted">Vylúčené z behu: presun, tagy a NFO tohto videa sa nespravia.</p>}
       <section>
         <h3>Názov</h3>
         <p>
@@ -116,6 +118,7 @@ function DetailBody({ detail }: { detail: PlanItemDetail }) {
               <summary>
                 <span className="path">{fileNameOf(nfo.destination)}</span> <StatusBadge status={nfo.status} />
               </summary>
+              <p className="muted">{nfo.destination}</p>
               <p className="muted">{nfo.reason}</p>
               <pre className="detail-nfo">{nfo.content}</pre>
             </details>
@@ -127,9 +130,9 @@ function DetailBody({ detail }: { detail: PlanItemDetail }) {
           <h3>Sidecary</h3>
           <ul className="detail-sidecars">
             {detail.sidecars.map((sidecar) => (
-              <li key={sidecar.source}>
+              <li key={sidecar.destination}>
                 <span className="path">
-                  {fileNameOf(sidecar.source)} → {fileNameOf(sidecar.destination)}
+                  {sidecar.source} → {sidecar.destination}
                 </span>{' '}
                 <StatusBadge status={sidecar.status} />
               </li>
