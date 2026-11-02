@@ -3,7 +3,7 @@ import { Box, Text, useInput } from 'ink'
 import SelectInput from 'ink-select-input'
 import { listRunLogs, readRunLog } from '../../core/csvLog.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
-import { countUndoKinds, isUndoableLog, summarizeUndo, undoRows } from '../../core/undoRun.ts'
+import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from '../../core/undoRun.ts'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
 
 export interface UndoPickerProps {
@@ -14,13 +14,6 @@ export interface UndoPickerProps {
 interface LogOption {
   label: string
   value: string
-}
-
-function describeLogFile(fullPath: string): string {
-  const fileName = fullPath.split(/[\\/]/).pop() ?? fullPath
-  const match = /^plex-organizer-(\d{8}-\d{6})-(preview|apply|tag)\.csv$/i.exec(fileName)
-  if (!match) return fileName
-  return `${match[1]} (${match[2]})`
 }
 
 type Stage =
@@ -43,7 +36,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
       }
       setStage({
         kind: 'select-log',
-        options: applyLogs.map((path) => ({ label: describeLogFile(path), value: path })),
+        options: applyLogs.map((path) => ({ label: describeRunLog(path), value: path })),
       })
     })
   }, [logsPath])

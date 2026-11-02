@@ -8,6 +8,7 @@ import {
   type ShowMetadata,
 } from '../metadata/mediaMetadata.ts'
 import type { MetadataEnvironment } from '../metadata/metadataEnvironment.ts'
+import type { MetadataWriter } from '../metadata/metadataWriter.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../tmdbSchemas.ts'
 
 export function matrixMetadata(): MovieMetadata {
@@ -31,6 +32,17 @@ export function fakeMetadataEnvironment(overrides: Partial<MetadataEnvironment> 
     mkvPropertyHandler: 'icaros',
     isPlexorgNfo: () => false,
     isMoovBeforeMdat: () => false,
+    ...overrides,
+  }
+}
+
+export function fakeMetadataWriter(overrides: Partial<MetadataWriter> = {}): MetadataWriter {
+  return {
+    writeMatroskaTags: async () => ({ status: 'Written', reason: '' }),
+    writeMp4Properties: async () => ({ status: 'Written', reason: '' }),
+    writeNfo: async () => ({ status: 'Written', reason: '' }),
+    saveArtwork: async () => ({ status: 'Written', reason: '' }),
+    dispose: async () => undefined,
     ...overrides,
   }
 }

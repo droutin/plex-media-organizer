@@ -1,0 +1,287 @@
+import { statSync } from 'node:fs'
+import { applyRows, finishApplyRun, loadPlan, makeRunId, runLogName, TagNotConfiguredError } from '../core/applyRun.ts'
+import { loadConfig, type ResolvedConfig } from '../core/config.ts'
+import { loadConfigDraft, saveConfigDraft, type ConfigDraft } from '../core/configDraft.ts'
+import { listRunLogs, readRunLog, saveRunLog } from '../core/csvLog.ts'
+import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
+import type { BuildPlanOptions } from '../core/planBuilder.ts'
+import { skipExcludedSources, summarizeStatuses } from '../core/planSummary.ts'
+import type { PlanRow, RunMode } from '../core/types.ts'
+import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
+import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from '../core/undoRun.ts'
+import {
+  toPlanRowView,
+  type ApplyEvent,
+  type ConfigState,
+  type ErrorCode,
+  type PlanEvent,
+  type RunLogEntry,
+  type UndoEvent,
+  type UndoPreview,
+} from './protocol.ts'
+
+export interface GuiSessionOptions {
+  configPath: string
+  planOptions: Omit<BuildPlanOptions, 'onProgress'>
+  createWriter: (config: ResolvedConfig) => MetadataWriter
+}
+
+/** A request the session cannot serve; `code` is what the client sees. */
+export class SessionError extends Error {
+  readonly code: ErrorCode
+
+  constructor(code: ErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'SessionError'
+    this.code = code
+  }
+}
+
+type ReviewingState = {
+  kind: 'reviewing'
+  mode: RunMode
+  runId: string
+  timestamp: string
+  rows: PlanRow[]
+  config: ResolvedConfig
+}
+type ApplyingState = { kind: 'applying'; stopRequested: boolean }
+type UndoingState = { kind: 'undoing'; stopRequested: boolean }
+
+type SessionState =
+  | { kind: 'idle' }
+  | { kind: 'planning'; mode: RunMode }
+  | ReviewingState
+  | ApplyingState
+  | { kind: 'undoReview'; logPath: string; rows: UndoRow[] }
+  | UndoingState
+  | { kind: 'done' }
+
+type StateKind = SessionState['kind']
+
+/** Holds one organizer run at a time and drives it through plan, review, apply and undo. */
+export class GuiSession {
+  private state: SessionState = { kind: 'idle' }
+  private idleWaiters: Array<() => void> = []
+
+  constructor(private readonly options: GuiSessionOptions) {}
+
+  get stateKind(): StateKind {
+    return this.state.kind
+  }
+
+  configState(): ConfigState {
+    return { exists: configFileExists(this.options.configPath), draft: loadConfigDraft(this.options.configPath) }
+  }
+
+  async saveConfig(draft: ConfigDraft): Promise<void> {
+    this.requireOneOf(['idle', 'done'])
+    await saveConfigDraft(this.options.configPath, draft)
+  }
+
+  async buildPlan(mode: RunMode, emit: (event: PlanEvent) => void): Promise<void> {
+    this.requireOneOf(['idle', 'done'])
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    this.setState({ kind: 'planning', mode })
+    const send = guarded(emit)
+
+    let reviewing: ReviewingState
+    try {
+      const config = await loadConfig(this.options.configPath)
+      const runId = makeRunId(new Date())
+      const timestamp = new Date().toISOString()
+      const rows = await loadPlan(config, mode, runId, timestamp, {
+        ...this.options.planOptions,
+        onProgress: ({ done, total }) => send({ type: 'progress', done, total }),
+      })
+      reviewing = { kind: 'reviewing', mode, runId, timestamp, rows, config }
+    } catch (error) {
+      this.setState({ kind: 'idle' })
+      if (error instanceof TagNotConfiguredError) {
+        throw new SessionError('tag-not-configured', error.message, { cause: error })
+      }
+      console.error(error)
+      send({ type: 'error', code: 'internal', message: describeError(error) })
+      return
+    }
+
+    this.setState(reviewing)
+    send({ type: 'plan', mode, rows: reviewing.rows.map(toPlanRowView), summary: summarizeStatuses(reviewing.rows) })
+  }
+
+  async closePlan(): Promise<'saved' | 'nothing-to-save'> {
+    const plan = this.state
+    if (plan.kind !== 'reviewing') return 'nothing-to-save'
+    await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
+    this.setState({ kind: 'done' })
+    return 'saved'
+  }
+
+  async apply(excludedSources: string[], emit: (event: ApplyEvent) => void): Promise<void> {
+    const plan = this.requireReviewing()
+    if (plan.mode === 'Preview') throw this.rejection()
+    const planned = new Set(plan.rows.map((row) => row.source))
+    const unknown = excludedSources.filter((source) => !planned.has(source))
+    if (unknown.length > 0) {
+      throw new SessionError('unknown-source', `Zdroje nie sú v pláne: ${unknown.join(', ')}`)
+    }
+
+    const rows = skipExcludedSources(plan.rows, new Set(excludedSources))
+    const writer = this.options.createWriter(plan.config)
+    const running: ApplyingState = { kind: 'applying', stopRequested: false }
+    this.setState(running)
+    const send = guarded(emit)
+    let writerHandedOff = false
+    try {
+      const results = await applyRows(rows, writer, {
+        onRow: (row, index) => send({ type: 'row', index, total: rows.length, row: toPlanRowView(row) }),
+        shouldStop: () => running.stopRequested,
+      })
+      const { config, runId, timestamp, mode } = plan
+      writerHandedOff = true
+      const logPath = await finishApplyRun({ config, writer, rows: results, runId, timestamp, mode })
+      send({ type: 'done', logPath, summary: summarizeStatuses(results) })
+    } catch (error) {
+      console.error(error)
+      send({ type: 'error', code: 'internal', message: describeError(error) })
+    } finally {
+      // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
+      if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
+      this.setState({ kind: 'done' })
+    }
+  }
+
+  async undoLogs(): Promise<RunLogEntry[]> {
+    const paths = await this.undoablePaths()
+    return paths.map((path) => ({ path, label: describeRunLog(path) }))
+  }
+
+  async previewUndo(logPath: string): Promise<UndoPreview> {
+    this.requireOneOf(['idle', 'done', 'undoReview'])
+    if (!(await this.undoablePaths()).includes(logPath)) {
+      throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
+    }
+    const logRows = await readRunLog(logPath)
+    this.requireOneOf(['idle', 'done', 'undoReview'])
+    const rows = buildUndoPlan(logRows)
+    this.setState({ kind: 'undoReview', logPath, rows })
+    return { logPath, rows, ...countUndoKinds(rows), retainedTagWrites: countRetainedTagWrites(logRows) }
+  }
+
+  async applyUndo(emit: (event: UndoEvent) => void): Promise<void> {
+    const review = this.state
+    if (review.kind !== 'undoReview') throw this.rejection()
+    const running: UndoingState = { kind: 'undoing', stopRequested: false }
+    this.setState(running)
+    const send = guarded(emit)
+    try {
+      const results = await undoRows(review.rows, {
+        onRow: (row, index) => send({ type: 'row', index, total: review.rows.length, row }),
+        shouldStop: () => running.stopRequested,
+      })
+      send({ type: 'done', summary: summarizeUndo(results) })
+    } catch (error) {
+      console.error(error)
+      send({ type: 'error', code: 'internal', message: describeError(error) })
+    } finally {
+      this.setState({ kind: 'done' })
+    }
+  }
+
+  async requestQuit(): Promise<void> {
+    const current = this.state
+    switch (current.kind) {
+      case 'applying':
+      case 'undoing':
+        current.stopRequested = true
+        break
+      case 'idle':
+      case 'planning':
+      case 'reviewing':
+      case 'undoReview':
+      case 'done':
+        break
+    }
+    await this.whenIdle()
+    // A plan that was still building when quit came in lands in reviewing and still needs its log.
+    await this.closePlan()
+  }
+
+  whenIdle(): Promise<void> {
+    if (!isRunActive(this.state)) return Promise.resolve()
+    return new Promise((resolve) => this.idleWaiters.push(resolve))
+  }
+
+  private setState(next: SessionState): void {
+    this.state = next
+    if (isRunActive(next)) return
+    const waiters = this.idleWaiters
+    this.idleWaiters = []
+    for (const resolve of waiters) resolve()
+  }
+
+  private requireOneOf(allowed: readonly StateKind[]): void {
+    if (!allowed.includes(this.state.kind)) throw this.rejection()
+  }
+
+  private requireReviewing(): ReviewingState {
+    const current = this.state
+    if (current.kind !== 'reviewing') throw this.rejection()
+    return current
+  }
+
+  private rejection(): SessionError {
+    return isRunActive(this.state)
+      ? new SessionError('busy', 'Práve beží iná operácia.')
+      : new SessionError('wrong-state', `Operácia nie je možná v stave ${this.state.kind}.`)
+  }
+
+  private async undoablePaths(): Promise<string[]> {
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    const config = await loadConfig(this.options.configPath)
+    return (await listRunLogs(config.logsPath)).filter(isUndoableLog)
+  }
+}
+
+function isRunActive(state: SessionState): boolean {
+  switch (state.kind) {
+    case 'planning':
+    case 'applying':
+    case 'undoing':
+      return true
+    case 'idle':
+    case 'reviewing':
+    case 'undoReview':
+    case 'done':
+      return false
+  }
+}
+
+function configFileExists(configPath: string): boolean {
+  return statSync(configPath, { throwIfNoEntry: false })?.isFile() ?? false
+}
+
+function configMissing(): SessionError {
+  return new SessionError('config-missing', 'Konfiguračný súbor neexistuje.')
+}
+
+/** Wraps an emit callback so a client that went away cannot abort the run. */
+function guarded<T>(emit: (event: T) => void): (event: T) => void {
+  let warned = false
+  return (event) => {
+    try {
+      emit(event)
+    } catch (error) {
+      if (warned) return
+      warned = true
+      console.warn('Klient sa odpojil, beh pokračuje bez neho.', error)
+    }
+  }
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof AggregateError) {
+    return `${error.message} ${error.errors.map(describeError).join('; ')}`
+  }
+  return error instanceof Error ? error.message : String(error)
+}

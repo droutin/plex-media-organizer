@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import type { UndoRow } from './undoPlan.ts'
-import { countUndoKinds, isUndoableLog, summarizeUndo, undoRows } from './undoRun.ts'
+import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from './undoRun.ts'
 
 let dir: string
 
@@ -19,6 +19,16 @@ afterEach(async () => {
 function undoRow(overrides: Partial<UndoRow>): UndoRow {
   return { kind: 'delete', source: '', destination: '', status: 'Pending', reason: '', ...overrides }
 }
+
+describe('describeRunLog', () => {
+  test('labels a run log with its timestamp and mode', () => {
+    expect(describeRunLog('C:\\logs\\plex-organizer-20260101-120000-apply.csv')).toBe('20260101-120000 (apply)')
+  })
+
+  test('falls back to the file name for an unknown name', () => {
+    expect(describeRunLog('logs/notes.csv')).toBe('notes.csv')
+  })
+})
 
 describe('isUndoableLog', () => {
   test('accepts apply and tag logs only', () => {

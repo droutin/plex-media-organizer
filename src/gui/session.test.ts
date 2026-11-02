@@ -1,0 +1,378 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { RUN_STOPPED_REASON } from '../core/applyRun.ts'
+import { DEFAULT_CONFIG_DRAFT, saveConfigDraft, type ConfigDraft } from '../core/configDraft.ts'
+import { readRunLog } from '../core/csvLog.ts'
+import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
+import { fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
+import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
+import type { ApplyEvent, PlanEvent, UndoEvent } from './protocol.ts'
+import { GuiSession, SessionError } from './session.ts'
+
+let dir: string
+let disposed: number
+
+const MOVIES = ['Alien.1979.mkv', 'Heat.1995.mkv', 'Inception.2010.mkv']
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'plexorg-gui-'))
+  disposed = 0
+  await mkdir(join(dir, 'inbox'), { recursive: true })
+  for (const name of MOVIES) await writeFile(join(dir, 'inbox', name), '')
+})
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true })
+})
+
+const configPath = () => join(dir, 'organizer.config.json')
+
+function draft(overrides: Partial<ConfigDraft> = {}): ConfigDraft {
+  return {
+    ...DEFAULT_CONFIG_DRAFT,
+    sourcePath: join(dir, 'inbox'),
+    moviesPath: join(dir, 'Movies'),
+    tvShowsPath: join(dir, 'TV Shows'),
+    unmatchedPath: '',
+    logsPath: join(dir, 'logs'),
+    tmdbCachePath: join(dir, 'tmdb-cache.json'),
+    minimumVideoSizeMB: 0,
+    enableOnlineLookup: true,
+    tmdbApiKey: 'key',
+    writeFileTags: false,
+    writeNfo: false,
+    downloadArtwork: false,
+    ...overrides,
+  }
+}
+
+async function session(configOverrides: Partial<ConfigDraft> = {}, writer: Partial<MetadataWriter> = {}) {
+  await saveConfigDraft(configPath(), draft(configOverrides))
+  return newSession(writer)
+}
+
+function newSession(writer: Partial<MetadataWriter> = {}): GuiSession {
+  return new GuiSession({
+    configPath: configPath(),
+    planOptions: { client: fakeTmdbClient(), cache: fakeTmdbCache() },
+    createWriter: () => fakeMetadataWriter({ dispose: async () => { disposed += 1 }, ...writer }),
+  })
+}
+
+function collector<T>() {
+  const events: T[] = []
+  return { events, emit: (event: T) => void events.push(event) }
+}
+
+const planned = (events: PlanEvent[]) => events.flatMap((event) => (event.type === 'plan' ? [event] : []))
+const applyRowsOf = (events: ApplyEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
+const undoRowsOf = (events: UndoEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
+
+async function planAndApply(target: GuiSession, excluded: string[] = []): Promise<ApplyEvent[]> {
+  await target.buildPlan('Apply', () => undefined)
+  const apply = collector<ApplyEvent>()
+  await target.apply(excluded, apply.emit)
+  return apply.events
+}
+
+async function applyDoneLog(target: GuiSession): Promise<string> {
+  const done = (await planAndApply(target)).at(-1)
+  if (done?.type !== 'done') throw new Error('expected a done event')
+  return done.logPath
+}
+
+const exists = (path: string) => access(path).then(() => true, () => false)
+const logFiles = () => readdir(join(dir, 'logs'))
+
+describe('buildPlan', () => {
+  test('emits progress with totals, then the plan, and moves to reviewing', async () => {
+    const target = await session()
+    const plan = collector<PlanEvent>()
+
+    await target.buildPlan('Preview', plan.emit)
+
+    const progress = plan.events.filter((event) => event.type === 'progress')
+    expect(progress.length).toBeGreaterThan(0)
+    expect(progress.at(-1)).toEqual({ type: 'progress', done: MOVIES.length, total: MOVIES.length })
+    expect(plan.events.at(-1)?.type).toBe('plan')
+    const [event] = planned(plan.events)
+    expect(event?.mode).toBe('Preview')
+    expect(event?.rows).toHaveLength(MOVIES.length)
+    expect(event?.rows.every((row) => !('payload' in row))).toBe(true)
+    expect(event?.summary).toEqual([['Planned', MOVIES.length]])
+    expect(target.stateKind).toBe('reviewing')
+  })
+
+  test('is busy while a plan is being built', async () => {
+    const target = await session()
+    const first = target.buildPlan('Preview', () => undefined)
+
+    expect(target.stateKind).toBe('planning')
+    await expect(target.buildPlan('Preview', () => undefined)).rejects.toMatchObject({ code: 'busy' })
+    await first
+  })
+
+  test('rejects with config-missing when there is no config file and stays idle', async () => {
+    const target = newSession()
+    await expect(target.buildPlan('Preview', () => undefined)).rejects.toMatchObject({ code: 'config-missing' })
+    expect(target.stateKind).toBe('idle')
+  })
+
+  test('rejects Tag with tag-not-configured when no metadata output is enabled and stays idle', async () => {
+    const target = await session()
+    const rejection = target.buildPlan('Tag', () => undefined)
+    await expect(rejection).rejects.toBeInstanceOf(SessionError)
+    await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
+    expect(target.stateKind).toBe('idle')
+  })
+
+  test('reports a plan that fails to load as an internal error and returns to idle', async () => {
+    const target = await session({ sourcePath: 'CHANGE_ME' })
+    const plan = collector<PlanEvent>()
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await target.buildPlan('Preview', plan.emit)
+
+    expect(plan.events).toHaveLength(1)
+    expect(plan.events[0]).toMatchObject({ type: 'error', code: 'internal' })
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(logged.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(target.stateKind).toBe('idle')
+    logged.mockRestore()
+  })
+})
+
+describe('apply', () => {
+  test('is rejected with wrong-state before any plan exists', async () => {
+    const target = await session()
+    await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+  })
+
+  test('is rejected with wrong-state for a Preview plan', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+    await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    expect(target.stateKind).toBe('reviewing')
+  })
+
+  test('emits rows in order, moves files, skips the excluded source in the log and refuses a second apply', async () => {
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+    const excluded = join(dir, 'inbox', 'Heat.1995.mkv')
+    const apply = collector<ApplyEvent>()
+
+    await target.apply([excluded], apply.emit)
+
+    const rows = applyRowsOf(apply.events)
+    expect(rows.map((event) => event.index)).toEqual([0, 1, 2])
+    expect(rows.every((event) => event.total === 3)).toBe(true)
+    const done = apply.events.at(-1)
+    if (done?.type !== 'done') throw new Error('expected a done event')
+    expect(done.summary).toEqual([['Moved', 2], ['Skipped', 1]])
+    expect(await exists(excluded)).toBe(true)
+    expect(await exists(join(dir, 'Movies', 'Alien (1979)', 'Alien (1979).mkv'))).toBe(true)
+    expect(done.logPath.endsWith('-apply.csv')).toBe(true)
+    const log = await readRunLog(done.logPath)
+    expect(log.find((row) => row.source === excluded)?.status).toBe('Skipped')
+    expect(target.stateKind).toBe('done')
+    await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+  })
+
+  test('rejects an excluded source missing from the plan and changes nothing', async () => {
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+
+    const rejection = target.apply(['C:\\nowhere\\ghost.mkv'], () => undefined)
+
+    await expect(rejection).rejects.toMatchObject({ code: 'unknown-source' })
+    await expect(rejection).rejects.toThrow('ghost.mkv')
+    expect(await exists(join(dir, 'inbox', 'Alien.1979.mkv'))).toBe(true)
+    expect(target.stateKind).toBe('reviewing')
+  })
+
+  test('allows planning again after an apply', async () => {
+    const target = await session()
+    await planAndApply(target)
+
+    await target.buildPlan('Preview', () => undefined)
+
+    expect(target.stateKind).toBe('reviewing')
+  })
+
+  test('reports a log that cannot be saved as an internal error, disposes the writer and ends in done', async () => {
+    await writeFile(join(dir, 'logs-file'), '')
+    const target = await session({ logsPath: join(dir, 'logs-file') })
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+
+    const events = await planAndApply(target)
+
+    const last = events.at(-1)
+    expect(last).toMatchObject({ type: 'error', code: 'internal' })
+    expect(last?.type === 'error' && last.message !== '').toBe(true)
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(disposed).toBe(1)
+    expect(target.stateKind).toBe('done')
+    logged.mockRestore()
+  })
+
+  test('puts the inner messages of an aggregated finish failure into the error event', async () => {
+    await writeFile(join(dir, 'logs-file'), '')
+    const target = await session({ logsPath: join(dir, 'logs-file') }, { dispose: async () => { throw new Error('rm failed') } })
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+
+    const last = (await planAndApply(target)).at(-1)
+
+    expect(last?.type === 'error' && last.message.includes('rm failed')).toBe(true)
+    logged.mockRestore()
+  })
+
+  test('keeps running when the emit callback throws and warns once', async () => {
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    await target.apply([], () => { throw new Error('client gone') })
+
+    expect(warned).toHaveBeenCalledTimes(1)
+    expect(await exists(join(dir, 'Movies', 'Inception (2010)', 'Inception (2010).mkv'))).toBe(true)
+    expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
+    expect(target.stateKind).toBe('done')
+    warned.mockRestore()
+  })
+})
+
+describe('closePlan', () => {
+  test('saves the preview log once and then has nothing to save', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    expect(await target.closePlan()).toBe('saved')
+
+    expect((await logFiles()).some((name) => name.endsWith('-preview.csv'))).toBe(true)
+    expect(target.stateKind).toBe('done')
+    expect(await target.closePlan()).toBe('nothing-to-save')
+  })
+})
+
+describe('undo', () => {
+  test('previewUndo rejects a path that is not an undoable log', async () => {
+    const target = await session()
+    await applyDoneLog(target)
+    await expect(target.previewUndo(join(dir, 'logs', 'other.csv'))).rejects.toMatchObject({ code: 'unknown-log' })
+    expect(target.stateKind).toBe('done')
+  })
+
+  test('undoLogs requires a config file', async () => {
+    await expect(newSession().undoLogs()).rejects.toMatchObject({ code: 'config-missing' })
+  })
+
+  test('lists undoable logs with labels, previews them and moves the files back', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+
+    const logs = await target.undoLogs()
+    expect(logs.map((log) => log.path)).toEqual([logPath])
+    expect(logs[0]?.label).toMatch(/^\d{8}-\d{6} \(apply\)$/)
+    const preview = await target.previewUndo(logPath)
+    expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, retainedTagWrites: 0 })
+    expect(target.stateKind).toBe('undoReview')
+
+    const undo = collector<UndoEvent>()
+    await target.applyUndo(undo.emit)
+
+    expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
+    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, skipped: 0, conflicts: 0 } })
+    for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
+    expect(target.stateKind).toBe('done')
+  })
+
+  test('applyUndo is rejected outside undo review', async () => {
+    const target = await session()
+    await expect(target.applyUndo(() => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+  })
+})
+
+describe('requestQuit', () => {
+  test('stops an apply after the current row, saves the log and disposes before it resolves', async () => {
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+    let quit: Promise<void> | null = null
+    let disposedWhenQuitResolved = -1
+    const apply = collector<ApplyEvent>()
+
+    await target.apply([], (event) => {
+      apply.emit(event)
+      if (event.type === 'row' && event.index === 0) {
+        quit = target.requestQuit().then(() => { disposedWhenQuitResolved = disposed })
+      }
+    })
+    await quit
+
+    expect(disposedWhenQuitResolved).toBe(1)
+    const done = apply.events.at(-1)
+    if (done?.type !== 'done') throw new Error('expected a done event')
+    const log = await readRunLog(done.logPath)
+    expect(log.map((row) => row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
+    expect(log.slice(1).every((row) => row.reason === RUN_STOPPED_REASON)).toBe(true)
+  })
+
+  test('saves the preview log when quitting while reviewing', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    await target.requestQuit()
+
+    expect((await logFiles()).some((name) => name.endsWith('-preview.csv'))).toBe(true)
+    expect(target.stateKind).toBe('done')
+  })
+
+  test('saves the preview log of a plan that was still building when quit came in', async () => {
+    const target = await session()
+    const building = target.buildPlan('Preview', () => undefined)
+    expect(target.stateKind).toBe('planning')
+
+    await target.requestQuit()
+    await building
+
+    expect((await logFiles()).some((name) => name.endsWith('-preview.csv'))).toBe(true)
+    expect(target.stateKind).toBe('done')
+  })
+
+  test('stops an undo between rows', async () => {
+    const target = await session()
+    await target.previewUndo(await applyDoneLog(target))
+    let quit: Promise<void> | null = null
+    const undo = collector<UndoEvent>()
+
+    await target.applyUndo((event) => {
+      undo.emit(event)
+      if (event.type === 'row' && event.index === 0) quit = target.requestQuit()
+    })
+    await quit
+
+    expect(undoRowsOf(undo.events).map((event) => event.row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
+    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, skipped: 2, conflicts: 0 } })
+    expect(target.stateKind).toBe('done')
+  })
+})
+
+describe('config', () => {
+  test('configState reports a missing file with the default draft', () => {
+    expect(newSession().configState()).toEqual({ exists: false, draft: DEFAULT_CONFIG_DRAFT })
+  })
+
+  test('saveConfig writes the draft that configState then returns', async () => {
+    const target = newSession()
+    await target.saveConfig(draft({ minimumVideoSizeMB: 7 }))
+    expect(target.configState()).toEqual({ exists: true, draft: draft({ minimumVideoSizeMB: 7 }) })
+  })
+
+  test('saveConfig is busy while a plan is being built', async () => {
+    const target = await session()
+    const running = target.buildPlan('Preview', () => undefined)
+    await expect(target.saveConfig(draft())).rejects.toMatchObject({ code: 'busy' })
+    await running
+  })
+})

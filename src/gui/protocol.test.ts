@@ -1,0 +1,98 @@
+import { describe, expect, test } from 'bun:test'
+import {
+  applyRequestSchema,
+  configDraftSchema,
+  encodeEvent,
+  planEventSchema,
+  readEvents,
+  toPlanRowView,
+  type PlanEvent,
+} from './protocol.ts'
+import { DEFAULT_CONFIG_DRAFT } from '../core/configDraft.ts'
+import type { PlanRow } from '../core/types.ts'
+
+function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk)
+      controller.close()
+    },
+  })
+}
+
+async function collect<T>(events: AsyncGenerator<T>): Promise<T[]> {
+  const items: T[] = []
+  for await (const event of events) items.push(event)
+  return items
+}
+
+const slovakRow: PlanRow = {
+  runId: 'r1', timestamp: 't1', mode: 'Preview', action: 'Move', mediaType: 'Movie',
+  source: 'C:\Inbox\Kráľ lev.mkv', destination: 'C:\Movies\Kráľ lev (1994).mkv',
+  status: 'Planned', confidence: 'High', reason: 'Žiadny konflikt',
+  payload: { kind: 'nfo', content: 'x', videoPath: null },
+}
+
+describe('NDJSON events', () => {
+  test('round-trips events across chunks cut mid-line and mid-character', async () => {
+    const events: PlanEvent[] = [
+      { type: 'progress', done: 1, total: 2 },
+      { type: 'plan', mode: 'Preview', rows: [toPlanRowView(slovakRow)], summary: [['Planned', 1]] },
+    ]
+    const bytes = new TextEncoder().encode(events.map(encodeEvent).join(''))
+    const inChar = bytes.indexOf(0xc5) + 1
+    const inFirstLine = 10
+    const chunks = [bytes.slice(0, inFirstLine), bytes.slice(inFirstLine, inChar), bytes.slice(inChar)]
+    expect(inChar).toBeGreaterThan(inFirstLine)
+
+    expect(await collect(readEvents(streamOf(chunks), planEventSchema))).toEqual(events)
+  })
+
+  test('skips empty lines', async () => {
+    const bytes = new TextEncoder().encode(`\n${encodeEvent({ type: 'progress', done: 0, total: 1 })}\n\n`)
+    expect(await collect(readEvents(streamOf([bytes]), planEventSchema))).toEqual([
+      { type: 'progress', done: 0, total: 1 },
+    ])
+  })
+
+  test('throws on a line the schema rejects', async () => {
+    const bytes = new TextEncoder().encode('{"type":"progress","done":"one","total":2}\n')
+    await expect(collect(readEvents(streamOf([bytes]), planEventSchema))).rejects.toThrow()
+  })
+
+  test('throws on a line that is not JSON', async () => {
+    const bytes = new TextEncoder().encode('not json\n')
+    await expect(collect(readEvents(streamOf([bytes]), planEventSchema))).rejects.toThrow()
+  })
+})
+
+describe('toPlanRowView', () => {
+  test('drops the payload and run identity', () => {
+    expect(toPlanRowView(slovakRow)).toEqual({
+      action: 'Move', mediaType: 'Movie', source: slovakRow.source, destination: slovakRow.destination,
+      status: 'Planned', confidence: 'High', reason: 'Žiadny konflikt',
+    })
+  })
+})
+
+describe('request schemas', () => {
+  test('configDraftSchema accepts a full draft', () => {
+    expect(configDraftSchema.parse(DEFAULT_CONFIG_DRAFT)).toEqual(DEFAULT_CONFIG_DRAFT)
+  })
+
+  test('configDraftSchema rejects a wrong field type', () => {
+    expect(configDraftSchema.safeParse({ ...DEFAULT_CONFIG_DRAFT, minimumVideoSizeMB: '20' }).success).toBe(false)
+  })
+
+  test('configDraftSchema rejects an unknown contentType', () => {
+    expect(configDraftSchema.safeParse({ ...DEFAULT_CONFIG_DRAFT, contentType: 'Anime' }).success).toBe(false)
+  })
+
+  test('applyRequestSchema rejects a non-array excludedSources', () => {
+    expect(applyRequestSchema.safeParse({ excludedSources: 'a.mkv' }).success).toBe(false)
+  })
+
+  test('applyRequestSchema accepts an empty list', () => {
+    expect(applyRequestSchema.parse({ excludedSources: [] })).toEqual({ excludedSources: [] })
+  })
+})

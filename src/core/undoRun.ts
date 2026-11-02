@@ -25,6 +25,14 @@ export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoR
   return results
 }
 
+/** Short label for a run log: its timestamp and mode, or the file name when it does not follow the naming scheme. */
+export function describeRunLog(path: string): string {
+  const fileName = path.split(/[\\/]/).pop() ?? path
+  const match = /^plex-organizer-(\d{8}-\d{6})-(preview|apply|tag)\.csv$/i.exec(fileName)
+  if (!match) return fileName
+  return `${match[1]} (${match[2]})`
+}
+
 export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: number } {
   const moves = rows.filter((row) => row.kind === 'move').length
   return { moves, deletes: rows.length - moves }

@@ -13,8 +13,8 @@ import {
   TagNotConfiguredError,
   usesOnlineLookup,
 } from './applyRun.ts'
-import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { baseConfig } from './testing/baseConfig.ts'
+import { fakeMetadataWriter } from './testing/metadataFakes.ts'
 import type { PlanRow } from './types.ts'
 
 let dir: string
@@ -31,17 +31,6 @@ function row(overrides: Partial<PlanRow>): PlanRow {
   return {
     runId: 'r1', timestamp: 't1', mode: 'Apply', action: 'Move', mediaType: 'Movie',
     source: '', destination: '', status: 'Planned', confidence: 'High', reason: '',
-    ...overrides,
-  }
-}
-
-function fakeWriter(overrides: Partial<MetadataWriter> = {}): MetadataWriter {
-  return {
-    writeMatroskaTags: async () => ({ status: 'Written', reason: '' }),
-    writeMp4Properties: async () => ({ status: 'Written', reason: '' }),
-    writeNfo: async () => ({ status: 'Written', reason: '' }),
-    saveArtwork: async () => ({ status: 'Written', reason: '' }),
-    dispose: async () => undefined,
     ...overrides,
   }
 }
@@ -99,7 +88,7 @@ describe('applyRows', () => {
       payload: { kind: 'nfo', content: '<movie/>', videoPath: null },
     })
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
-    const writer = fakeWriter({ writeNfo: async () => { throw new Error('disk gone') } })
+    const writer = fakeMetadataWriter({ writeNfo: async () => { throw new Error('disk gone') } })
 
     const results = await applyRows([nfoRow, skipRow], writer, { onRow: () => undefined, shouldStop: () => false })
 
@@ -116,7 +105,7 @@ describe('applyRows', () => {
     const reported: Array<[number, string]> = []
     let stop = false
 
-    const results = await applyRows([first, second, third], fakeWriter(), {
+    const results = await applyRows([first, second, third], fakeMetadataWriter(), {
       onRow: (reportedRow, index) => {
         reported.push([index, reportedRow.status])
         stop = true
@@ -143,7 +132,7 @@ describe('finishApplyRun', () => {
     const config = baseConfig({ sourcePath: source, logsPath: join(dir, 'logs'), removeEmptyFolders: true })
 
     const logPath = await finishApplyRun({
-      config, writer: fakeWriter(), rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
+      config, writer: fakeMetadataWriter(), rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
     })
 
     expect(logPath).toBe(join(dir, 'logs', 'plex-organizer-r1-apply.csv'))
@@ -157,7 +146,7 @@ describe('finishApplyRun', () => {
     const config = baseConfig({ sourcePath: source, logsPath: join(dir, 'logs'), removeEmptyFolders: true })
 
     const logPath = await finishApplyRun({
-      config, writer: fakeWriter(), rows: [], runId: 'r1', timestamp: 't1', mode: 'Tag',
+      config, writer: fakeMetadataWriter(), rows: [], runId: 'r1', timestamp: 't1', mode: 'Tag',
     })
 
     expect(await readFile(logPath, 'utf8')).not.toContain('RemoveDirectory')
@@ -167,7 +156,7 @@ describe('finishApplyRun', () => {
     const logsPath = join(dir, 'not-a-folder')
     await writeFile(logsPath, 'file')
     let disposed = false
-    const writer = fakeWriter({ dispose: async () => { disposed = true } })
+    const writer = fakeMetadataWriter({ dispose: async () => { disposed = true } })
 
     const failure = finishApplyRun({
       config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
@@ -179,7 +168,7 @@ describe('finishApplyRun', () => {
 
   test('a dispose failure alone is thrown after the log is saved', async () => {
     const logsPath = join(dir, 'logs')
-    const writer = fakeWriter({ dispose: async () => { throw new Error('rm failed') } })
+    const writer = fakeMetadataWriter({ dispose: async () => { throw new Error('rm failed') } })
 
     const failure = finishApplyRun({
       config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
@@ -192,7 +181,7 @@ describe('finishApplyRun', () => {
   test('save and dispose failures are both kept in an AggregateError', async () => {
     const logsPath = join(dir, 'not-a-folder')
     await writeFile(logsPath, 'file')
-    const writer = fakeWriter({ dispose: async () => { throw new Error('rm failed') } })
+    const writer = fakeMetadataWriter({ dispose: async () => { throw new Error('rm failed') } })
 
     const failure = finishApplyRun({
       config: baseConfig({ logsPath }), writer, rows: [], runId: 'r1', timestamp: 't1', mode: 'Apply',
