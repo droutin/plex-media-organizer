@@ -13,8 +13,8 @@ describe('errorMessage', () => {
 })
 
 describe('errorMessages', () => {
-  test('lists the inner errors of an AggregateError', () => {
-    expect(errorMessages(new AggregateError([new Error('a'), 'b'], 'outer'))).toEqual(['a', 'b'])
+  test('lists the outer message and then the inner errors of an AggregateError', () => {
+    expect(errorMessages(new AggregateError([new Error('a'), 'b'], 'outer'))).toEqual(['outer', 'a', 'b'])
   })
 
   test('wraps a plain error in a one-item list', () => {

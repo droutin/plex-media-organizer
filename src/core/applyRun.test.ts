@@ -6,6 +6,7 @@ import {
   applyRows,
   assertTagConfigured,
   finishApplyRun,
+  isFatalRunFailure,
   loadPlan,
   makeRunId,
   RUN_STOPPED_REASON,
@@ -180,6 +181,7 @@ describe('finishApplyRun', () => {
     const thrown = await failure.catch((error: unknown) => error)
     expect(thrown).toBeInstanceOf(WriterDisposeError)
     expect(thrown).toHaveProperty('cause', original)
+    expect(thrown).toHaveProperty('logPath', join(logsPath, 'plex-organizer-r1-apply.csv'))
     expect(await readFile(join(logsPath, 'plex-organizer-r1-apply.csv'), 'utf8')).toContain('RunId')
   })
 
@@ -201,5 +203,13 @@ describe('finishApplyRun', () => {
     expect(error.errors).toHaveLength(2)
     expect(error.errors[1]).toBeInstanceOf(Error)
     expect(error.errors[1]?.message).toContain('rm failed')
+  })
+})
+
+describe('isFatalRunFailure', () => {
+  test('is false only when just the writer cleanup failed', () => {
+    expect(isFatalRunFailure(new WriterDisposeError(new Error('rm failed'), 'log.csv'))).toBe(false)
+    expect(isFatalRunFailure(new Error('save failed'))).toBe(true)
+    expect(isFatalRunFailure(new AggregateError([new Error('a')], 'both'))).toBe(true)
   })
 })

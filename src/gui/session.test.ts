@@ -229,6 +229,19 @@ describe('apply', () => {
     logged.mockRestore()
   })
 
+  test('still reports done with the log path when only the writer cleanup fails', async () => {
+    const target = await session({}, { dispose: async () => { throw new Error('rm failed') } })
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    const done = (await planAndApply(target)).at(-1)
+
+    if (done?.type !== 'done') throw new Error('expected a done event')
+    expect(await exists(done.logPath)).toBe(true)
+    expect(warned).toHaveBeenCalledTimes(1)
+    expect(target.stateKind).toBe('done')
+    warned.mockRestore()
+  })
+
   test('keeps running when the emit callback throws and warns once', async () => {
     const target = await session()
     await target.buildPlan('Apply', () => undefined)
@@ -263,9 +276,34 @@ describe('closePlan', () => {
     const closing = target.closePlan()
     const apply = collector<ApplyEvent>()
 
-    await expect(target.apply([], apply.emit)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(target.apply([], apply.emit)).rejects.toMatchObject({ code: 'busy' })
     expect(await closing).toBe('saved')
     expect(target.stateKind).toBe('done')
+  })
+
+  test('keeps the plan under review when the log cannot be saved, so a retry works', async () => {
+    await writeFile(join(dir, 'logs'), '')
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+
+    await expect(target.closePlan()).rejects.toThrow()
+
+    expect(target.stateKind).toBe('reviewing')
+    await rm(join(dir, 'logs'))
+    const apply = collector<ApplyEvent>()
+    await target.apply([], apply.emit)
+    expect(apply.events.at(-1)?.type).toBe('done')
+  })
+
+  test('whenIdle resolves only after the log is written', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    const closing = target.closePlan()
+    const logsAtIdle = target.whenIdle().then(logFiles)
+    await closing
+
+    expect((await logsAtIdle).some((name) => name.endsWith('-preview.csv'))).toBe(true)
   })
 })
 
@@ -279,6 +317,16 @@ describe('leaving a plan under review', () => {
     await target.buildPlan('Apply', () => undefined)
 
     expect(await previewLogs()).toHaveLength(1)
+    expect(target.stateKind).toBe('reviewing')
+  })
+
+  test('buildPlan rejects and keeps the plan under review when its log cannot be saved', async () => {
+    await writeFile(join(dir, 'logs'), '')
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    await expect(target.buildPlan('Apply', () => undefined)).rejects.toThrow()
+
     expect(target.stateKind).toBe('reviewing')
   })
 

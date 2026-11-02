@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { errorMessage } from '../../core/errors.ts'
 import type { RunMode } from '../../core/types.ts'
 import type { PlanRowView } from '../protocol.ts'
 import { getConfig, quit, startPlan, streamError } from './api.ts'
@@ -21,11 +22,11 @@ type Screen =
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'menu' })
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [bannerMessage, setBannerMessage] = useState<string | null>(null)
   const [checkingConfig, setCheckingConfig] = useState(false)
 
   function showError(error: unknown) {
-    setErrorMessage(error instanceof Error ? error.message : String(error))
+    setBannerMessage(errorMessage(error))
   }
 
   function backToMenuWithError(error: unknown) {
@@ -80,7 +81,7 @@ export function App() {
           </button>
         )}
       </header>
-      {errorMessage !== null && <ErrorBanner message={errorMessage} onDismiss={() => setErrorMessage(null)} />}
+      {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
       <main>{renderScreen()}</main>
     </div>
   )

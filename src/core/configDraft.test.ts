@@ -34,6 +34,18 @@ describe('loadConfigDraft', () => {
     }
   })
 
+  test.each(['null', '[1]', '5', '"x"'])('returns defaults and warns with the path when the JSON is %s', async (json) => {
+    await writeFile(configPath, json, 'utf8')
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(loadConfigDraft(configPath)).toEqual(DEFAULT_CONFIG_DRAFT)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain(configPath)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('falls back to Auto for a contentType outside the select options', async () => {
     await writeFile(configPath, JSON.stringify({ contentType: 'movies' }), 'utf8')
     expect(loadConfigDraft(configPath).contentType).toBe('Auto')

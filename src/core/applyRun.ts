@@ -80,12 +80,20 @@ export async function applyRows(rows: PlanRow[], writer: MetadataWriter, hooks: 
   return results
 }
 
-/** Only the writer cleanup failed; the run log was saved. */
+/** Only the writer cleanup failed; the run log was saved at `logPath`. */
 export class WriterDisposeError extends Error {
-  constructor(error: unknown) {
+  readonly logPath: string
+
+  constructor(error: unknown, logPath: string) {
     super(`Upratanie dočasných súborov zlyhalo: ${errorMessage(error)}`, { cause: error })
     this.name = 'WriterDisposeError'
+    this.logPath = logPath
   }
+}
+
+/** False when the run did its work and only the temp cleanup failed. */
+export function isFatalRunFailure(error: unknown): boolean {
+  return !(error instanceof WriterDisposeError)
 }
 
 /** Removes empty folders on Apply, saves the run log and always disposes the writer. Returns the log path. */
@@ -103,18 +111,20 @@ export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
     saveError = error
   }
 
-  let disposeError: WriterDisposeError | null = null
+  let disposeError: unknown = null
+  let disposeFailed = false
   try {
     await writer.dispose()
   } catch (error) {
-    disposeError = new WriterDisposeError(error)
+    disposeError = error
+    disposeFailed = true
   }
 
   if (logPath === null) {
-    if (disposeError === null) throw saveError
+    if (!disposeFailed) throw saveError
     throw new AggregateError([saveError, disposeError], 'Uloženie logu aj upratanie dočasných súborov zlyhalo.')
   }
-  if (disposeError !== null) throw disposeError
+  if (disposeFailed) throw new WriterDisposeError(disposeError, logPath)
   return logPath
 }
 

@@ -1,5 +1,13 @@
 import { statSync } from 'node:fs'
-import { applyRows, finishApplyRun, loadPlan, makeRunId, runLogName, TagNotConfiguredError } from '../core/applyRun.ts'
+import {
+  applyRows,
+  finishApplyRun,
+  loadPlan,
+  makeRunId,
+  runLogName,
+  TagNotConfiguredError,
+  WriterDisposeError,
+} from '../core/applyRun.ts'
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
@@ -47,6 +55,7 @@ type ReviewingState = {
   rows: PlanRow[]
   config: ResolvedConfig
 }
+type ClosingState = { kind: 'closing'; plan: ReviewingState }
 type ApplyingState = { kind: 'applying'; stopRequested: boolean }
 type UndoingState = { kind: 'undoing'; stopRequested: boolean }
 
@@ -54,6 +63,7 @@ type SessionState =
   | { kind: 'idle' }
   | { kind: 'planning'; mode: RunMode }
   | ReviewingState
+  | ClosingState
   | ApplyingState
   | { kind: 'undoReview'; logPath: string; rows: UndoRow[] }
   | UndoingState
@@ -120,8 +130,15 @@ export class GuiSession {
   async closePlan(): Promise<'saved' | 'nothing-to-save'> {
     const plan = this.state
     if (plan.kind !== 'reviewing') return 'nothing-to-save'
+    const closing: ClosingState = { kind: 'closing', plan }
+    this.setState(closing)
+    try {
+      await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
+    } catch (error) {
+      if (this.state === closing) this.setState(plan)
+      throw error
+    }
     this.setState({ kind: 'done' })
-    await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
     return 'saved'
   }
 
@@ -147,7 +164,14 @@ export class GuiSession {
       })
       const { config, runId, timestamp, mode } = plan
       writerHandedOff = true
-      const logPath = await finishApplyRun({ config, writer, rows: results, runId, timestamp, mode })
+      let logPath: string
+      try {
+        logPath = await finishApplyRun({ config, writer, rows: results, runId, timestamp, mode })
+      } catch (error) {
+        if (!(error instanceof WriterDisposeError)) throw error
+        console.warn(error)
+        logPath = error.logPath
+      }
       send({ type: 'done', logPath, summary: summarizeStatuses(results) })
     } catch (error) {
       console.error(error)
@@ -207,6 +231,7 @@ export class GuiSession {
       case 'idle':
       case 'planning':
       case 'reviewing':
+      case 'closing':
       case 'undoReview':
       case 'done':
         break
@@ -255,6 +280,7 @@ export class GuiSession {
 function isRunActive(state: SessionState): boolean {
   switch (state.kind) {
     case 'planning':
+    case 'closing':
     case 'applying':
     case 'undoing':
       return true

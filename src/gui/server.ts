@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { errorMessage } from '../core/errors.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import {
   applyRequestSchema,
@@ -190,7 +191,7 @@ function errorResponse(error: unknown): Response {
 function toErrorMessage(error: unknown): ErrorMessage {
   if (error instanceof SessionError) return { type: 'error', code: error.code, message: error.message }
   console.error(error)
-  return { type: 'error', code: 'internal', message: error instanceof Error ? error.message : String(error) }
+  return { type: 'error', code: 'internal', message: errorMessage(error) }
 }
 
 function statusOf(code: ErrorCode): number {

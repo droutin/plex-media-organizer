@@ -11,7 +11,7 @@ import {
   makeRunId,
   runLogName,
   usesOnlineLookup,
-  WriterDisposeError,
+  isFatalRunFailure,
 } from '../core/applyRun.ts'
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { saveRunLog } from '../core/csvLog.ts'
@@ -57,7 +57,7 @@ async function runApply(
             await finishApplyRun({ config, writer, rows: finishedRows, runId, timestamp, mode })
           } catch (error) {
             for (const message of errorMessages(error)) console.error(message)
-            if (!(error instanceof WriterDisposeError)) process.exitCode = 1
+            if (isFatalRunFailure(error)) process.exitCode = 1
           } finally {
             unmount()
           }
