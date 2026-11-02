@@ -100,8 +100,8 @@ export interface PlanRow {
   confidence: 'High' | 'Medium' | 'Low' | ''
   reason: string
   payload?: MetadataPayload
-  /** Source of the video a MoveSidecar row moves with. Set by planBuilder; not logged. */
-  ownerSource?: string
+  /** Sources of the videos this row belongs to; set by the plan builder, in memory only, never logged. */
+  videoSources?: readonly string[]
 }
 
 export type TmdbMatch =

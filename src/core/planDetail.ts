@@ -1,6 +1,6 @@
 import { basename, dirname } from 'node:path'
 import { explorerFieldList, type ExplorerFieldEntry } from './metadata/explorerFields.ts'
-import { isUnderPath, samePath } from './paths.ts'
+import { samePath } from './paths.ts'
 import type { MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
 
 /** The tag block of one video: what Explorer will show after the tag write. */
@@ -22,29 +22,27 @@ export interface PlanItemDetail {
 
 const ANCHOR_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'None', 'Review'])
 const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(['Movie', 'MovieExtra', 'TV'])
-const FOLDER_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['SaveArtwork', 'WriteNfo'])
 
 export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDetail | null {
   const clicked = rows.filter((row) => samePath(row.source, source))
   const first = clicked[0]
   if (first === undefined) return null
 
-  const anchors = rows.filter(isAnchor)
   const anchor =
     clicked.find(isAnchor) ??
-    (FOLDER_ACTIONS.has(first.action) ? anchors.find((candidate) => isUnderPath(videoPath(candidate), source)) : undefined)
+    first.videoSources?.flatMap((owner) => rows.filter((row) => isAnchor(row) && samePath(row.source, owner))).at(0)
   if (anchor === undefined) return detailWithoutVideo(first)
 
   const video = videoPath(anchor)
-  const written = anchor.status !== 'Conflict'
+  const owned = rows.filter((row) => row.videoSources?.some((owner) => samePath(owner, anchor.source)))
   return {
     row: pickRow(anchor),
     name: { from: basename(anchor.source), to: basename(video) },
     folder: { from: dirname(anchor.source), to: dirname(video) },
-    tags: written ? tagsOf(rows, anchor) : null,
-    nfos: written ? nfosOf(rows, anchor, video) : [],
-    artwork: written ? artworkOf(rows, video) : [],
-    sidecars: written ? sidecarsOf(rows, anchor) : [],
+    tags: tagsOf(owned),
+    nfos: nfosOf(owned),
+    artwork: artworkOf(owned),
+    sidecars: sidecarsOf(owned),
   }
 }
 
@@ -76,10 +74,10 @@ function videoPath(anchor: PlanRow): string {
   return anchor.action === 'Review' ? anchor.source : anchor.destination
 }
 
-function tagsOf(rows: PlanRow[], anchor: PlanRow): TagsDetail | null {
+function tagsOf(owned: PlanRow[]): TagsDetail | null {
   return (
-    rows
-      .filter((row) => row.action === 'WriteTags' && samePath(row.source, anchor.source))
+    owned
+      .filter((row) => row.action === 'WriteTags')
       .map(tagsDetail)
       .find((detail): detail is TagsDetail => detail !== null) ?? null
   )
@@ -103,28 +101,22 @@ function tagsDetail(row: PlanRow): TagsDetail | null {
   return null
 }
 
-function nfosOf(rows: PlanRow[], anchor: PlanRow, video: string): PlanItemDetail['nfos'] {
-  return rows.flatMap(({ action, source, destination, status, reason, payload }) =>
-    action === 'WriteNfo' &&
-    payload?.kind === 'nfo' &&
-    (samePath(source, anchor.source) || isUnderPath(video, source))
-      ? [{ destination, content: payload.content, status, reason }]
-      : [],
+function nfosOf(owned: PlanRow[]): PlanItemDetail['nfos'] {
+  return owned.flatMap(({ action, destination, status, reason, payload }) =>
+    action === 'WriteNfo' && payload?.kind === 'nfo' ? [{ destination, content: payload.content, status, reason }] : [],
   )
 }
 
-function artworkOf(rows: PlanRow[], video: string): PlanItemDetail['artwork'] {
-  return rows.flatMap(({ action, source, destination, status, reason, payload }) =>
-    action === 'SaveArtwork' && payload?.kind === 'artwork' && isUnderPath(video, source)
+function artworkOf(owned: PlanRow[]): PlanItemDetail['artwork'] {
+  return owned.flatMap(({ action, destination, status, reason, payload }) =>
+    action === 'SaveArtwork' && payload?.kind === 'artwork'
       ? [{ fileName: basename(destination), destination, previewUrl: payload.previewUrl, hidden: payload.hidden, status, reason }]
       : [],
   )
 }
 
-function sidecarsOf(rows: PlanRow[], anchor: PlanRow): PlanItemDetail['sidecars'] {
-  return rows.flatMap(({ action, source, destination, status, reason, ownerSource }) =>
-    action === 'MoveSidecar' && ownerSource !== undefined && samePath(ownerSource, anchor.source)
-      ? [{ source, destination, status, reason }]
-      : [],
+function sidecarsOf(owned: PlanRow[]): PlanItemDetail['sidecars'] {
+  return owned.flatMap(({ action, source, destination, status, reason }) =>
+    action === 'MoveSidecar' ? [{ source, destination, status, reason }] : [],
   )
 }

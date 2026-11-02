@@ -258,7 +258,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           plan.push({
             runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
             source: sidecar.fullPath, destination: sidecarTarget, status: 'Skipped',
-            ownerSource: sourceFile.fullPath, confidence: media.confidence, reason: 'Release .nfo ostáva; nahradí ho NFO z TMDb.',
+            videoSources: [media.original.fullPath], confidence: media.confidence, reason: 'Release .nfo ostáva; nahradí ho NFO z TMDb.',
           })
           continue
         }
@@ -267,7 +267,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           plan.push({
             runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
             source: sidecar.fullPath, destination: sidecarTarget, status: 'Conflict',
-            ownerSource: sourceFile.fullPath, confidence: media.confidence, reason: 'Cieľový sidecar už existuje; nič sa neprepíše.',
+            videoSources: [media.original.fullPath], confidence: media.confidence, reason: 'Cieľový sidecar už existuje; nič sa neprepíše.',
           })
           continue
         }
@@ -276,7 +276,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
         plan.push({
           runId, timestamp, mode, action: 'MoveSidecar', mediaType: 'Sidecar',
           source: sidecar.fullPath, destination: sidecarTarget, status: 'Planned',
-          ownerSource: sourceFile.fullPath, confidence: media.confidence, reason: `Sidecar pre ${basename(sourceFile.fullPath)}`,
+          videoSources: [media.original.fullPath], confidence: media.confidence, reason: `Sidecar pre ${basename(sourceFile.fullPath)}`,
         })
       }
     }

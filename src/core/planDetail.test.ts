@@ -56,27 +56,27 @@ function episodeRows(show: string, code: string): PlanRow[] {
   const destination = `${show}\\Season 01\\${code}.mkv`
   return [
     row({ mediaType: 'TV', source, destination }),
-    row({ action: 'WriteNfo', mediaType: 'TV', source, destination: `${show}\\Season 01\\${code}.nfo`, payload: nfo(`episode ${code}`) }),
+    row({ action: 'WriteNfo', mediaType: 'TV', source, destination: `${show}\\Season 01\\${code}.nfo`, payload: nfo(`episode ${code}`), videoSources: [source] }),
   ]
 }
 
-function showRows(show: string, name: string): PlanRow[] {
+function showRows(show: string, name: string, videoSources: string[]): PlanRow[] {
   return [
-    row({ action: 'WriteNfo', mediaType: 'TV', source: show, destination: `${show}\\tvshow.nfo`, payload: nfo(`tvshow ${name}`) }),
-    row({ action: 'SaveArtwork', mediaType: 'TV', source: show, destination: `${show}\\poster.jpg`, payload: poster(`https://x/${name}-poster`) }),
-    row({ action: 'SaveArtwork', mediaType: 'TV', source: show, destination: `${show}\\season01-poster.jpg`, payload: poster(`https://x/${name}-season1`) }),
+    row({ action: 'WriteNfo', mediaType: 'TV', source: show, destination: `${show}\\tvshow.nfo`, payload: nfo(`tvshow ${name}`), videoSources }),
+    row({ action: 'SaveArtwork', mediaType: 'TV', source: show, destination: `${show}\\poster.jpg`, payload: poster(`https://x/${name}-poster`), videoSources }),
+    row({ action: 'SaveArtwork', mediaType: 'TV', source: show, destination: `${show}\\season01-poster.jpg`, payload: poster(`https://x/${name}-season1`), videoSources }),
   ]
 }
 
 describe('buildPlanItemDetail for a movie', () => {
   const rows: PlanRow[] = [
     row({}),
-    row({ action: 'WriteTags', destination: movieTarget, payload: mkvTags, reason: 'Tagy do MKV' }),
-    row({ action: 'WriteNfo', destination: `${movieFolder}\\Movie (2020).nfo`, payload: nfo('<movie/>') }),
-    row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\poster.jpg`, payload: poster('https://x/p') }),
-    row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\folder.jpg`, payload: poster('https://x/p', true) }),
-    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, ownerSource: movieSource }),
-    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: 'C:\\Other\\Movie.2020.en.srt', destination: 'C:\\Elsewhere\\x.srt', ownerSource: 'C:\\Other\\Movie.2020.mkv' }),
+    row({ action: 'WriteTags', destination: movieTarget, payload: mkvTags, reason: 'Tagy do MKV', videoSources: [movieSource] }),
+    row({ action: 'WriteNfo', destination: `${movieFolder}\\Movie (2020).nfo`, payload: nfo('<movie/>'), videoSources: [movieSource] }),
+    row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\poster.jpg`, payload: poster('https://x/p'), videoSources: [movieSource] }),
+    row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\folder.jpg`, payload: poster('https://x/p', true), videoSources: [movieSource] }),
+    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, videoSources: [movieSource] }),
+    row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: 'C:\\Other\\Movie.2020.en.srt', destination: 'C:\\Elsewhere\\x.srt', videoSources: ['C:\\Other\\Movie.2020.mkv'] }),
   ]
 
   test('gathers name, folder, tags, NFO, artwork and sidecars of the clicked video', () => {
@@ -110,6 +110,11 @@ describe('buildPlanItemDetail for a movie', () => {
     expect(detail?.tags?.container).toBe('MKV')
   })
 
+  test('opens the full detail of the video from one of its sidecar rows', () => {
+    const fromVideo = buildPlanItemDetail(rows, movieSource)
+    expect(buildPlanItemDetail(rows, `${inbox}\\Movie.2020.en.srt`)).toEqual(fromVideo)
+  })
+
   test('returns null for a source no row has', () => {
     expect(buildPlanItemDetail(rows, 'C:\\Nowhere\\x.mkv')).toBeNull()
   })
@@ -122,7 +127,8 @@ describe('buildPlanItemDetail for a movie', () => {
   })
 
   test('gives a Conflict anchor no tags, NFO, artwork or sidecars', () => {
-    const conflict = [row({ status: 'Conflict', reason: 'Cieľ už existuje' }), ...rows.slice(1)]
+    const ownedByOthers = rows.slice(1).map((entry): PlanRow => ({ ...entry, videoSources: ['C:\\Other\\Movie.2020.mkv'] }))
+    const conflict = [row({ status: 'Conflict', reason: 'Cieľ už existuje' }), ...ownedByOthers]
     expect(buildPlanItemDetail(conflict, movieSource)).toMatchObject({ tags: null, nfos: [], artwork: [], sidecars: [] })
   })
 
@@ -136,12 +142,12 @@ describe('buildPlanItemDetail for a movie', () => {
 
 describe('buildPlanItemDetail tags', () => {
   test('gives an MKV the cover URL as planned', () => {
-    const tags = buildPlanItemDetail([row({}), row({ action: 'WriteTags', payload: mkvTags })], movieSource)?.tags
+    const tags = buildPlanItemDetail([row({}), row({ action: 'WriteTags', payload: mkvTags, videoSources: [movieSource] })], movieSource)?.tags
     expect(tags?.container === 'MKV' && tags.coverUrl).toBe('https://image.tmdb.org/t/p/w500/cover.jpg')
   })
 
   test('gives an MP4 the expected title and no cover', () => {
-    const tags = buildPlanItemDetail([row({}), row({ action: 'WriteTags', payload: mp4Tags })], movieSource)?.tags
+    const tags = buildPlanItemDetail([row({}), row({ action: 'WriteTags', payload: mp4Tags, videoSources: [movieSource] })], movieSource)?.tags
     expect(tags?.container).toBe('MP4')
     expect(tags?.title).toBe('The Matrix')
     expect(tags && 'coverUrl' in tags).toBe(false)
@@ -151,9 +157,9 @@ describe('buildPlanItemDetail tags', () => {
     const detail = buildPlanItemDetail(
       [
         row({}),
-        row({ action: 'WriteTags' }),
-        row({ action: 'WriteNfo', payload: poster('https://x/p') }),
-        row({ action: 'SaveArtwork', source: movieFolder, payload: nfo('x') }),
+        row({ action: 'WriteTags', videoSources: [movieSource] }),
+        row({ action: 'WriteNfo', payload: poster('https://x/p'), videoSources: [movieSource] }),
+        row({ action: 'SaveArtwork', source: movieFolder, payload: nfo('x'), videoSources: [movieSource] }),
       ],
       movieSource,
     )
@@ -167,9 +173,9 @@ describe('buildPlanItemDetail for tag in place', () => {
   test('uses the source as the video path of a Review row', () => {
     const rows = [
       row({ action: 'Review', status: 'NeedsReview', source: `${inbox}\\Movie.mkv`, destination: movieTarget }),
-      row({ action: 'WriteTags', source: `${inbox}\\Movie.mkv`, destination: `${inbox}\\Movie.mkv`, payload: mkvTags }),
-      row({ action: 'SaveArtwork', source: inbox, destination: `${inbox}\\poster.jpg`, payload: poster('https://x/p') }),
-      row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\poster.jpg`, payload: poster('https://x/q') }),
+      row({ action: 'WriteTags', source: `${inbox}\\Movie.mkv`, destination: `${inbox}\\Movie.mkv`, payload: mkvTags, videoSources: [`${inbox}\\Movie.mkv`] }),
+      row({ action: 'SaveArtwork', source: inbox, destination: `${inbox}\\poster.jpg`, payload: poster('https://x/p'), videoSources: [`${inbox}\\Movie.mkv`] }),
+      row({ action: 'SaveArtwork', source: movieFolder, destination: `${movieFolder}\\poster.jpg`, payload: poster('https://x/q'), videoSources: ['C:\\Other\\Movie.mkv'] }),
     ]
     const detail = buildPlanItemDetail(rows, `${inbox}\\Movie.mkv`)
     expect(detail?.name).toEqual({ from: 'Movie.mkv', to: 'Movie.mkv' })
@@ -183,8 +189,8 @@ describe('buildPlanItemDetail for an unmatched file in tag mode', () => {
   const rows = [
     unknown,
     row({ source: `${inbox}\\Real.mkv`, destination: `${inbox}\\Real.mkv`, action: 'Review', status: 'NeedsReview' }),
-    row({ action: 'SaveArtwork', source: inbox, destination: `${inbox}\\poster.jpg`, payload: poster('https://x/p') }),
-    row({ action: 'WriteNfo', source: inbox, destination: `${inbox}\\Real.nfo`, payload: nfo('<movie/>') }),
+    row({ action: 'SaveArtwork', source: inbox, destination: `${inbox}\\poster.jpg`, payload: poster('https://x/p'), videoSources: [`${inbox}\\Real.mkv`] }),
+    row({ action: 'WriteNfo', source: inbox, destination: `${inbox}\\Real.nfo`, payload: nfo('<movie/>'), videoSources: [`${inbox}\\Real.mkv`] }),
   ]
 
   test('describes the Unknown row without artwork or NFO', () => {
@@ -201,8 +207,8 @@ describe('buildPlanItemDetail for TV', () => {
     ...episodeRows(showA, 'A.S01E01'),
     ...episodeRows(showA, 'A.S01E02'),
     ...episodeRows(showB, 'B.S01E01'),
-    ...showRows(showA, 'a'),
-    ...showRows(showB, 'b'),
+    ...showRows(showA, 'a', [`${inbox}\\A.S01E01.mkv`, `${inbox}\\A.S01E02.mkv`]),
+    ...showRows(showB, 'b', [`${inbox}\\B.S01E01.mkv`]),
   ]
 
   test('gives an episode its own NFO, the tvshow.nfo and artwork of its show only', () => {
@@ -221,7 +227,7 @@ describe('buildPlanItemDetail for TV', () => {
 describe('buildPlanItemDetail without a video behind the row', () => {
   test('describes the clicked row by name only', () => {
     const sample = row({ action: 'Skip', mediaType: 'Unknown', source: `${inbox}\\sample.mkv`, destination: '', status: 'Skipped', reason: 'Sample' })
-    const detail = buildPlanItemDetail([sample, ...showRows(showA, 'a')], sample.source)
+    const detail = buildPlanItemDetail([sample, ...showRows(showA, 'a', [])], sample.source)
     expect(detail?.row).toEqual({ action: 'Skip', mediaType: 'Unknown', source: sample.source, destination: '', status: 'Skipped', reason: 'Sample' })
     expect(detail?.name).toEqual({ from: 'sample.mkv', to: 'sample.mkv' })
     expect(detail).toMatchObject({ tags: null, nfos: [], artwork: [], sidecars: [] })
@@ -235,7 +241,7 @@ describe('buildPlanItemDetail without a video behind the row', () => {
   })
 
   test('describes a folder row with no video under it as itself', () => {
-    const rows = showRows(showA, 'a')
+    const rows = showRows(showA, 'a', [])
     const detail = buildPlanItemDetail(rows, showA)
     expect(detail?.row.action).toBe('WriteNfo')
     expect(detail).toMatchObject({ tags: null, nfos: [], artwork: [], sidecars: [] })
@@ -243,12 +249,13 @@ describe('buildPlanItemDetail without a video behind the row', () => {
 })
 
 describe('buildPlanItemDetail sidecars', () => {
+  const movie = row({ source: `${inbox}\\Movie.mkv` })
   const rows = [
-    row({ source: `${inbox}\\Movie.mkv` }),
+    movie,
     row({ source: `${inbox}\\Movie 2.mkv`, destination: `${movieFolder}\\Movie 2.mkv`, status: 'Conflict' }),
     row({
       action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie 2.srt`, destination: `${movieFolder}\\Movie 2.srt`,
-      ownerSource: `${inbox}\\Movie.mkv`,
+      videoSources: [`${inbox}\\Movie.mkv`],
     }),
   ]
 
@@ -259,6 +266,36 @@ describe('buildPlanItemDetail sidecars', () => {
 
   test('ignores a sidecar row without an owner', () => {
     const orphan = row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: `${inbox}\\Movie.srt`, destination: `${movieFolder}\\Movie.srt` })
-    expect(buildPlanItemDetail([rows[0] as PlanRow, orphan], `${inbox}\\Movie.mkv`)?.sidecars).toEqual([])
+    expect(buildPlanItemDetail([movie, orphan], `${inbox}\\Movie.mkv`)?.sidecars).toEqual([])
+  })
+})
+
+describe('buildPlanItemDetail with recorded ownership', () => {
+  test('opens the next real video from a folder row whose first video is a Conflict', () => {
+    const first = `${inbox}\\A.S01E01.mkv`
+    const second = `${inbox}\\A.S01E02.mkv`
+    const rows = [
+      row({ mediaType: 'TV', source: first, destination: `${showA}\\Season 01\\A.S01E01.mkv`, status: 'Conflict' }),
+      ...episodeRows(showA, 'A.S01E02'),
+      ...showRows(showA, 'a', [second]),
+    ]
+    const detail = buildPlanItemDetail(rows, showA)
+    expect(detail?.row.source).toBe(second)
+    expect(detail?.nfos.map((entry) => entry.content)).toEqual(['episode A.S01E02', 'tvshow a'])
+    expect(detail?.artwork.map((artwork) => artwork.fileName)).toEqual(['poster.jpg', 'season01-poster.jpg'])
+  })
+
+  test('keeps the artwork of a movie directly in the movies folder away from a movie in a subfolder', () => {
+    const moviesPath = 'C:\\Library\\Movies'
+    const sourceA = `${inbox}\\A.mkv`
+    const sourceB = `${inbox}\\B.mkv`
+    const rows = [
+      row({ source: sourceA, destination: `${moviesPath}\\A (2020).mkv` }),
+      row({ source: sourceB, destination: `${moviesPath}\\B (2021)\\B (2021).mkv` }),
+      row({ action: 'SaveArtwork', source: moviesPath, destination: `${moviesPath}\\poster.jpg`, payload: poster('https://x/a'), videoSources: [sourceA] }),
+    ]
+    expect(buildPlanItemDetail(rows, sourceB)?.artwork).toEqual([])
+    expect(buildPlanItemDetail(rows, sourceA)?.artwork.map((artwork) => artwork.destination)).toEqual([`${moviesPath}\\poster.jpg`])
+    expect(buildPlanItemDetail(rows, moviesPath)?.row.source).toBe(sourceA)
   })
 })

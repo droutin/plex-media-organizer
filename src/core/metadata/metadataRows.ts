@@ -33,6 +33,7 @@ type RowDraft = Omit<PlanRow, 'runId' | 'timestamp' | 'mode'> & { payload: Metad
 interface ArtworkFolder {
   directory: string
   video: MetadataVideo
+  videos: MetadataVideo[]
   targets: ArtworkTarget[]
 }
 
@@ -49,6 +50,7 @@ function tagRows(video: MetadataVideo, config: ResolvedConfig, environment: Meta
     source: video.source.fullPath,
     destination: video.targetPath,
     confidence: video.confidence,
+    videoSources: [video.source.fullPath],
   }
 
   if (MATROSKA_EXTENSIONS.has(extension)) {
@@ -90,7 +92,14 @@ function tagRows(video: MetadataVideo, config: ResolvedConfig, environment: Meta
   return []
 }
 
-function nfoDraft(input: MetadataRowsInput, video: MetadataVideo, source: string, nfoPath: string, payload: NfoPayload): RowDraft {
+function nfoDraft(
+  input: MetadataRowsInput,
+  video: MetadataVideo,
+  videos: MetadataVideo[],
+  source: string,
+  nfoPath: string,
+  payload: NfoPayload,
+): RowDraft {
   const base = {
     action: 'WriteNfo' as const,
     mediaType: video.mediaType,
@@ -98,6 +107,7 @@ function nfoDraft(input: MetadataRowsInput, video: MetadataVideo, source: string
     destination: nfoPath,
     confidence: video.confidence,
     payload,
+    videoSources: videos.map((owner) => owner.source.fullPath),
   }
   const key = nfoPath.toLowerCase()
   if (input.plannedTargets.has(key)) {
@@ -113,21 +123,23 @@ function nfoDraft(input: MetadataRowsInput, video: MetadataVideo, source: string
 
 function nfoRows(input: MetadataRowsInput): RowDraft[] {
   const videoDrafts: RowDraft[] = []
-  const shows = new Map<string, { directory: string; video: MetadataVideo; show: ShowMetadata }>()
+  const shows = new Map<string, { directory: string; video: MetadataVideo; videos: MetadataVideo[]; show: ShowMetadata }>()
   for (const video of input.videos) {
     const extension = extname(video.targetPath)
     const nfoPath = join(dirname(video.targetPath), `${basename(video.targetPath, extension)}.nfo`)
     const content = video.metadata.kind === 'movie' ? buildMovieNfo(video.metadata) : buildEpisodeNfo(video.metadata)
     videoDrafts.push(
-      nfoDraft(input, video, video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath }),
+      nfoDraft(input, video, [video], video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath }),
     )
     if (video.metadata.kind === 'episode' && video.showDirectory !== null) {
       const key = video.showDirectory.toLowerCase()
-      if (!shows.has(key)) shows.set(key, { directory: video.showDirectory, video, show: video.metadata.show })
+      const entry = shows.get(key)
+      if (entry === undefined) shows.set(key, { directory: video.showDirectory, video, videos: [video], show: video.metadata.show })
+      else entry.videos.push(video)
     }
   }
-  const showDrafts = [...shows.values()].map(({ directory, video, show }) =>
-    nfoDraft(input, video, directory, join(directory, TVSHOW_NFO_FILE), {
+  const showDrafts = [...shows.values()].map(({ directory, video, videos, show }) =>
+    nfoDraft(input, video, videos, directory, join(directory, TVSHOW_NFO_FILE), {
       kind: 'nfo',
       content: buildTvShowNfo(show),
       videoPath: null,
@@ -149,20 +161,23 @@ function artworkFolders(videos: MetadataVideo[]): ArtworkFolder[] {
     if (video.metadata.kind === 'movie') {
       const directory = dirname(video.targetPath)
       const key = directory.toLowerCase()
-      if (!folders.has(key)) folders.set(key, { directory, video, targets: movieArtworkTargets(video.metadata) })
+      const folder = folders.get(key)
+      if (folder === undefined) folders.set(key, { directory, video, videos: [video], targets: movieArtworkTargets(video.metadata) })
+      else folder.videos.push(video)
     } else if (video.showDirectory !== null) {
       const key = video.showDirectory.toLowerCase()
-      if (!folders.has(key)) {
+      const folder = folders.get(key)
+      if (folder === undefined) {
         const targets = showArtworkTargets(video.metadata.show, seasonsByShow.get(key) ?? [])
-        folders.set(key, { directory: video.showDirectory, video, targets })
-      }
+        folders.set(key, { directory: video.showDirectory, video, videos: [video], targets })
+      } else folder.videos.push(video)
     }
   }
   return [...folders.values()]
 }
 
 function artworkRows(input: MetadataRowsInput): RowDraft[] {
-  return artworkFolders(input.videos).flatMap(({ directory, video, targets }) =>
+  return artworkFolders(input.videos).flatMap(({ directory, video, videos, targets }) =>
     targets.map((target): RowDraft => {
       const destination = join(directory, target.fileName)
       const key = destination.toLowerCase()
@@ -172,6 +187,7 @@ function artworkRows(input: MetadataRowsInput): RowDraft[] {
         source: directory,
         destination,
         confidence: video.confidence,
+        videoSources: videos.map((owner) => owner.source.fullPath),
         payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden },
       }
       if (input.plannedTargets.has(key) || input.destinationExists(destination)) {

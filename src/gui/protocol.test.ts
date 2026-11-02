@@ -105,6 +105,7 @@ describe('planItemDetailSchema', () => {
   const mkvTags: PlanRow = {
     ...slovakRow,
     action: 'WriteTags',
+    videoSources: [slovakRow.source],
     payload: {
       kind: 'matroskaTags',
       segmentTitle: 'Kráľ lev',

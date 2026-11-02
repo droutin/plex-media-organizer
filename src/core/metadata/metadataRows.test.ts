@@ -99,6 +99,11 @@ describe('buildMetadataRows for a movie', () => {
     expect(rows[2]?.source).toBe(movieFolder)
   })
 
+  test('records the video on its tags, NFO and artwork rows', () => {
+    const { rows } = build([movieVideo()])
+    expect(rows.map((row) => row.videoSources)).toEqual(rows.map(() => ['C:\\Inbox\\The.Matrix.1999.mkv']))
+  })
+
   test('carries a Matroska payload with a w500 cover', () => {
     const payload = build([movieVideo()]).rows[0]?.payload
     expect(payload?.kind).toBe('matroskaTags')
@@ -209,6 +214,18 @@ describe('buildMetadataRows for episodes', () => {
     expect(showRows[0]?.source).toBe(showFolder)
     expect(showRows[0]?.payload?.kind === 'nfo' && showRows[0].payload.videoPath).toBeNull()
     expect(showRows[0]?.payload?.kind === 'nfo' && showRows[0].payload.content).toContain('<tvshow>')
+  })
+
+  test('records every episode of the show on its tvshow.nfo and artwork rows', () => {
+    const episodes = ['C:\\Inbox\\GoT.S01E01.mkv', 'C:\\Inbox\\GoT.S01E02.mkv', 'C:\\Inbox\\GoT.S00E01.mkv']
+    const showWide = rows.filter((row) => row.destination.endsWith('tvshow.nfo') || row.action === 'SaveArtwork')
+    expect(showWide).toHaveLength(6)
+    expect(showWide.map((row) => row.videoSources)).toEqual(showWide.map(() => episodes))
+  })
+
+  test('records one episode on its own tags and NFO rows', () => {
+    const own = rows.filter((row) => row.action === 'WriteTags' || (row.action === 'WriteNfo' && row.destination.includes('Season')))
+    expect(own.map((row) => row.videoSources)).toEqual(own.map((row) => [row.source]))
   })
 
   test('writes one episode NFO per video', () => {

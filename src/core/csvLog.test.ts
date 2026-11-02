@@ -104,8 +104,8 @@ describe('writeCsvLog and display-only payload fields', () => {
       action: 'SaveArtwork',
       payload: { kind: 'artwork', url: 'https://x/o.jpg', previewUrl: 'https://x/w342.jpg', hidden: false },
     }
-    const sidecar: PlanRow = { ...sampleRow, action: 'MoveSidecar', ownerSource: 'C:\Inbox\Movie.mkv' }
-    const bare = [tags, artwork, sidecar].map(({ payload: _payload, ownerSource: _ownerSource, ...rest }): PlanRow => rest)
+    const sidecar: PlanRow = { ...sampleRow, action: 'MoveSidecar', videoSources: ['C:\\Inbox\\Movie.mkv'] }
+    const bare = [tags, artwork, sidecar].map(({ payload: _payload, videoSources: _videoSources, ...rest }): PlanRow => rest)
     expect(writeCsvLog([tags, artwork, sidecar])).toBe(writeCsvLog(bare))
   })
 })

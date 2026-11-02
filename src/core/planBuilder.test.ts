@@ -152,6 +152,13 @@ describe('computePlan', () => {
     expect(sidecarRow?.destination).toBe('C:\\Library\\Movies\\Inception (2010)\\Inception (2010).en.srt')
   })
 
+  test('records the video a sidecar row moves with', () => {
+    const video = sourceFile({ fullPath: 'C:\\Inbox\\Inception.2010.mkv', baseName: 'Inception.2010' })
+    const subtitle = sourceFile({ fullPath: 'C:\\Inbox\\Inception.2010.en.srt', baseName: 'Inception.2010.en', extension: '.srt' })
+    const sidecarRow = run({ allFiles: [video, subtitle] }).find((row) => row.action === 'MoveSidecar')
+    expect(sidecarRow?.videoSources).toEqual(['C:\\Inbox\\Inception.2010.mkv'])
+  })
+
   test('applies a movie title override, bypassing the missing-year rule', () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Kral Lev.mkv', baseName: 'Kral Lev' })
     const tmdbMatches = new Map<string, TmdbMatch>([
