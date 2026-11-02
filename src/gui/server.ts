@@ -18,7 +18,12 @@ import indexPage from './web/index.html'
 
 export async function startGuiServer(options: {
   configPath: string
-}): Promise<{ url: string; stop: () => Promise<void>; quitRequested: Promise<void> }> {
+}): Promise<{
+  url: string
+  stop: () => Promise<void>
+  requestQuit: () => Promise<void>
+  quitRequested: Promise<void>
+}> {
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')
   const quit = Promise.withResolvers<void>()
 
@@ -36,6 +41,8 @@ export async function startGuiServer(options: {
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
+    // Without this Bun injects its hot-reload client and rebundles the page per request.
+    development: false,
     routes: { '/': indexPage },
     fetch: (request) => handler(request),
   })
@@ -44,7 +51,9 @@ export async function startGuiServer(options: {
 
   return {
     url: `http://127.0.0.1:${server.port}/?t=${token}`,
-    stop: () => server.stop(true),
+    // Graceful: the 202 answer to /api/quit is still in flight when the launcher stops the server.
+    stop: () => server.stop(),
+    requestQuit: () => session.requestQuit(),
     quitRequested: quit.promise,
   }
 }

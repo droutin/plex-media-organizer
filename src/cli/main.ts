@@ -17,6 +17,8 @@ import { saveRunLog } from '../core/csvLog.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlan } from '../core/planBuilder.ts'
 import type { EnrichmentProgress, PlanRow, RunMode } from '../core/types.ts'
+import { openBrowser } from '../gui/adapters/openBrowser.ts'
+import { startGuiServer } from '../gui/server.ts'
 import { ApplyProgress } from '../tui/screens/ApplyProgress.tsx'
 import { ConfigWizard } from '../tui/screens/ConfigWizard.tsx'
 import { MainMenu, type MainMenuChoice } from '../tui/screens/MainMenu.tsx'
@@ -179,6 +181,25 @@ async function runMainMenu(configPath: string): Promise<void> {
   }
 }
 
+async function runGui(configPath: string): Promise<void> {
+  const gui = await startGuiServer({ configPath })
+  console.log(`Plex Media Organizer beží na ${gui.url}`)
+  console.log('Ukonči ho tlačidlom Ukončiť v prehliadači, Ctrl+C alebo zatvorením tohto okna.')
+  openBrowser(gui.url, process.platform, (argv) => {
+    Bun.spawn(argv, { stdio: ['ignore', 'ignore', 'ignore'] })
+  })
+  // First Ctrl+C stops a running apply or undo between rows and saves its log; a second one exits at once.
+  let interrupted = false
+  process.on('SIGINT', () => {
+    if (interrupted) process.exit(130)
+    interrupted = true
+    console.log('Ukončujem po dokončení rozpracovaného riadku... (Ctrl+C znova = okamžite)')
+    void gui.requestQuit()
+  })
+  await gui.quitRequested
+  await gui.stop()
+}
+
 async function waitForEnter(message: string): Promise<void> {
   const prompt = createInterface({ input: process.stdin, output: process.stdout })
   await prompt.question(message)
@@ -213,6 +234,14 @@ program
   })
 
 program
+  .command('menu')
+  .description('Otvorí textové menu (TUI) namiesto GUI v prehliadači')
+  .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
+  .action(async (options: { config: string }) => {
+    await runMainMenu(resolve(options.config))
+  })
+
+program
   .command('debug')
   .description('Vytvorí plán bez TUI a vypíše ho do konzoly aj CSV (na ladenie)')
   .option('--config <path>', 'cesta ku konfiguračnému súboru', defaultConfigPath())
@@ -239,7 +268,7 @@ program
 async function main(): Promise<void> {
   const launchedWithoutArguments = process.argv.length <= 2
   try {
-    if (launchedWithoutArguments) await runMainMenu(defaultConfigPath())
+    if (launchedWithoutArguments) await runGui(defaultConfigPath())
     else await program.parseAsync(process.argv)
   } catch (error) {
     console.error(errorMessage(error))

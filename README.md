@@ -1,6 +1,6 @@
 # Plex Media Organizer pre Windows
 
-Konzervatívny TypeScript/Bun nástroj s interaktívnym TUI, ktorý rekurzívne
+Konzervatívny TypeScript/Bun nástroj s GUI v prehliadači aj TUI, ktorý rekurzívne
 prejde zdrojový priečinok, rozpozná filmy a seriály podľa názvu a pripraví
 ich do štruktúry odporúčanej Plexom.
 
@@ -165,6 +165,21 @@ vždy použi náhľad.
   prázdny kľúč = žiadne online vyhľadávanie bez ohľadu na `enableOnlineLookup`
 - `tmdbCachePath`: kam sa ukladajú výsledky vyhľadávania (30-dňová platnosť),
   predvolene `.\tmdb-cache.json`
+
+## GUI
+
+Dvojklik na `plexorg.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
+prehliadači. Ponúka náhľad, usporiadanie, doplnenie metadát, vrátenie behu a
+nastavenia. Pred zápisom ukáže plán, v ktorom vieš jednotlivé riadky vylúčiť,
+a zápis sa spustí až po potvrdení.
+
+- Server počúva iba na `127.0.0.1` na náhodnom porte. Adresa s jednorazovým
+  tokenom je vypísaná v konzolovom okne, bez tokenu API odmietne požiadavku.
+- Konzolové okno nechaj otvorené. GUI ukončíš tlačidlom `Ukončiť`, cez Ctrl+C
+  alebo zatvorením okna. `Ukončiť` aj prvé Ctrl+C dokončia rozpracovaný
+  riadok a zapíšu CSV log, ďalšie Ctrl+C ukončí program okamžite.
+- `plexorg menu` otvorí pôvodné textové menu. Príkazy `preview`, `apply`,
+  `tag`, `undo` a `config` naďalej bežia v TUI.
 
 ## Použitie
 

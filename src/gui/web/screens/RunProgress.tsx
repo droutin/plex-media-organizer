@@ -80,7 +80,7 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
   const { index, total, recentRows, outcome } = progress
   return (
     <section className="card">
-      <h2>{run.kind === 'apply' ? 'Prebieha zápis…' : 'Prebieha vrátenie…'}</h2>
+      <h2>{runTitle(run.kind, outcome !== null)}</h2>
       {run.kind === 'apply' && <p className="muted">Režim: {run.mode}</p>}
       <progress value={index} max={Math.max(total, 1)} aria-label="Priebeh" />
       <p>
@@ -130,4 +130,9 @@ function OutcomeDetails({ outcome }: { outcome: Outcome }) {
       )
     }
   }
+}
+
+function runTitle(kind: RunSpec['kind'], finished: boolean): string {
+  if (kind === 'apply') return finished ? 'Zápis skončil' : 'Prebieha zápis…'
+  return finished ? 'Vrátenie skončilo' : 'Prebieha vrátenie…'
 }
