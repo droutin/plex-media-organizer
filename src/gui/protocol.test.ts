@@ -8,7 +8,7 @@ import {
   toPlanRowView,
   type PlanEvent,
 } from './protocol.ts'
-import { DEFAULT_CONFIG_DRAFT } from '../core/configDraft.ts'
+import { DEFAULT_CONFIG_DRAFT } from '../core/configFields.ts'
 import type { PlanRow } from '../core/types.ts'
 
 function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {

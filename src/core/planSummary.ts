@@ -5,7 +5,7 @@ export const STATUS_FILTERS: readonly (PlanStatus | 'All')[] = [
   'All', 'Planned', 'Conflict', 'NeedsReview', 'Skipped', 'AlreadyCorrect',
 ]
 
-export function filterByStatus(rows: PlanRow[], filter: PlanStatus | 'All'): PlanRow[] {
+export function filterByStatus<T extends Pick<PlanRow, 'status'>>(rows: T[], filter: PlanStatus | 'All'): T[] {
   return filter === 'All' ? rows : rows.filter((row) => row.status === filter)
 }
 

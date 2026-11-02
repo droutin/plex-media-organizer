@@ -1,7 +1,8 @@
 import { statSync } from 'node:fs'
 import { applyRows, finishApplyRun, loadPlan, makeRunId, runLogName, TagNotConfiguredError } from '../core/applyRun.ts'
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
-import { loadConfigDraft, saveConfigDraft, type ConfigDraft } from '../core/configDraft.ts'
+import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
+import type { ConfigDraft } from '../core/configFields.ts'
 import { listRunLogs, readRunLog, saveRunLog } from '../core/csvLog.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import type { BuildPlanOptions } from '../core/planBuilder.ts'
@@ -60,6 +61,9 @@ type SessionState =
 type StateKind = SessionState['kind']
 
 /** Holds one organizer run at a time and drives it through plan, review, apply and undo. */
+// An undo preview holds no files or writer, so the user may walk away from it to any other flow.
+const LEAVABLE_STATES: readonly StateKind[] = ['idle', 'done', 'undoReview']
+
 export class GuiSession {
   private state: SessionState = { kind: 'idle' }
   private idleWaiters: Array<() => void> = []
@@ -75,12 +79,12 @@ export class GuiSession {
   }
 
   async saveConfig(draft: ConfigDraft): Promise<void> {
-    this.requireOneOf(['idle', 'done'])
+    this.requireOneOf(LEAVABLE_STATES)
     await saveConfigDraft(this.options.configPath, draft)
   }
 
   async buildPlan(mode: RunMode, emit: (event: PlanEvent) => void): Promise<void> {
-    this.requireOneOf(['idle', 'done'])
+    this.requireOneOf(LEAVABLE_STATES)
     if (!configFileExists(this.options.configPath)) throw configMissing()
     this.setState({ kind: 'planning', mode })
     const send = guarded(emit)
@@ -157,12 +161,12 @@ export class GuiSession {
   }
 
   async previewUndo(logPath: string): Promise<UndoPreview> {
-    this.requireOneOf(['idle', 'done', 'undoReview'])
+    this.requireOneOf(LEAVABLE_STATES)
     if (!(await this.undoablePaths()).includes(logPath)) {
       throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
     }
     const logRows = await readRunLog(logPath)
-    this.requireOneOf(['idle', 'done', 'undoReview'])
+    this.requireOneOf(LEAVABLE_STATES)
     const rows = buildUndoPlan(logRows)
     this.setState({ kind: 'undoReview', logPath, rows })
     return { logPath, rows, ...countUndoKinds(rows), retainedTagWrites: countRetainedTagWrites(logRows) }

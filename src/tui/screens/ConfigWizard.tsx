@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Box, Text } from 'ink'
 import TextInput from 'ink-text-input'
 import SelectInput from 'ink-select-input'
-import { CONFIG_FIELDS, loadConfigDraft, saveConfigDraft, type ConfigDraft } from '../../core/configDraft.ts'
+import { loadConfigDraft, saveConfigDraft } from '../../core/configDraft.ts'
+import { CONFIG_FIELDS, type ConfigDraft } from '../../core/configFields.ts'
 
 const YES_NO_OPTIONS = [
   { label: 'Áno', value: 'true' },

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ConfigDraft } from '../core/configDraft.ts'
+import type { ConfigDraft } from '../core/configFields.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
 

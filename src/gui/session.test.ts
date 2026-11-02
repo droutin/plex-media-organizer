@@ -3,7 +3,8 @@ import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RUN_STOPPED_REASON } from '../core/applyRun.ts'
-import { DEFAULT_CONFIG_DRAFT, saveConfigDraft, type ConfigDraft } from '../core/configDraft.ts'
+import { saveConfigDraft } from '../core/configDraft.ts'
+import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { readRunLog } from '../core/csvLog.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
@@ -286,6 +287,17 @@ describe('undo', () => {
     expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, skipped: 0, conflicts: 0 } })
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
     expect(target.stateKind).toBe('done')
+  })
+
+  test('lets the user leave an undo preview for a new plan or a settings save', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    await target.previewUndo(logPath)
+
+    await target.saveConfig(target.configState().draft)
+    await target.buildPlan('Preview', () => undefined)
+
+    expect(target.stateKind).toBe('reviewing')
   })
 
   test('applyUndo is rejected outside undo review', async () => {
