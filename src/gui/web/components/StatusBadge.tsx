@@ -1,6 +1,9 @@
 import type { PlanStatus } from '../../../core/types.ts'
+import type { UndoRow } from '../../../core/undoPlan.ts'
 
-const STATUS_COLORS: Record<PlanStatus, string> = {
+type BadgeStatus = PlanStatus | UndoRow['status']
+
+const STATUS_COLORS: Record<BadgeStatus, string> = {
   Planned: 'cyan',
   Skipped: 'gray',
   NeedsReview: 'amber',
@@ -10,9 +13,11 @@ const STATUS_COLORS: Record<PlanStatus, string> = {
   Failed: 'red',
   Removed: 'green',
   Written: 'green',
+  Deleted: 'green',
+  Pending: 'gray',
 }
 
-export function StatusBadge({ status }: { status: PlanStatus }) {
+export function StatusBadge({ status }: { status: BadgeStatus }) {
   return <span className={`badge badge-${STATUS_COLORS[status]}`}>{status}</span>
 }
 

@@ -281,6 +281,16 @@ describe('closePlan', () => {
     expect(target.stateKind).toBe('done')
   })
 
+  test('rejects a second close while the first is still saving', async () => {
+    const target = await session()
+    await target.buildPlan('Preview', () => undefined)
+
+    const first = target.closePlan()
+
+    await expect(target.closePlan()).rejects.toMatchObject({ code: 'busy' })
+    expect(await first).toBe('saved')
+  })
+
   test('keeps the plan under review when the log cannot be saved, so a retry works', async () => {
     await writeFile(join(dir, 'logs'), '')
     const target = await session()

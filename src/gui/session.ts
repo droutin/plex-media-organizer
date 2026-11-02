@@ -129,6 +129,8 @@ export class GuiSession {
 
   async closePlan(): Promise<'saved' | 'nothing-to-save'> {
     const plan = this.state
+    // A second close while the first is still saving must not report success before that save is known.
+    if (plan.kind === 'closing') throw this.rejection()
     if (plan.kind !== 'reviewing') return 'nothing-to-save'
     const closing: ClosingState = { kind: 'closing', plan }
     this.setState(closing)

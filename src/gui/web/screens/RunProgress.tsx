@@ -106,7 +106,7 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
         <ul className="recent">
           {recentUndoRows.map((row) => (
             <li key={`${row.kind}:${row.source}`}>
-              <span className={`badge badge-${undoStatusColor(row.status)}`}>{row.status}</span>{' '}
+              <StatusBadge status={row.status} />{' '}
               <span className="path">{row.kind === 'delete' ? `zmazať ${row.source}` : row.source}</span>
             </li>
           ))}
@@ -146,20 +146,6 @@ function OutcomeDetails({ outcome }: { outcome: Outcome }) {
         </p>
       )
     }
-  }
-}
-
-function undoStatusColor(status: UndoRow['status']): 'green' | 'red' | 'gray' {
-  switch (status) {
-    case 'Moved':
-    case 'Deleted':
-      return 'green'
-    case 'Conflict':
-    case 'Failed':
-      return 'red'
-    case 'Skipped':
-    case 'Pending':
-      return 'gray'
   }
 }
 
