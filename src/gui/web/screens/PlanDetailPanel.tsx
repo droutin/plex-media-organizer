@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
+import type { PlanStatus } from '../../../core/types.ts'
 import { fetchPlanDetail } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 
 export interface PlanDetailPanelProps {
   source: string
-  excluded: boolean
+  excludedSources: ReadonlySet<string>
   onClose: () => void
   onError: (error: unknown) => void
 }
 
-export function PlanDetailPanel({ source, excluded, onClose, onError }: PlanDetailPanelProps) {
+export function PlanDetailPanel({ source, excludedSources, onClose, onError }: PlanDetailPanelProps) {
   const [detail, setDetail] = useState<PlanItemDetail | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const latest = useRef({ onClose, onError })
@@ -51,13 +52,25 @@ export function PlanDetailPanel({ source, excluded, onClose, onError }: PlanDeta
           Zavrieť
         </button>
       </header>
-      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excluded={excluded} />}
+      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excluded={excludedSources.has(detail.row.source)} />}
     </aside>
   )
 }
 
+interface ImageCardProps {
+  src: string
+  name: string
+  hidden: boolean
+  status: PlanStatus
+  reason: string
+}
+
 function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: boolean }) {
   const { tags } = detail
+  const cover =
+    tags?.container === 'MKV' && tags.coverUrl !== null
+      ? { src: tags.coverUrl, status: tags.status, reason: tags.reason }
+      : null
   return (
     <>
       {excluded && <p className="muted">Vylúčené z behu: presun, tagy a NFO tohto videa sa nespravia.</p>}
@@ -76,12 +89,6 @@ function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: bo
             <strong>{tags.container}</strong> · {tags.title} <StatusBadge status={tags.status} />{' '}
             <span className="muted">{tags.reason}</span>
           </p>
-          {tags.container === 'MKV' && tags.coverUrl !== null && (
-            <figure className="detail-cover">
-              <img src={tags.coverUrl} loading="lazy" alt="Obal vložený do MKV" />
-              <figcaption className="muted">Obal vložený do MKV</figcaption>
-            </figure>
-          )}
           <table className="detail-fields">
             <tbody>
               {tags.fields.map((field) => (
@@ -94,18 +101,28 @@ function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: bo
           </table>
         </section>
       )}
-      {detail.artwork.length > 0 && (
+      {(detail.artwork.length > 0 || cover !== null) && (
         <section>
           <h3>Obrázky</h3>
           <ul className="detail-artwork">
+            {cover !== null && (
+              <ImageCard
+                src={cover.src}
+                name="cover.jpg (príloha MKV)"
+                hidden={false}
+                status={cover.status}
+                reason={cover.reason}
+              />
+            )}
             {detail.artwork.map((image) => (
-              <li key={image.destination} className="detail-art-card">
-                <img src={image.previewUrl} loading="lazy" alt={image.fileName} />
-                <span className="path">{image.fileName}</span>
-                {image.hidden && <span className="detail-tag">skrytý</span>}
-                <StatusBadge status={image.status} />
-                <span className="muted">{image.reason}</span>
-              </li>
+              <ImageCard
+                key={image.destination}
+                src={image.previewUrl}
+                name={image.fileName}
+                hidden={image.hidden}
+                status={image.status}
+                reason={image.reason}
+              />
             ))}
           </ul>
         </section>
@@ -141,6 +158,18 @@ function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: bo
         </section>
       )}
     </>
+  )
+}
+
+function ImageCard({ src, name, hidden, status, reason }: ImageCardProps) {
+  return (
+    <li className="detail-art-card">
+      <img src={src} loading="lazy" alt={name} />
+      <span className="path">{name}</span>
+      {hidden && <span className="detail-tag">skrytý</span>}
+      <StatusBadge status={status} />
+      <span className="muted">{reason}</span>
+    </li>
   )
 }
 

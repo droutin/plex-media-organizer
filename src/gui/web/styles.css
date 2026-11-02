@@ -393,16 +393,6 @@ progress {
   width: 35%;
 }
 
-.detail-cover {
-  margin: 8px 0;
-}
-
-.detail-cover img {
-  max-width: 160px;
-  max-height: 240px;
-  object-fit: contain;
-}
-
 .detail-artwork {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));

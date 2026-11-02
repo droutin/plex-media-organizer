@@ -144,7 +144,7 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
       {detailSource !== null && (
         <PlanDetailPanel
           source={detailSource}
-          excluded={excludedSources.has(detailSource)}
+          excludedSources={excludedSources}
           onClose={() => setDetailSource(null)}
           onError={onError}
         />
