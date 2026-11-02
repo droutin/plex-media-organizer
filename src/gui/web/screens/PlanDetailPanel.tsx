@@ -74,7 +74,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
       : null
   return (
     <>
-      {excluded && <p className="muted">Vylúčené z behu: presun, tagy a NFO tohto videa sa nespravia.</p>}
+      {excluded && <p className="muted">Vylúčené z behu: presun, tagy a NFO tohto videa sa nespravia. Sidecary a obrázky priečinka majú vlastné riadky.</p>}
       <section>
         <h3>Názov</h3>
         <p>
