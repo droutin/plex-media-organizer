@@ -4,11 +4,14 @@ import {
   configDraftSchema,
   encodeEvent,
   planEventSchema,
+  planItemDetailSchema,
   readEvents,
   toPlanRowView,
   type PlanEvent,
 } from './protocol.ts'
 import { DEFAULT_CONFIG_DRAFT } from '../core/configFields.ts'
+import { matrixFields } from '../core/testing/metadataFakes.ts'
+import { buildPlanItemDetail } from '../core/planDetail.ts'
 import type { PlanRow } from '../core/types.ts'
 
 function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
@@ -94,5 +97,36 @@ describe('request schemas', () => {
 
   test('applyRequestSchema accepts an empty list', () => {
     expect(applyRequestSchema.parse({ excludedSources: [] })).toEqual({ excludedSources: [] })
+  })
+})
+
+describe('planItemDetailSchema', () => {
+  const moveRow: PlanRow = { ...slovakRow, payload: undefined }
+  const mkvTags: PlanRow = {
+    ...slovakRow,
+    action: 'WriteTags',
+    payload: {
+      kind: 'matroskaTags',
+      segmentTitle: 'Kráľ lev',
+      tagsXml: '',
+      coverUrl: null,
+      fields: matrixFields(),
+    },
+  }
+  const detail = () => {
+    const built = buildPlanItemDetail([moveRow, mkvTags], moveRow.source)
+    if (built === null) throw new Error('expected a detail')
+    return built
+  }
+
+  test('accepts a built detail', () => {
+    expect(planItemDetailSchema.parse(detail())).toEqual(detail())
+  })
+
+  test('rejects an MKV tags block without coverUrl', () => {
+    const { tags } = detail()
+    if (tags?.container !== 'MKV') throw new Error('expected MKV tags')
+    const { coverUrl: _coverUrl, ...withoutCover } = tags
+    expect(planItemDetailSchema.safeParse({ ...detail(), tags: withoutCover }).success).toBe(false)
   })
 })

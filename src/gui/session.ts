@@ -14,6 +14,7 @@ import type { ConfigDraft } from '../core/configFields.ts'
 import { errorMessages } from '../core/errors.ts'
 import { listRunLogs, readRunLog, saveRunLog } from '../core/csvLog.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
+import { buildPlanItemDetail, type PlanItemDetail } from '../core/planDetail.ts'
 import type { BuildPlanOptions } from '../core/planBuilder.ts'
 import { skipExcludedSources, summarizeStatuses } from '../core/planSummary.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
@@ -142,6 +143,12 @@ export class GuiSession {
     }
     this.setState({ kind: 'done' })
     return 'saved'
+  }
+
+  planDetail(source: string): PlanItemDetail {
+    const detail = buildPlanItemDetail(this.requireReviewing().rows, source)
+    if (detail === null) throw new SessionError('unknown-source', `Zdroj nie je v pláne: ${source}`)
+    return detail
   }
 
   async apply(excludedSources: string[], emit: (event: ApplyEvent) => void): Promise<void> {

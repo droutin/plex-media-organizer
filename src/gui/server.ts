@@ -6,6 +6,7 @@ import {
   applyRequestSchema,
   configDraftSchema,
   encodeEvent,
+  planDetailRequestSchema,
   planRequestSchema,
   undoPreviewRequestSchema,
   type ApplyEvent,
@@ -86,6 +87,10 @@ export function createGuiFetchHandler(
       }
       case 'POST /api/plan/close':
         return Response.json({ result: await session.closePlan() })
+      case 'POST /api/plan/detail': {
+        const { source } = await parseBody(request, planDetailRequestSchema)
+        return Response.json(session.planDetail(source))
+      }
       case 'POST /api/apply': {
         const { excludedSources } = await parseBody(request, applyRequestSchema)
         return streamRun<ApplyEvent>((emit) => session.apply(excludedSources, emit))

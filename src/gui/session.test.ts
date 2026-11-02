@@ -7,8 +7,10 @@ import { saveConfigDraft } from '../core/configDraft.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { readRunLog } from '../core/csvLog.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
-import { fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
+import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
+import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
+import { TmdbMovieDetailsSchema } from '../core/tmdbSchemas.ts'
 import type { ApplyEvent, PlanEvent, UndoEvent } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 
@@ -254,6 +256,51 @@ describe('apply', () => {
     expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
     expect(target.stateKind).toBe('done')
     warned.mockRestore()
+  })
+})
+
+describe('planDetail', () => {
+  async function matrixSession(): Promise<{ target: GuiSession; source: string }> {
+    const inbox = join(dir, 'matrix-inbox')
+    await mkdir(inbox, { recursive: true })
+    const source = join(inbox, 'The.Matrix.1999.mkv')
+    await writeFile(source, '')
+    await saveConfigDraft(configPath(), draft({ sourcePath: inbox, writeFileTags: true }))
+    const target = new GuiSession({
+      configPath: configPath(),
+      planOptions: {
+        client: fakeTmdbClient({
+          searchMovie: async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }],
+          getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
+        }),
+        cache: fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+      },
+      createWriter: () => fakeMetadataWriter(),
+    })
+    return { target, source }
+  }
+
+  test('returns the tags of a video in the plan under review', async () => {
+    const { target, source } = await matrixSession()
+    await target.buildPlan('Apply', () => undefined)
+
+    const detail = target.planDetail(source)
+
+    expect(detail.name).toEqual({ from: 'The.Matrix.1999.mkv', to: 'The Matrix (1999).mkv' })
+    expect(detail.tags?.container).toBe('MKV')
+    expect(detail.tags?.fields).toContainEqual({ label: 'Title', value: 'The Matrix' })
+  })
+
+  test('rejects with wrong-state when no plan is under review', async () => {
+    const { target, source } = await matrixSession()
+    expect(() => target.planDetail(source)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+  })
+
+  test('rejects with unknown-source for a source outside the plan', async () => {
+    const { target } = await matrixSession()
+    await target.buildPlan('Apply', () => undefined)
+    expect(() => target.planDetail('nowhere.mkv')).toThrow(expect.objectContaining({ code: 'unknown-source' }))
   })
 })
 

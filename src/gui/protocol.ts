@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import type { ConfigDraft } from '../core/configFields.ts'
+import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
+import type { PlanItemDetail } from '../core/planDetail.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
 
@@ -27,6 +29,8 @@ const MEDIA_TYPES = [
 ] as const satisfies readonly PlanRow['mediaType'][]
 const mediaTypesComplete: AssertComplete<PlanRow['mediaType'], typeof MEDIA_TYPES> = true
 
+const mediaTypeSchema = z.enum(MEDIA_TYPES)
+
 const CONFIDENCES = ['High', 'Medium', 'Low', ''] as const satisfies readonly PlanRow['confidence'][]
 const confidencesComplete: AssertComplete<PlanRow['confidence'], typeof CONFIDENCES> = true
 
@@ -44,7 +48,7 @@ const contentTypesComplete: AssertComplete<ConfigDraft['contentType'], typeof CO
 /** Display fields of a plan row; the browser never sees the metadata payload. */
 export const planRowViewSchema = z.object({
   action: planActionSchema,
-  mediaType: z.enum(MEDIA_TYPES),
+  mediaType: mediaTypeSchema,
   source: z.string(),
   destination: z.string(),
   status: planStatusSchema,
@@ -92,6 +96,55 @@ export const planRequestSchema = z.object({ mode: runModeSchema })
 export const applyRequestSchema = z.object({ excludedSources: z.array(z.string()) })
 
 export const undoPreviewRequestSchema = z.object({ logPath: z.string() })
+
+export const planDetailRequestSchema = z.object({ source: z.string() })
+
+const explorerFieldEntrySchema = z.object({ label: z.string(), value: z.string() }) satisfies z.ZodType<ExplorerFieldEntry>
+
+const tagsDetailSchema = z.discriminatedUnion('container', [
+  z.object({
+    container: z.literal('MKV'),
+    title: z.string(),
+    fields: z.array(explorerFieldEntrySchema),
+    coverUrl: z.string().nullable(),
+    status: planStatusSchema,
+    reason: z.string(),
+  }),
+  z.object({
+    container: z.literal('MP4'),
+    title: z.string(),
+    fields: z.array(explorerFieldEntrySchema),
+    status: planStatusSchema,
+    reason: z.string(),
+  }),
+])
+
+/** What one video will look like after the run, as the plan detail endpoint answers it. */
+export const planItemDetailSchema = z.object({
+  row: z.object({
+    action: planActionSchema,
+    mediaType: mediaTypeSchema,
+    source: z.string(),
+    destination: z.string(),
+    status: planStatusSchema,
+    reason: z.string(),
+  }),
+  name: z.object({ from: z.string(), to: z.string() }),
+  folder: z.object({ from: z.string(), to: z.string() }),
+  tags: tagsDetailSchema.nullable(),
+  nfos: z.array(z.object({ destination: z.string(), content: z.string(), status: planStatusSchema, reason: z.string() })),
+  artwork: z.array(
+    z.object({
+      fileName: z.string(),
+      destination: z.string(),
+      previewUrl: z.string(),
+      hidden: z.boolean(),
+      status: planStatusSchema,
+      reason: z.string(),
+    }),
+  ),
+  sidecars: z.array(z.object({ source: z.string(), destination: z.string(), status: planStatusSchema, reason: z.string() })),
+}) satisfies z.ZodType<PlanItemDetail>
 
 export const errorCodeSchema = z.enum([
   'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log', 'internal',

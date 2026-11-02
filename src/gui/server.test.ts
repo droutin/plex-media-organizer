@@ -12,6 +12,7 @@ import {
   applyEventSchema,
   errorMessageSchema,
   planEventSchema,
+  planItemDetailSchema,
   readEvents,
   runLogEntrySchema,
   undoEventSchema,
@@ -232,6 +233,47 @@ describe('plan', () => {
     const response = await call(handler, '/api/plan/close', { method: 'POST' })
 
     expect(await response.json()).toEqual({ result: 'saved' })
+  })
+})
+
+describe('plan detail', () => {
+  test('answers the detail of a planned source, parsed by the schema', async () => {
+    const handler = handlerFor(await configuredSession())
+    await planThroughApi(handler, 'Apply')
+    const source = join(dir, 'inbox', MOVIES[0] ?? '')
+
+    const response = await call(handler, '/api/plan/detail', post('/api/plan/detail', { source }))
+
+    expect(response.status).toBe(200)
+    expect(planItemDetailSchema.parse(await response.json()).row.source).toBe(source)
+  })
+
+  test('rejects a request without the token', async () => {
+    const response = await call(handlerFor(await configuredSession()), '/api/plan/detail', {
+      ...post('/api/plan/detail', { source: 'a.mkv' }),
+      token: null,
+    })
+    expect(response.status).toBe(403)
+  })
+
+  test('answers wrong-state while no plan is under review', async () => {
+    const response = await call(
+      handlerFor(await configuredSession()),
+      '/api/plan/detail',
+      post('/api/plan/detail', { source: 'a.mkv' }),
+    )
+    expect(response.status).toBe(409)
+    expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
+  })
+
+  test('answers unknown-source for a source outside the plan', async () => {
+    const handler = handlerFor(await configuredSession())
+    await planThroughApi(handler, 'Apply')
+
+    const response = await call(handler, '/api/plan/detail', post('/api/plan/detail', { source: 'nowhere.mkv' }))
+
+    expect(response.status).toBe(400)
+    expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
   })
 })
 
