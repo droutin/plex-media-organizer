@@ -128,7 +128,11 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
             type="button"
             className="primary"
             disabled={leaving || processedCount === 0}
-            onClick={() => setConfirming(true)}
+            onClick={() => {
+              // Both the panel and the modal close on Esc; only one may be open.
+              setDetailSource(null)
+              setConfirming(true)
+            }}
           >
             Spustiť zápis
           </button>
