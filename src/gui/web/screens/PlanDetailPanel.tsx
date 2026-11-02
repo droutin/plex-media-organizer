@@ -52,7 +52,7 @@ export function PlanDetailPanel({ source, excludedSources, onClose, onError }: P
           Zavrieť
         </button>
       </header>
-      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excluded={excludedSources.has(detail.row.source)} />}
+      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excludedSources={excludedSources} />}
     </aside>
   )
 }
@@ -65,8 +65,9 @@ interface ImageCardProps {
   reason: string
 }
 
-function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: boolean }) {
+function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; excludedSources: ReadonlySet<string> }) {
   const { tags } = detail
+  const excluded = excludedSources.has(detail.row.source)
   const cover =
     tags?.container === 'MKV' && tags.coverUrl !== null
       ? { src: tags.coverUrl, status: tags.status, reason: tags.reason }
@@ -152,6 +153,7 @@ function DetailBody({ detail, excluded }: { detail: PlanItemDetail; excluded: bo
                   {sidecar.source} → {sidecar.destination}
                 </span>{' '}
                 <StatusBadge status={sidecar.status} />
+                {excludedSources.has(sidecar.source) && <span className="muted"> vylúčený z behu</span>}
               </li>
             ))}
           </ul>

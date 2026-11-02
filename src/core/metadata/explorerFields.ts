@@ -120,6 +120,7 @@ export function buildExplorerFields(metadata: MediaMetadata): ExplorerFields {
   return metadata.kind === 'movie' ? movieFields(metadata) : episodeFields(metadata)
 }
 
+/** One Explorer Details row as the plan detail shows it. */
 export interface ExplorerFieldEntry {
   label: string
   value: string

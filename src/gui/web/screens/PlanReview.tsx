@@ -44,6 +44,7 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
 
   async function leave() {
     setLeaving(true)
+    setDetailSource(null)
     try {
       await closePlan()
       onExit()
@@ -88,7 +89,10 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
                 <tr
                   key={`${row.action}|${row.source}|${row.destination}`}
                   className={excluded ? 'excluded' : undefined}
-                  onClick={() => setDetailSource(row.source)}
+                  onClick={() => {
+                    // The session is saving the preview log while leaving and rejects detail requests.
+                    if (!leaving) setDetailSource(row.source)
+                  }}
                 >
                   {mode !== 'Preview' && (
                     <td onClick={(event) => event.stopPropagation()}>
