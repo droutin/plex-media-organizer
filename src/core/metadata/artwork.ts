@@ -7,6 +7,7 @@ import { tmdbImageUrl } from './tmdbImages.ts'
 export interface ArtworkTarget {
   fileName: string
   url: string
+  previewUrl: string
   hidden: boolean
 }
 
@@ -24,14 +25,17 @@ export class ArtworkExistsError extends Error {
   }
 }
 
+function artworkTarget(fileName: string, path: string, hidden: boolean): ArtworkTarget {
+  return { fileName, url: tmdbImageUrl(path, 'original'), previewUrl: tmdbImageUrl(path, 'w342'), hidden }
+}
+
 function folderArtwork(posterPath: string | null, backdropPath: string | null): ArtworkTarget[] {
   const targets: ArtworkTarget[] = []
   if (posterPath !== null) {
-    const url = tmdbImageUrl(posterPath, 'original')
-    targets.push({ fileName: POSTER_FILE, url, hidden: false }, { fileName: FOLDER_FILE, url, hidden: true })
+    targets.push(artworkTarget(POSTER_FILE, posterPath, false), artworkTarget(FOLDER_FILE, posterPath, true))
   }
   if (backdropPath !== null) {
-    targets.push({ fileName: FANART_FILE, url: tmdbImageUrl(backdropPath, 'original'), hidden: false })
+    targets.push(artworkTarget(FANART_FILE, backdropPath, false))
   }
   return targets
 }
@@ -53,7 +57,7 @@ export function showArtworkTargets(show: ShowMetadata, seasons: number[]): Artwo
       const path = show.seasonPosterPaths[season]
       return path === undefined
         ? []
-        : [{ fileName: seasonPosterFileName(season), url: tmdbImageUrl(path, 'original'), hidden: false }]
+        : [artworkTarget(seasonPosterFileName(season), path, false)]
     })
   return [...folderArtwork(show.posterPath, show.backdropPath), ...seasonTargets]
 }

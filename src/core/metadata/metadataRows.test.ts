@@ -6,6 +6,7 @@ import {
   matrixMetadata,
   thronesEpisodeMetadata,
 } from '../testing/metadataFakes.ts'
+import { buildExplorerFields } from './explorerFields.ts'
 import type { MetadataEnvironment } from './metadataEnvironment.ts'
 import { buildMetadataRows, type MetadataVideo } from './metadataRows.ts'
 
@@ -105,6 +106,18 @@ describe('buildMetadataRows for a movie', () => {
     expect(payload.segmentTitle).toBe('The Matrix')
     expect(payload.tagsXml).toContain('<Name>DIRECTOR</Name>')
     expect(payload.coverUrl).toBe('https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg')
+  })
+
+  test('carries the Explorer fields and a w342 artwork preview for display', () => {
+    const { rows } = build([movieVideo()])
+    const tags = rows[0]?.payload
+    expect(tags?.kind === 'matroskaTags' && tags.fields).toEqual(buildExplorerFields(matrixMetadata()))
+    const poster = rows[2]?.payload
+    expect(poster?.kind === 'artwork' && poster.previewUrl).toBe(
+      'https://image.tmdb.org/t/p/w342/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg',
+    )
+    const mp4 = build([movieVideo('.mp4')]).rows[0]?.payload
+    expect(mp4?.kind === 'mp4Properties' && mp4.fields).toEqual(buildExplorerFields(matrixMetadata()))
   })
 
   test('leaves the cover out when embedCoverArt is off', () => {

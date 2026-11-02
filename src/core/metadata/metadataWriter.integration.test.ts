@@ -33,7 +33,7 @@ const originalFetch = globalThis.fetch
 
 function matroskaPayload(metadata: MediaMetadata, coverUrl: string | null): MatroskaTagsPayload {
   const fields = buildExplorerFields(metadata)
-  return { kind: 'matroskaTags', segmentTitle: fields.title, tagsXml: buildMatroskaTagsXml(metadata, fields), coverUrl }
+  return { kind: 'matroskaTags', segmentTitle: fields.title, tagsXml: buildMatroskaTagsXml(metadata, fields), coverUrl, fields }
 }
 
 describe.skipIf(!canRun)('metadata writer on real media files', () => {
@@ -198,6 +198,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
       kind: 'mp4Properties',
       values: mp4PropertyValues(fields),
       expectedTitle: fields.title,
+      fields,
     })
     expect(outcome).toEqual({ status: 'Written', reason: '' })
     expect(await reader.read(video, ['System.Video.Director', 'System.Media.PromotionUrl'])).toEqual({

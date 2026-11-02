@@ -1,4 +1,4 @@
-export type TmdbImageSize = 'original' | 'w500'
+export type TmdbImageSize = 'original' | 'w500' | 'w342'
 
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p'
 

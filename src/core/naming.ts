@@ -95,3 +95,7 @@ export function getPlexTags(text: string): string {
   }
   return found.length === 0 ? '' : ' ' + found.join(' ')
 }
+
+export function isSidecarBaseName(sidecarBaseName: string, videoBaseName: string): boolean {
+  return sidecarBaseName.toLowerCase().startsWith(videoBaseName.toLowerCase())
+}

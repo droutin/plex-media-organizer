@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes.ts'
-import { buildExplorerFields, ratingStarsFromVotes } from './explorerFields.ts'
+import { buildExplorerFields, explorerFieldList, ratingStarsFromVotes } from './explorerFields.ts'
 
 describe('ratingStarsFromVotes', () => {
   test('halves the ten-point score and rounds', () => {
@@ -108,5 +108,36 @@ describe('buildExplorerFields for an episode', () => {
     expect(fields.comment).toBeNull()
     expect(fields.releaseDate).toBeNull()
     expect(fields.ratingStars).toBeNull()
+  })
+})
+
+describe('explorerFieldList', () => {
+  test('labels the fields like Explorer, joins lists with semicolons and shows the rating as n/5', () => {
+    const list = explorerFieldList(buildExplorerFields(matrixMetadata()))
+    expect(list.map((entry) => entry.label)).toEqual([
+      'Title', 'Subtitle', 'Comment', 'Year', 'Release date', 'Genre', 'Directors', 'Writers', 'Producers',
+      'Publisher', 'Contributing artists', 'Composers', 'Parental rating', 'Rating', 'Keywords', 'Author URL',
+      'Promotion URL',
+    ])
+    expect(list).toContainEqual({ label: 'Directors', value: 'Lana Wachowski; Lilly Wachowski' })
+    expect(list).toContainEqual({ label: 'Rating', value: '4/5' })
+    expect(list).toContainEqual({ label: 'Year', value: '1999' })
+  })
+
+  test('skips null, empty text and empty lists', () => {
+    const bare = buildExplorerFields({
+      ...matrixMetadata(), tagline: '', overview: '', genres: [], studios: [], imdbId: null, directors: [], voteCount: 0,
+    })
+    const labels = explorerFieldList(bare).map((entry) => entry.label)
+    for (const skipped of ['Subtitle', 'Comment', 'Genre', 'Publisher', 'Promotion URL', 'Directors', 'Rating', 'Season', 'Episode']) {
+      expect(labels).not.toContain(skipped)
+    }
+    expect(labels).toContain('Title')
+  })
+
+  test('includes season and episode for an episode', () => {
+    const list = explorerFieldList(buildExplorerFields(thronesEpisodeMetadata(1)))
+    expect(list).toContainEqual({ label: 'Season', value: '1' })
+    expect(list).toContainEqual({ label: 'Episode', value: '1' })
   })
 })

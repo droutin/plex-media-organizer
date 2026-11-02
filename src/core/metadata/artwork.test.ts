@@ -18,6 +18,7 @@ import { runProcess } from './runProcess.ts'
 
 const originalFetch = globalThis.fetch
 const ORIGINAL = 'https://image.tmdb.org/t/p/original'
+const PREVIEW = 'https://image.tmdb.org/t/p/w342'
 
 afterEach(() => {
   globalThis.fetch = originalFetch
@@ -26,10 +27,17 @@ afterEach(() => {
 describe('artwork targets', () => {
   test('gives a movie folder a poster, a hidden folder image and fanart', () => {
     expect(movieArtworkTargets(matrixMetadata())).toEqual([
-      { fileName: 'poster.jpg', url: `${ORIGINAL}/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg`, hidden: false },
-      { fileName: 'folder.jpg', url: `${ORIGINAL}/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg`, hidden: true },
-      { fileName: 'fanart.jpg', url: `${ORIGINAL}/ncEsesgOJDNrTUED89hYbA117wo.jpg`, hidden: false },
+      { fileName: 'poster.jpg', url: `${ORIGINAL}/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg`, previewUrl: `${PREVIEW}/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg`, hidden: false },
+      { fileName: 'folder.jpg', url: `${ORIGINAL}/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg`, previewUrl: `${PREVIEW}/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg`, hidden: true },
+      { fileName: 'fanart.jpg', url: `${ORIGINAL}/ncEsesgOJDNrTUED89hYbA117wo.jpg`, previewUrl: `${PREVIEW}/ncEsesgOJDNrTUED89hYbA117wo.jpg`, hidden: false },
     ])
+  })
+
+  test('gives every target a w342 preview of the same image, season posters included', () => {
+    const targets = showArtworkTargets(thronesShowMetadata(), [1])
+    const season = targets.find((target) => target.fileName === 'season01-poster.jpg')
+    expect(season?.previewUrl).toBe('https://image.tmdb.org/t/p/w342/wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg')
+    expect(targets.every((target) => target.previewUrl === target.url.replace('/original/', '/w342/'))).toBe(true)
   })
 
   test('skips images TMDb does not have', () => {

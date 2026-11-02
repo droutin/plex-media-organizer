@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listRunLogs, parseCsvLog, readRunLog, saveRunLog, writeCsvLog } from './csvLog.ts'
+import { matrixFields } from './testing/metadataFakes.ts'
 import type { PlanRow } from './types.ts'
 
 const sampleRow: PlanRow = {
@@ -88,6 +89,23 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
       },
     ]
     expect(parseCsvLog(writeCsvLog(rows))).toEqual(rows)
+  })
+})
+
+describe('writeCsvLog and display-only payload fields', () => {
+  test('serializes a row with tags and artwork payloads exactly like the same row without one', () => {
+    const tags: PlanRow = {
+      ...sampleRow,
+      action: 'WriteTags',
+      payload: { kind: 'matroskaTags', segmentTitle: 'T', tagsXml: '<Tags/>', coverUrl: null, fields: matrixFields() },
+    }
+    const artwork: PlanRow = {
+      ...sampleRow,
+      action: 'SaveArtwork',
+      payload: { kind: 'artwork', url: 'https://x/o.jpg', previewUrl: 'https://x/w342.jpg', hidden: false },
+    }
+    const bare = [tags, artwork].map(({ payload: _payload, ...rest }): PlanRow => rest)
+    expect(writeCsvLog([tags, artwork])).toBe(writeCsvLog(bare))
   })
 })
 

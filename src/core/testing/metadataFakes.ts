@@ -7,12 +7,17 @@ import {
   type MovieMetadata,
   type ShowMetadata,
 } from '../metadata/mediaMetadata.ts'
+import { buildExplorerFields, type ExplorerFields } from '../metadata/explorerFields.ts'
 import type { MetadataEnvironment } from '../metadata/metadataEnvironment.ts'
 import type { MetadataWriter } from '../metadata/metadataWriter.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../tmdbSchemas.ts'
 
 export function matrixMetadata(): MovieMetadata {
   return movieMetadataFromTmdb(TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')))
+}
+
+export function matrixFields(): ExplorerFields {
+  return buildExplorerFields(matrixMetadata())
 }
 
 export function thronesShowMetadata(): ShowMetadata {

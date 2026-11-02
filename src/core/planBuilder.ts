@@ -3,6 +3,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
 import { metadataOutputsEnabled } from './config.ts'
+import { isSidecarBaseName } from './naming.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
@@ -243,7 +244,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           sidecar.baseName.toLowerCase() === sourceFile.baseName.toLowerCase()
 
         if (!isSubtitle && !isExactSidecar) continue
-        if (isSubtitle && !sidecar.baseName.toLowerCase().startsWith(sourceFile.baseName.toLowerCase())) continue
+        if (isSubtitle && !isSidecarBaseName(sidecar.baseName, sourceFile.baseName)) continue
 
         let suffix = ''
         if (isSubtitle && sidecar.baseName.length > sourceFile.baseName.length) {

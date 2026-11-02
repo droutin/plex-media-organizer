@@ -57,6 +57,7 @@ function tagRows(video: MetadataVideo, config: ResolvedConfig, environment: Meta
       segmentTitle: fields.title,
       tagsXml: buildMatroskaTagsXml(video.metadata, fields),
       coverUrl: config.embedCoverArt ? coverImageUrl(video.metadata) : null,
+      fields,
     }
     if (!environment.mkvToolNixAvailable) {
       return [
@@ -78,6 +79,7 @@ function tagRows(video: MetadataVideo, config: ResolvedConfig, environment: Meta
       kind: 'mp4Properties',
       values: mp4PropertyValues(fields),
       expectedTitle: fields.title,
+      fields,
     }
     const rewriteNote = environment.isMoovBeforeMdat(video.source.fullPath)
       ? ` Windows prepíše celý súbor (${(video.source.sizeBytes / BYTES_PER_GIGABYTE).toFixed(1)} GB).`
@@ -170,7 +172,7 @@ function artworkRows(input: MetadataRowsInput): RowDraft[] {
         source: directory,
         destination,
         confidence: video.confidence,
-        payload: { kind: 'artwork' as const, url: target.url, hidden: target.hidden },
+        payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden },
       }
       if (input.plannedTargets.has(key) || input.destinationExists(destination)) {
         return { ...base, status: 'Skipped', reason: 'Už existuje.' }

@@ -25,6 +25,7 @@ export interface ExplorerFields {
 }
 
 const MAX_ARTISTS = 10
+const LIST_SEPARATOR = '; '
 const GENRE_SEPARATOR = ' / '
 const PUBLISHER_SEPARATOR = ', '
 const TITLE_SEPARATOR = ' / '
@@ -117,4 +118,38 @@ function episodeFields(metadata: EpisodeMetadata): ExplorerFields {
 
 export function buildExplorerFields(metadata: MediaMetadata): ExplorerFields {
   return metadata.kind === 'movie' ? movieFields(metadata) : episodeFields(metadata)
+}
+
+export interface ExplorerFieldEntry {
+  label: string
+  value: string
+}
+
+/** The non-empty fields as Explorer Details labels and display text, in {@link ExplorerFields} key order. */
+export function explorerFieldList(fields: ExplorerFields): ExplorerFieldEntry[] {
+  const candidates: Array<[string, string | number | string[] | null]> = [
+    ['Title', fields.title],
+    ['Subtitle', fields.subtitle],
+    ['Comment', fields.comment],
+    ['Year', fields.year],
+    ['Release date', fields.releaseDate],
+    ['Genre', fields.genre],
+    ['Directors', fields.directors],
+    ['Writers', fields.writers],
+    ['Producers', fields.producers],
+    ['Publisher', fields.publisher],
+    ['Contributing artists', fields.artists],
+    ['Composers', fields.composers],
+    ['Parental rating', fields.parentalRating],
+    ['Rating', fields.ratingStars === null ? null : `${fields.ratingStars}/5`],
+    ['Keywords', fields.keywords],
+    ['Season', fields.season],
+    ['Episode', fields.episode],
+    ['Author URL', fields.authorUrl],
+    ['Promotion URL', fields.promotionUrl],
+  ]
+  return candidates.flatMap(([label, raw]) => {
+    const value = Array.isArray(raw) ? raw.join(LIST_SEPARATOR) : raw === null ? '' : String(raw)
+    return value === '' ? [] : [{ label, value }]
+  })
 }

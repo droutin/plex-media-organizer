@@ -3,6 +3,7 @@ import {
   getPlexTags,
   getQualityTag,
   getYearMatch,
+  isSidecarBaseName,
   normalizeTitle,
   removeInvalidNameCharacters,
   removeReleaseGroupPrefix,
@@ -106,5 +107,22 @@ describe('getPlexTags', () => {
 
   test('returns empty string when no tag present', () => {
     expect(getPlexTags('Plain Movie Name')).toBe('')
+  })
+})
+
+describe('isSidecarBaseName', () => {
+  test('accepts the video base name itself and names that extend it', () => {
+    expect(isSidecarBaseName('Movie', 'Movie')).toBe(true)
+    expect(isSidecarBaseName('Movie.en', 'Movie')).toBe(true)
+  })
+
+  test('ignores case', () => {
+    expect(isSidecarBaseName('MOVIE.EN', 'movie')).toBe(true)
+  })
+
+  test('rejects another name and a shorter name', () => {
+    expect(isSidecarBaseName('Other', 'Movie')).toBe(false)
+    expect(isSidecarBaseName('Mov', 'Movie')).toBe(false)
+    expect(isSidecarBaseName('', 'Movie')).toBe(false)
   })
 })

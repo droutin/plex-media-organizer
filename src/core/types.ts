@@ -1,3 +1,4 @@
+import type { ExplorerFields } from './metadata/explorerFields.ts'
 import type { EpisodeMetadata, MovieMetadata } from './metadata/mediaMetadata.ts'
 import type { WindowsPropertyValues } from './metadata/windowsPropertyStore.ts'
 
@@ -61,12 +62,16 @@ export interface MatroskaTagsPayload {
   segmentTitle: string
   tagsXml: string
   coverUrl: string | null
+  /** Display only in the plan detail; never logged or written. */
+  fields: ExplorerFields
 }
 
 export interface Mp4PropertiesPayload {
   kind: 'mp4Properties'
   values: WindowsPropertyValues
   expectedTitle: string
+  /** Display only in the plan detail; never logged or written. */
+  fields: ExplorerFields
 }
 
 export interface NfoPayload {
@@ -79,6 +84,8 @@ export interface ArtworkPayload {
   kind: 'artwork'
   url: string
   hidden: boolean
+  /** Display only in the plan detail; never logged or written. */
+  previewUrl: string
 }
 
 export type MetadataPayload = MatroskaTagsPayload | Mp4PropertiesPayload | NfoPayload | ArtworkPayload

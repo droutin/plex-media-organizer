@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { applyPlan, removeEmptyFolders } from './applyPlan.ts'
 import { baseConfig } from './testing/baseConfig.ts'
+import { matrixFields } from './testing/metadataFakes.ts'
 import { createMetadataWriter, type MetadataWriter, type WriteOutcome } from './metadata/metadataWriter.ts'
 import type { PlanRow } from './types.ts'
 
@@ -90,7 +91,7 @@ describe('applyPlan metadata rows', () => {
           action: 'WriteTags',
           destination: video,
           reason: 'Tagy do MKV: The Matrix.',
-          payload: { kind: 'matroskaTags', segmentTitle: 'The Matrix', tagsXml: '<Tags/>', coverUrl: null },
+          payload: { kind: 'matroskaTags', segmentTitle: 'The Matrix', tagsXml: '<Tags/>', coverUrl: null, fields: matrixFields() },
         }),
       ],
       writer,
@@ -104,7 +105,7 @@ describe('applyPlan metadata rows', () => {
     await writeFile(video, 'x')
     const writer = recordingWriter({ status: 'Written', reason: 'Explorer tagy nevidí (prečítané: "").' })
     const [result] = await applyPlan(
-      [row({ action: 'WriteTags', destination: video, payload: { kind: 'mp4Properties', values: {}, expectedTitle: 'X' } })],
+      [row({ action: 'WriteTags', destination: video, payload: { kind: 'mp4Properties', values: {}, expectedTitle: 'X', fields: matrixFields() } })],
       writer,
     )
     expect(result?.reason).toContain('Explorer tagy nevidí')
@@ -118,7 +119,7 @@ describe('applyPlan metadata rows', () => {
         row({
           action: 'WriteTags',
           destination: join(dir, 'missing.mkv'),
-          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null },
+          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null, fields: matrixFields() },
         }),
       ],
       writer,
@@ -141,7 +142,7 @@ describe('applyPlan metadata rows', () => {
           action: 'WriteTags',
           source,
           destination,
-          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null },
+          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null, fields: matrixFields() },
         }),
         row({
           action: 'WriteNfo',
@@ -168,7 +169,7 @@ describe('applyPlan metadata rows', () => {
           action: 'WriteTags',
           source,
           destination,
-          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null },
+          payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null, fields: matrixFields() },
         }),
       ],
       writer,
@@ -205,7 +206,7 @@ describe('applyPlan metadata rows', () => {
         row({
           action: 'SaveArtwork',
           destination: join(dir, 'missing', 'poster.jpg'),
-          payload: { kind: 'artwork', url: 'https://x/y.jpg', hidden: false },
+          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false },
         }),
       ],
       writer,
@@ -227,7 +228,7 @@ describe('applyPlan metadata rows', () => {
         row({
           action: 'SaveArtwork',
           destination: join(dir, 'poster.jpg'),
-          payload: { kind: 'artwork', url: 'https://x/y.jpg', hidden: false },
+          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false },
         }),
       ],
       recordingWriter({ status: 'Failed', reason: 'HTTP 500' }),
