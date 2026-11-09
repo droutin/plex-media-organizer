@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { errorMessage } from '../core/errors.ts'
+import type { CrashLog } from '../core/crashLog.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import {
   applyRequestSchema,
@@ -20,6 +21,7 @@ import indexPage from './web/index.html'
 
 export async function startGuiServer(options: {
   configPath: string
+  crashLog: CrashLog
 }): Promise<{
   url: string
   stop: () => Promise<void>
@@ -39,7 +41,12 @@ export async function startGuiServer(options: {
     }
   }
 
-  const session = new ServedSession({ configPath: options.configPath, planOptions: {}, createWriter: createMetadataWriter })
+  const session = new ServedSession({
+    configPath: options.configPath,
+    planOptions: {},
+    createWriter: createMetadataWriter,
+    crashLog: options.crashLog,
+  })
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,

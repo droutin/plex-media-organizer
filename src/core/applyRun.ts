@@ -1,6 +1,6 @@
 import { applyPlanRow, removeEmptyFolders } from './applyPlan.ts'
 import { metadataOutputsEnabled, type ResolvedConfig } from './config.ts'
-import { saveRunLog } from './csvLog.ts'
+import { saveRunLog, type RunJournal } from './csvLog.ts'
 import { errorMessage } from './errors.ts'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
@@ -23,6 +23,8 @@ export class TagNotConfiguredError extends Error {
 interface ApplyHooks {
   onRow: (row: PlanRow, index: number) => void
   shouldStop: () => boolean
+  /** Gets every finished row before `onRow`, so the run log on disk is never behind the screen. */
+  journal: Pick<RunJournal, 'record'>
 }
 
 interface ApplyRunFinish {
@@ -69,12 +71,14 @@ export async function loadPlan(
 export async function applyRows(rows: PlanRow[], writer: MetadataWriter, hooks: ApplyHooks): Promise<PlanRow[]> {
   const results: PlanRow[] = []
   let stopped = false
+  let journalFailed = false
   for (const [index, row] of rows.entries()) {
     stopped ||= hooks.shouldStop()
     const result: PlanRow = stopped
       ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }
       : await applyRow(row, writer)
     results.push(result)
+    journalFailed = recordRow(hooks.journal, result, journalFailed)
     hooks.onRow(result, index)
   }
   return results
@@ -133,5 +137,16 @@ async function applyRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> 
     return await applyPlanRow(row, writer)
   } catch (error) {
     return { ...row, status: 'Failed', reason: errorMessage(error) }
+  }
+}
+
+// The run goes on without its journal: the complete log is still written at the end. Reported once.
+function recordRow(journal: Pick<RunJournal, 'record'>, row: PlanRow, alreadyFailed: boolean): boolean {
+  try {
+    journal.record(row)
+    return alreadyFailed
+  } catch (error) {
+    if (!alreadyFailed) console.error('Priebežný zápis logu behu zlyhal; úplný log sa zapíše na konci.', error)
+    return true
   }
 }

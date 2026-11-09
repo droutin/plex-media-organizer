@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,12 +18,14 @@ import { GuiSession, SessionError } from './session.ts'
 
 let dir: string
 let disposed: number
+let crashLog: ReturnType<typeof fakeCrashLog>
 
 const MOVIES = ['Alien.1979.mkv', 'Heat.1995.mkv', 'Inception.2010.mkv']
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'plexorg-gui-'))
   disposed = 0
+  crashLog = fakeCrashLog()
   await mkdir(join(dir, 'inbox'), { recursive: true })
   for (const name of MOVIES) await writeFile(join(dir, 'inbox', name), '')
 })
@@ -61,6 +65,7 @@ function newSession(writer: Partial<MetadataWriter> = {}): GuiSession {
     configPath: configPath(),
     planOptions: { client: fakeTmdbClient(), cache: fakeTmdbCache() },
     createWriter: () => fakeMetadataWriter({ dispose: async () => { disposed += 1 }, ...writer }),
+    crashLog,
   })
 }
 
@@ -148,6 +153,26 @@ describe('buildPlan', () => {
 })
 
 describe('apply', () => {
+  test('writes each finished row to the run log while the run goes on and records the run in the crash log', async () => {
+    const target = await session()
+    await target.buildPlan('Apply', () => undefined)
+    const logLinesSeen: number[] = []
+    await target.apply([], (event) => {
+      if (event.type !== 'row') return
+      const [logName] = readdirSync(join(dir, 'logs')).filter((name) => name.endsWith('-apply.csv'))
+      logLinesSeen.push(readFileSync(join(dir, 'logs', logName!), 'utf8').trimEnd().split('\r\n').length)
+    })
+    expect(logLinesSeen).toEqual([2, 3, 4])
+    expect(crashLog.events).toEqual([
+      `dir ${join(dir, 'logs')}`,
+      'started Usporiadať 3',
+      'step 1',
+      'step 2',
+      'step 3',
+      'finished Moved: 3',
+    ])
+  })
+
   test('is rejected with wrong-state before any plan exists', async () => {
     const target = await session()
     await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
@@ -220,14 +245,17 @@ describe('apply', () => {
     logged.mockRestore()
   })
 
-  test('puts the inner messages of an aggregated finish failure into the error event', async () => {
+  test('moves nothing when the run log cannot be created and says so', async () => {
     await writeFile(join(dir, 'logs-file'), '')
-    const target = await session({ logsPath: join(dir, 'logs-file') }, { dispose: async () => { throw new Error('rm failed') } })
+    const target = await session({ logsPath: join(dir, 'logs-file') })
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
-    const last = (await planAndApply(target)).at(-1)
+    const events = await planAndApply(target)
 
-    expect(last?.type === 'error' && last.message.includes('rm failed')).toBe(true)
+    expect(events.map((event) => event.type)).toEqual(['error'])
+    for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
+    expect(crashLog.events.some((event) => event.startsWith('started'))).toBe(false)
+    expect(target.stateKind).toBe('done')
     logged.mockRestore()
   })
 
@@ -277,6 +305,7 @@ describe('planDetail', () => {
         metadataEnvironment: fakeMetadataEnvironment(),
       },
       createWriter: () => fakeMetadataWriter(),
+      crashLog,
     })
     return { target, source }
   }
@@ -410,6 +439,14 @@ describe('leaving a plan under review', () => {
 })
 
 describe('undo', () => {
+  test('records the undo run in the crash log', async () => {
+    const target = await session()
+    await target.previewUndo(await applyDoneLog(target))
+    crashLog.events.length = 0
+    await target.applyUndo(() => undefined)
+    expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual(['started Vrátiť beh 3', 'finished Moved: 3'])
+  })
+
   test('previewUndo rejects a path that is not an undoable log', async () => {
     const target = await session()
     await applyDoneLog(target)

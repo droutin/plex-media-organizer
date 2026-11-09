@@ -12,12 +12,14 @@ import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
 import { errorMessages } from '../core/errors.ts'
-import { listRunLogs, readRunLog, saveRunLog } from '../core/csvLog.ts'
+import type { CrashLog } from '../core/crashLog.ts'
+import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
+import { MODE_LABELS } from '../core/modeLabels.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlanItemDetail, type PlanItemDetail } from '../core/planDetail.ts'
 import type { BuildPlanOptions } from '../core/planBuilder.ts'
 import { buildPlanItems } from '../core/planItems.ts'
-import { skipExcludedSources, summarizeStatuses } from '../core/planSummary.ts'
+import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from '../core/undoRun.ts'
@@ -36,6 +38,8 @@ export interface GuiSessionOptions {
   configPath: string
   planOptions: Omit<BuildPlanOptions, 'onProgress'>
   createWriter: (config: ResolvedConfig) => MetadataWriter
+  /** Follows apply and undo runs so a run cut short is on record even after the window closes. */
+  crashLog: CrashLog
 }
 
 /** A request the session cannot serve; `code` is what the client sees. */
@@ -169,12 +173,20 @@ export class GuiSession {
     this.setState(running)
     const send = guarded(emit)
     let writerHandedOff = false
+    const { crashLog } = this.options
+    const { config, runId, timestamp, mode } = plan
     try {
+      const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
+      crashLog.setDir(config.logsPath)
+      crashLog.runStarted({ label: MODE_LABELS[mode], runId, total: rows.length, logPath: journal.path })
       const results = await applyRows(rows, writer, {
-        onRow: (row, index) => send({ type: 'row', index, total: rows.length, row: toPlanRowView(row) }),
+        onRow: (row, index) => {
+          crashLog.runStep(index + 1)
+          send({ type: 'row', index, total: rows.length, row: toPlanRowView(row) })
+        },
         shouldStop: () => running.stopRequested,
+        journal,
       })
-      const { config, runId, timestamp, mode } = plan
       writerHandedOff = true
       let logPath: string
       try {
@@ -184,9 +196,11 @@ export class GuiSession {
         console.warn(error)
         logPath = error.logPath
       }
+      crashLog.runFinished(statusCountsText(results))
       send({ type: 'done', logPath, summary: summarizeStatuses(results) })
     } catch (error) {
       console.error(error)
+      crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
       send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
@@ -219,14 +233,22 @@ export class GuiSession {
     const running: UndoingState = { kind: 'undoing', stopRequested: false }
     this.setState(running)
     const send = guarded(emit)
+    const { crashLog } = this.options
+    const total = review.rows.length
+    crashLog.runStarted({ label: 'Vrátiť beh', runId: describeRunLog(review.logPath), total, logPath: review.logPath })
     try {
       const results = await undoRows(review.rows, {
-        onRow: (row, index) => send({ type: 'row', index, total: review.rows.length, row }),
+        onRow: (row, index) => {
+          crashLog.runStep(index + 1)
+          send({ type: 'row', index, total, row })
+        },
         shouldStop: () => running.stopRequested,
       })
+      crashLog.runFinished(statusCountsText(results))
       send({ type: 'done', summary: summarizeUndo(results) })
     } catch (error) {
       console.error(error)
+      crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
       send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       this.setState({ kind: 'done' })

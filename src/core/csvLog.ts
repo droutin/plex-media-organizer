@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PlanRow } from './types.ts'
@@ -44,22 +45,23 @@ function rowToFields(row: PlanRow): string[] {
   ]
 }
 
+const CSV_HEADER = CSV_COLUMNS.join(',')
+
+function csvLine(row: PlanRow): string {
+  return rowToFields(row)
+    .map((field, index) => {
+      // Only apply prefixFormulaInjection to source (5), destination (6), and reason (9)
+      if (index === 5 || index === 6 || index === 9) {
+        return prefixFormulaInjection(field)
+      }
+      return field
+    })
+    .map(escapeCsvField)
+    .join(',')
+}
+
 export function writeCsvLog(rows: PlanRow[]): string {
-  const header = CSV_COLUMNS.join(',')
-  const lines = rows.map((row) => {
-    const fields = rowToFields(row)
-    return fields
-      .map((field, index) => {
-        // Only apply prefixFormulaInjection to source (5), destination (6), and reason (9)
-        if (index === 5 || index === 6 || index === 9) {
-          return prefixFormulaInjection(field)
-        }
-        return field
-      })
-      .map(escapeCsvField)
-      .join(',')
-  })
-  return [header, ...lines].join('\r\n') + '\r\n'
+  return [CSV_HEADER, ...rows.map(csvLine)].join('\r\n') + '\r\n'
 }
 
 function parseCsvText(text: string): string[][] {
@@ -150,6 +152,24 @@ export async function saveRunLog(logsPath: string, fileName: string, rows: PlanR
   const fullPath = join(logsPath, fileName)
   await writeFile(fullPath, writeCsvLog(rows), 'utf8')
   return fullPath
+}
+
+/** The run log while the run is going: each finished step is appended at once, so a run cut short still leaves one. */
+export interface RunJournal {
+  path: string
+  record(row: PlanRow): void
+}
+
+/** Writes the header of a run's CSV log; `finishApplyRun` later replaces the file with the complete log. */
+export async function startRunLog(logsPath: string, fileName: string): Promise<RunJournal> {
+  const path = await saveRunLog(logsPath, fileName, [])
+  return {
+    path,
+    record(row) {
+      // Synchronous, so the line is on disk before the next step starts and survives the window closing.
+      appendFileSync(path, `${csvLine(row)}\r\n`, 'utf8')
+    },
+  }
 }
 
 export async function readRunLog(logPath: string): Promise<PlanRow[]> {

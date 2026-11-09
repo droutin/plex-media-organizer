@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { listRunLogs, parseCsvLog, readRunLog, saveRunLog, writeCsvLog } from './csvLog.ts'
+import { listRunLogs, parseCsvLog, readRunLog, saveRunLog, startRunLog, writeCsvLog } from './csvLog.ts'
 import { matrixFields } from './testing/metadataFakes.ts'
 import type { PlanRow } from './types.ts'
 
@@ -119,6 +119,19 @@ describe('saveRunLog / readRunLog / listRunLogs', () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true })
+  })
+
+  test('keeps every row a journal recorded readable while the run is still going', async () => {
+    const journal = await startRunLog(join(dir, 'logs'), 'plex-organizer-20260101-120000-apply.csv')
+    journal.record(sampleRow)
+    journal.record({ ...sampleRow, source: 'C:\Inbox\b.mkv' })
+    const rows = await readRunLog(journal.path)
+    expect(rows).toEqual([sampleRow, { ...sampleRow, source: 'C:\Inbox\b.mkv' }])
+  })
+
+  test('lists a journal among the run logs before the run finishes', async () => {
+    const journal = await startRunLog(dir, 'plex-organizer-20260101-120000-apply.csv')
+    expect(await listRunLogs(dir)).toEqual([journal.path])
   })
 
   test('writes a log file under logsPath and reads it back', async () => {

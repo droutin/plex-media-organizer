@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Box, Text } from 'ink'
 import { applyRows } from '../../core/applyRun.ts'
+import type { RunJournal } from '../../core/csvLog.ts'
 import type { MetadataWriter } from '../../core/metadata/metadataWriter.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import type { PlanRow } from '../../core/types.ts'
@@ -8,10 +9,12 @@ import type { PlanRow } from '../../core/types.ts'
 export interface ApplyProgressProps {
   rows: PlanRow[]
   writer: MetadataWriter
+  journal: RunJournal
+  onStep: (done: number) => void
   onFinished: (finishedRows: PlanRow[]) => void
 }
 
-export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) {
+export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: ApplyProgressProps) {
   const [results, setResults] = useState<PlanRow[]>(rows)
   const [currentIndex, setCurrentIndex] = useState(0)
 
@@ -25,8 +28,10 @@ export function ApplyProgress({ rows, writer, onFinished }: ApplyProgressProps) 
           next[index] = row
           setResults([...next])
           setCurrentIndex(index + 1)
+          onStep(index + 1)
         },
         shouldStop: () => cancelled,
+        journal,
       })
       if (!cancelled) onFinished(finished)
     }

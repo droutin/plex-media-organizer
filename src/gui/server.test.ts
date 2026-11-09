@@ -20,6 +20,7 @@ import {
   type RunLogEntry,
 } from './protocol.ts'
 import { createGuiFetchHandler, startGuiServer } from './server.ts'
+import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { GuiSession } from './session.ts'
 
 const PORT = 4321
@@ -64,6 +65,7 @@ function newSession(client: TmdbClient = fakeTmdbClient()): GuiSession {
     configPath: configPath(),
     planOptions: { client, cache: fakeTmdbCache() },
     createWriter: () => fakeMetadataWriter(),
+    crashLog: fakeCrashLog(),
   })
 }
 
@@ -336,7 +338,7 @@ describe('undo', () => {
       }
     }
     await saveConfigDraft(configPath(), draft())
-    const session = new BrokenSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter() })
+    const session = new BrokenSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog: fakeCrashLog() })
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
     const response = await call(handlerFor(session), '/api/undo/logs')
@@ -379,7 +381,7 @@ describe('quit', () => {
         await release.promise
       }
     }
-    const session = new SlowQuitSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter() })
+    const session = new SlowQuitSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog: fakeCrashLog() })
 
     const response = await call(handlerFor(session), '/api/quit', { method: 'POST' })
     release.resolve()
@@ -391,7 +393,7 @@ describe('quit', () => {
 describe('startGuiServer', () => {
   test('serves on 127.0.0.1, guards /api and resolves quitRequested after the plan log is saved', async () => {
     await saveConfigDraft(configPath(), draft({ enableOnlineLookup: false, tmdbApiKey: '' }))
-    const server = await startGuiServer({ configPath: configPath() })
+    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog() })
     try {
       const url = new URL(server.url)
       const token = url.searchParams.get('t') ?? ''

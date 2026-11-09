@@ -1,7 +1,8 @@
 import { Command } from 'commander'
 import { render } from 'ink'
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
+import { format } from 'node:util'
 import { createInterface } from 'node:readline/promises'
 import React from 'react'
 import {
@@ -14,7 +15,10 @@ import {
   isFatalRunFailure,
 } from '../core/applyRun.ts'
 import { loadConfig, type ResolvedConfig } from '../core/config.ts'
-import { saveRunLog } from '../core/csvLog.ts'
+import { createCrashLog, mirrorConsole, type CrashLog } from '../core/crashLog.ts'
+import { saveRunLog, startRunLog } from '../core/csvLog.ts'
+import { MODE_LABELS } from '../core/modeLabels.ts'
+import { statusCountsText } from '../core/planSummary.ts'
 import { errorMessage, errorMessages } from '../core/errors.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlan } from '../core/planBuilder.ts'
@@ -46,16 +50,22 @@ async function runApply(
   timestamp: string,
   mode: RunMode,
 ): Promise<void> {
+  const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
+  crashLog.runStarted({ label: MODE_LABELS[mode], runId, total: rowsToApply.length, logPath: journal.path })
   const writer = createMetadataWriter(config)
   const { waitUntilExit, unmount } = render(
     React.createElement(ApplyProgress, {
       rows: rowsToApply,
       writer,
+      journal,
+      onStep: (done: number) => crashLog.runStep(done),
       onFinished: (finishedRows: PlanRow[]) => {
         void (async () => {
           try {
             await finishApplyRun({ config, writer, rows: finishedRows, runId, timestamp, mode })
+            crashLog.runFinished(statusCountsText(finishedRows))
           } catch (error) {
+            crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
             for (const message of errorMessages(error)) console.error(message)
             if (isFatalRunFailure(error)) process.exitCode = 1
           } finally {
@@ -176,7 +186,7 @@ async function runMainMenu(configPath: string): Promise<void> {
 }
 
 async function runGui(configPath: string): Promise<void> {
-  const gui = await startGuiServer({ configPath })
+  const gui = await startGuiServer({ configPath, crashLog })
   console.log(`Plex Media Organizer beží na ${gui.url}`)
   console.log('Ukonči ho tlačidlom Ukončiť v prehliadači, Ctrl+C alebo zatvorením tohto okna.')
   openBrowser(gui.url, process.platform, (argv) => {
@@ -185,7 +195,10 @@ async function runGui(configPath: string): Promise<void> {
   // First Ctrl+C stops a running apply or undo between rows and saves its log; a second one exits at once.
   let interrupted = false
   process.on('SIGINT', () => {
-    if (interrupted) process.exit(130)
+    if (interrupted) {
+      exitReason = 'druhé Ctrl+C'
+      process.exit(130)
+    }
     interrupted = true
     console.log('Ukončujem po dokončení rozpracovanej operácie... (Ctrl+C znova = okamžite)')
     void gui.requestQuit()
@@ -202,6 +215,11 @@ async function waitForEnter(message: string): Promise<void> {
 
 const program = new Command()
 program.name('plexorg').description('Organizér médií pre Plex')
+// Every subcommand takes --config; its logs folder is where the crash log should go from then on.
+program.hook('preAction', async (_program, action) => {
+  const { config } = action.opts<{ config?: string }>()
+  if (config !== undefined) await followCrashLogTo(resolve(config))
+})
 
 program
   .command('preview')
@@ -259,10 +277,45 @@ program
     await runConfigWizard(resolve(options.config))
   })
 
+// Errors land next to the config until a config names the logs folder (followCrashLogTo).
+const crashLog: CrashLog = createCrashLog(dirname(defaultConfigPath()), () => new Date())
+let exitReason = 'program skončil'
+
+function installCrashHooks(): void {
+  mirrorConsole(crashLog, console)
+  const crash = (kind: string) => (error: unknown) => {
+    exitReason = kind
+    // console.error is mirrored, so this also writes the crash log.
+    console.error(`${kind}:`, error)
+    process.exit(1)
+  }
+  process.on('uncaughtException', crash('Neočakávaná chyba'))
+  process.on('unhandledRejection', crash('Nezachytená chyba'))
+  // Windows sends SIGHUP when the console window closes and kills the process a few seconds later.
+  process.on('SIGHUP', () => {
+    exitReason = 'okno sa zatvorilo'
+    process.exit(129)
+  })
+  process.on('exit', (code) => crashLog.runInterrupted(`${exitReason}, kód ${code}`))
+}
+
+async function followCrashLogTo(configPath: string): Promise<void> {
+  if (!existsSync(configPath)) return
+  try {
+    crashLog.setDir((await loadConfig(configPath)).logsPath)
+  } catch (error) {
+    crashLog.write('WARN', `Config sa nenačítal, chyby idú do ${dirname(configPath)}: ${format(error)}`)
+  }
+}
+
 async function main(): Promise<void> {
+  installCrashHooks()
   const launchedWithoutArguments = process.argv.length <= 2
   try {
-    if (launchedWithoutArguments) await runGui(defaultConfigPath())
+    if (launchedWithoutArguments) {
+      await followCrashLogTo(defaultConfigPath())
+      await runGui(defaultConfigPath())
+    }
     else await program.parseAsync(process.argv)
   } catch (error) {
     console.error(errorMessage(error))

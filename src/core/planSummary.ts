@@ -16,6 +16,16 @@ export function summarizeStatuses(rows: PlanRow[]): Array<[PlanStatus, number]> 
   return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
 }
 
+/** Counts per status as one line for a log, e.g. `Moved: 3, Written: 11`, sorted by status name. */
+export function statusCountsText(rows: ReadonlyArray<{ status: string }>): string {
+  const counts = new Map<string, number>()
+  for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1)
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([status, count]) => `${status}: ${count}`)
+    .join(', ')
+}
+
 /** Marks rows whose source the user excluded as Skipped, leaving the others as they are. */
 export function skipExcludedSources(rows: PlanRow[], excluded: ReadonlySet<string>): PlanRow[] {
   return rows.map((row): PlanRow =>

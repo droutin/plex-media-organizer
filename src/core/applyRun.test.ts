@@ -82,7 +82,36 @@ describe('tag guard', () => {
   })
 })
 
+const noJournal = { record: () => undefined }
+
 describe('applyRows', () => {
+  test('records each finished row in the journal as soon as it is done', async () => {
+    const skipRow = row({ status: 'Skipped', reason: 'kept' })
+    const recorded: string[] = []
+    const reported: string[] = []
+    await applyRows([skipRow, { ...skipRow, reason: 'second' }], fakeMetadataWriter(), {
+      onRow: (reportedRow) => reported.push(`${reportedRow.reason} after ${recorded.length}`),
+      shouldStop: () => false,
+      journal: { record: (recordedRow) => recorded.push(recordedRow.reason) },
+    })
+    expect(recorded).toEqual(['kept', 'second'])
+    expect(reported).toEqual(['kept after 1', 'second after 2'])
+  })
+
+  test('keeps running when the journal cannot write', async () => {
+    const skipRow = row({ status: 'Skipped', reason: 'kept' })
+    const results = await applyRows([skipRow, skipRow], fakeMetadataWriter(), {
+      onRow: () => undefined,
+      shouldStop: () => false,
+      journal: {
+        record: () => {
+          throw new Error('disk plný')
+        },
+      },
+    })
+    expect(results).toHaveLength(2)
+  })
+
   test('a throwing writer marks the row Failed with the message and continues', async () => {
     const nfoPath = join(dir, 'movie.nfo')
     const nfoRow = row({
@@ -92,7 +121,7 @@ describe('applyRows', () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const writer = fakeMetadataWriter({ writeNfo: async () => { throw new Error('disk gone') } })
 
-    const results = await applyRows([nfoRow, skipRow], writer, { onRow: () => undefined, shouldStop: () => false })
+    const results = await applyRows([nfoRow, skipRow], writer, { onRow: () => undefined, shouldStop: () => false, journal: noJournal })
 
     expect(results[0]).toEqual({ ...nfoRow, status: 'Failed', reason: 'disk gone' })
     expect(results[1]).toEqual(skipRow)
@@ -113,6 +142,7 @@ describe('applyRows', () => {
         stop = true
       },
       shouldStop: () => stop,
+      journal: noJournal,
     })
 
     expect(results.map((result) => result.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
