@@ -139,6 +139,7 @@ export const planItemDetailSchema = z.object({
   nfos: z.array(z.object({ destination: z.string(), content: z.string(), status: planStatusSchema, reason: z.string() })),
   artwork: z.array(
     z.object({
+      source: z.string(),
       fileName: z.string(),
       destination: z.string(),
       previewUrl: z.string(),

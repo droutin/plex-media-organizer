@@ -1,5 +1,6 @@
+import type { ConfigDraft } from '../../core/configFields.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import type { PlanStatus, RunMode } from '../../core/types.ts'
+import type { PlanAction, PlanStatus, RunMode } from '../../core/types.ts'
 import type { PlanRowView } from '../protocol.ts'
 import { STATUS_LABELS, STEP_LABELS } from './labels.ts'
 
@@ -20,13 +21,11 @@ export function countPlannedSteps(items: readonly PlanItem[], excludedSources: R
   return [...totals].map(([action, count]) => ({ action, count }))
 }
 
-export function stepsSentence(steps: Steps): string {
-  return steps.map((step) => `${STEP_LABELS[step.action]} ${step.count}`).join(' · ')
-}
-
-/** The steps of one item; a count shows only when a step repeats, as for artwork. */
-export function itemStepsText(steps: Steps): string {
-  return steps.map((step) => (step.count === 1 ? STEP_LABELS[step.action] : `${STEP_LABELS[step.action]} ${step.count}`)).join(' · ')
+/** `repeated` shows a count only when a step repeats (one item's artwork); `all` shows every count (run totals). */
+export function stepsSentence(steps: Steps, counts: 'all' | 'repeated'): string {
+  return steps
+    .map((step) => (counts === 'repeated' && step.count === 1 ? STEP_LABELS[step.action] : `${STEP_LABELS[step.action]} ${step.count}`))
+    .join(' · ')
 }
 
 export function planningProgress(progress: { done: number; total: number } | null): {
@@ -39,6 +38,7 @@ export function planningProgress(progress: { done: number; total: number } | nul
 }
 
 export function outcomeSentence(summary: ReadonlyArray<readonly [PlanStatus, number]>): string {
+  if (summary.length === 0) return 'Hotovo.'
   const failed = summary.some(([status]) => status === 'Failed')
   const ordered = [...summary].sort(([a], [b]) => Number(b === 'Failed') - Number(a === 'Failed'))
   const counts = ordered.map(([status, count]) => `${STATUS_LABELS[status].toLowerCase()}: ${count}`).join(', ')
@@ -60,17 +60,29 @@ export function itemCountLabel(count: number): string {
   return `${count} položiek`
 }
 
-/** What Vrátiť beh can take back from this run; tags written into files stay. */
-export function undoHint(mode: RunMode, steps: Steps): string {
-  const writesTags = steps.some((step) => step.action === 'WriteTags')
-  const undo = mode === 'Apply' ? 'Vrátiť beh vráti presuny a zmaže NFO a obrázky.' : 'Vrátiť beh zmaže NFO a obrázky.'
-  return writesTags ? `${undo} Tagy zapísané do súborov ostanú.` : undo
+const MOVE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'MoveSidecar', 'MoveUnmatched'])
+const CREATE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['WriteNfo', 'SaveArtwork'])
+
+/** What Vrátiť beh can take back from the steps this run will do; tags written into files stay. */
+export function undoHint(steps: Steps): string {
+  const has = (actions: ReadonlySet<PlanAction>) => steps.some((step) => actions.has(step.action))
+  const undo = [has(MOVE_STEPS) && 'vráti presuny', has(CREATE_STEPS) && 'zmaže vytvorené NFO a obrázky'].filter(Boolean)
+  const tags = steps.some((step) => step.action === 'WriteTags')
+  if (undo.length === 0) return tags ? 'Tagy zapísané do súborov Vrátiť beh nevráti.' : ''
+  return `Vrátiť beh ${undo.join(' a ')}.${tags ? ' Tagy zapísané do súborov ostanú.' : ''}`
 }
 
-export function emptyPlanText(mode: RunMode): string {
-  return mode === 'Tag'
-    ? 'V knižnici sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.'
-    : 'V zdrojovom priečinku sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.'
+/** Says where the plan looked; `folders` is null until the settings arrive. */
+export function emptyPlanText(
+  mode: RunMode,
+  folders: Pick<ConfigDraft, 'sourcePath' | 'moviesPath' | 'tvShowsPath'> | null,
+): string {
+  if (mode === 'Tag') {
+    const where = folders === null ? 'V knižnici' : `V priečinkoch ${folders.moviesPath} a ${folders.tvShowsPath}`
+    return `${where} sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.`
+  }
+  const where = folders === null ? 'V zdrojovom priečinku' : `V priečinku ${folders.sourcePath}`
+  return `${where} sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.`
 }
 
 export function fileName(path: string): string {

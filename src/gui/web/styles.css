@@ -349,15 +349,6 @@ tr.excluded .item-name {
   color: var(--red);
 }
 
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .count {
   font-variant-numeric: tabular-nums;
 }

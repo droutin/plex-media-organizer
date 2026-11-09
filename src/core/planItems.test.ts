@@ -89,6 +89,15 @@ describe('buildPlanItems', () => {
     ])
   })
 
+  test('shows a video already in place as such when its other steps are only skipped', () => {
+    const source = `${show}\Season 03\Zrádci (2024) - S03E01.mkv`
+    const rows = [
+      row({ mode: 'Tag', action: 'None', source, destination: source, status: 'AlreadyCorrect', reason: 'Už je na mieste.' }),
+      row({ mode: 'Tag', action: 'WriteNfo', source, destination: source.replace('.mkv', '.nfo'), status: 'Skipped', reason: 'Už existuje.', videoSources: [source] }),
+    ]
+    expect(buildPlanItems(rows, roots)[0]).toMatchObject({ status: 'AlreadyCorrect', reason: 'Už je na mieste.' })
+  })
+
   test('keeps a file with no video of its own as a standalone item with the full target folder', () => {
     const rows = [
       row({ action: 'Review', mediaType: 'Unknown', source: `${inbox}\\random.mkv`, destination: 'D:\\Unmatched\\random.mkv', status: 'NeedsReview', reason: 'Nerozpoznané.' }),

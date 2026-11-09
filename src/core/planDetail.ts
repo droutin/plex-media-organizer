@@ -17,7 +17,7 @@ export interface PlanItemDetail {
   folder: { from: string; to: string }
   tags: TagsDetail | null
   nfos: Array<{ destination: string; content: string; status: PlanStatus; reason: string }>
-  artwork: Array<{ fileName: string; destination: string; previewUrl: string; hidden: boolean; status: PlanStatus; reason: string }>
+  artwork: Array<{ source: string; fileName: string; destination: string; previewUrl: string; hidden: boolean; status: PlanStatus; reason: string }>
   sidecars: Array<{ source: string; destination: string; status: PlanStatus; reason: string }>
 }
 
@@ -96,9 +96,9 @@ function nfosOf(owned: PlanRow[]): PlanItemDetail['nfos'] {
 }
 
 function artworkOf(owned: PlanRow[]): PlanItemDetail['artwork'] {
-  return owned.flatMap(({ action, destination, status, reason, payload }) =>
+  return owned.flatMap(({ action, source, destination, status, reason, payload }) =>
     action === 'SaveArtwork' && payload?.kind === 'artwork'
-      ? [{ fileName: basename(destination), destination, previewUrl: payload.previewUrl, hidden: payload.hidden, status, reason }]
+      ? [{ source, fileName: basename(destination), destination, previewUrl: payload.previewUrl, hidden: payload.hidden, status, reason }]
       : [],
   )
 }

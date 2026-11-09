@@ -35,12 +35,17 @@ export function describeRunLog(path: string): string {
   const parts = match?.groups
   if (!parts) return fileName
   const time = parts.time!.replace(/(\d{2})(\d{2})(\d{2})/, '$1:$2:$3')
-  const mode = LOG_MODES[parts.mode!.toLowerCase() as keyof typeof LOG_MODES]
+  const mode = LOG_MODES.get(parts.mode!.toLowerCase())
+  if (mode === undefined) return fileName
   return `${Number(parts.day)}. ${Number(parts.month)}. ${parts.year} ${time} · ${MODE_LABELS[mode]}`
 }
 
 // The mode word a run log name ends with (runLogName lowercases RunMode).
-const LOG_MODES = { preview: 'Preview', apply: 'Apply', tag: 'Tag' } as const satisfies Record<string, RunMode>
+const LOG_MODES: ReadonlyMap<string, RunMode> = new Map([
+  ['preview', 'Preview'],
+  ['apply', 'Apply'],
+  ['tag', 'Tag'],
+])
 
 export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: number } {
   const moves = rows.filter((row) => row.kind === 'move').length

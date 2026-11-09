@@ -8,7 +8,6 @@ import {
   undoHint,
   failedRows,
   isItemExcluded,
-  itemStepsText,
   outcomeSentence,
   planningProgress,
   stepText,
@@ -69,17 +68,20 @@ describe('isItemExcluded', () => {
 describe('stepsSentence', () => {
   test('names each step with its count', () => {
     expect(
-      stepsSentence([
-        { action: 'Move', count: 3 },
-        { action: 'SaveArtwork', count: 4 },
-      ]),
+      stepsSentence(
+        [
+          { action: 'Move', count: 3 },
+          { action: 'SaveArtwork', count: 4 },
+        ],
+        'all',
+      ),
     ).toBe('Presun 3 · Obrázky 4')
   })
 })
 
-describe('itemStepsText', () => {
+describe('stepsSentence for one item', () => {
   test('shows a count only for a step that repeats', () => {
-    expect(itemStepsText([{ action: 'Move', count: 1 }, { action: 'SaveArtwork', count: 4 }])).toBe('Presun · Obrázky 4')
+    expect(stepsSentence([{ action: 'Move', count: 1 }, { action: 'SaveArtwork', count: 4 }], 'repeated')).toBe('Presun · Obrázky 4')
   })
 })
 
@@ -96,6 +98,10 @@ describe('planningProgress', () => {
 describe('outcomeSentence', () => {
   test('says what was done when nothing failed', () => {
     expect(outcomeSentence([['Moved', 3], ['Written', 11]])).toBe('Hotovo. Presunuté: 3, zapísané: 11.')
+  })
+
+  test('says only that it is done when nothing ran', () => {
+    expect(outcomeSentence([])).toBe('Hotovo.')
   })
 
   test('leads with the failures', () => {
@@ -128,22 +134,34 @@ describe('itemCountLabel', () => {
 
 describe('undoHint', () => {
   test('warns that tags stay when the run writes them', () => {
-    expect(undoHint('Apply', [{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }])).toBe(
-      'Vrátiť beh vráti presuny a zmaže NFO a obrázky. Tagy zapísané do súborov ostanú.',
+    expect(undoHint([{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }])).toBe(
+      'Vrátiť beh vráti presuny. Tagy zapísané do súborov ostanú.',
     )
   })
 
-  test('mentions no moves for a metadata run without tags', () => {
-    expect(undoHint('Tag', [{ action: 'WriteNfo', count: 2 }])).toBe('Vrátiť beh zmaže NFO a obrázky.')
+  test('names only the files the run creates', () => {
+    expect(undoHint([{ action: 'WriteNfo', count: 2 }])).toBe('Vrátiť beh zmaže vytvorené NFO a obrázky.')
+  })
+
+  test('has nothing to undo for a run that only writes tags', () => {
+    expect(undoHint([{ action: 'WriteTags', count: 2 }])).toBe('Tagy zapísané do súborov Vrátiť beh nevráti.')
   })
 })
 
 describe('emptyPlanText', () => {
-  test('points to the source folder for a run that moves files', () => {
-    expect(emptyPlanText('Apply')).toBe('V zdrojovom priečinku sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
+  const folders = { sourcePath: 'D:\Inbox', moviesPath: 'D:\Movies', tvShowsPath: 'D:\Series' }
+
+  test('names the source folder for a run that moves files', () => {
+    expect(emptyPlanText('Apply', folders)).toBe('V priečinku D:\Inbox sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
   })
 
-  test('points to the library for a metadata run', () => {
-    expect(emptyPlanText('Tag')).toBe('V knižnici sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.')
+  test('names the library folders for a metadata run', () => {
+    expect(emptyPlanText('Tag', folders)).toBe(
+      'V priečinkoch D:\Movies a D:\Series sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.',
+    )
+  })
+
+  test('speaks of the source folder in general until the settings arrive', () => {
+    expect(emptyPlanText('Preview', null)).toBe('V zdrojovom priečinku sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
   })
 })

@@ -44,6 +44,7 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
     return (
       <Box flexDirection="column">
         <Text>{step.label}:</Text>
+        {step.hint !== undefined && <Text dimColor>{step.hint}</Text>}
         <TextInput
           value={currentValue}
           onChange={setTextValue}
@@ -69,6 +70,7 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
     return (
       <Box flexDirection="column">
         <Text>{step.label}:</Text>
+        {step.hint !== undefined && <Text dimColor>{step.hint}</Text>}
         <SelectInput
           items={[...step.options]}
           initialIndex={initialIndex}
@@ -80,7 +82,8 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
 
   return (
     <Box flexDirection="column">
-      <Text>{step.label}:</Text>
+      <Text>{step.label}?</Text>
+      {step.hint !== undefined && <Text dimColor>{step.hint}</Text>}
       <SelectInput
         items={YES_NO_OPTIONS}
         initialIndex={draft[step.key] ? 0 : 1}

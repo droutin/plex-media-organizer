@@ -62,6 +62,7 @@ interface ImageCardProps {
   src: string
   name: string
   hidden: boolean
+  excluded: boolean
   status: PlanStatus
   reason: string
 }
@@ -75,7 +76,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
       : null
   return (
     <>
-      {excluded && <p className="notice">Vynechané z behu: presun, tagy, NFO a titulky tohto videa sa nespravia. Obrázky zdieľané celým seriálom majú vlastnú položku.</p>}
+      {excluded && <p className="notice">Vynechané z behu: kroky tohto videa sa nespravia. Pri obrázkoch a titulkoch nižšie je označené, ktoré sa vynechajú.</p>}
       <section>
         <h3>Názov</h3>
         <p>
@@ -112,6 +113,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
                 src={cover.src}
                 name="cover.jpg (príloha MKV)"
                 hidden={false}
+                excluded={excluded}
                 status={cover.status}
                 reason={cover.reason}
               />
@@ -122,6 +124,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
                 src={image.previewUrl}
                 name={image.fileName}
                 hidden={image.hidden}
+                excluded={excludedSources.has(image.source)}
                 status={image.status}
                 reason={image.reason}
               />
@@ -164,12 +167,13 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
   )
 }
 
-function ImageCard({ src, name, hidden, status, reason }: ImageCardProps) {
+function ImageCard({ src, name, hidden, excluded, status, reason }: ImageCardProps) {
   return (
     <li className="detail-art-card">
       <img src={src} loading="lazy" alt={name} />
       <span className="path">{name}</span>
       {hidden && <span className="detail-tag">skrytý</span>}
+      {excluded && <span className="detail-tag">vynechané</span>}
       <StatusBadge status={status} />
       <span className="muted">{reason}</span>
     </li>

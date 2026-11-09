@@ -1,5 +1,5 @@
 import { basename, dirname, relative } from 'node:path'
-import { isUnderPath, samePath, stripTrailingSep } from './paths.ts'
+import { isUnderPath, stripTrailingSep } from './paths.ts'
 import type { MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
 
 /** What a plan item stands for: one video, a folder several videos share, or a file with no video. */
@@ -23,7 +23,7 @@ const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(
 
 // Most serious first: the item shows the first status any of its rows has.
 const STATUS_SEVERITY: readonly PlanStatus[] = [
-  'Conflict', 'Failed', 'NeedsReview', 'Planned', 'Moved', 'Written', 'Removed', 'Skipped', 'AlreadyCorrect',
+  'Conflict', 'Failed', 'NeedsReview', 'Planned', 'Moved', 'Written', 'Removed', 'AlreadyCorrect', 'Skipped',
 ]
 
 const STEP_ORDER: readonly PlanAction[] = [
@@ -42,9 +42,9 @@ export function videoPath(anchor: PlanRow): string {
 
 export function buildPlanItems(rows: readonly PlanRow[], libraryRoots: readonly string[]): PlanItem[] {
   const groups = new Map<string, PlanRow[]>()
-  const anchors = rows.filter(isAnchor)
+  const videos = new Set(rows.filter(isAnchor).map((row) => keyOf(row.source)))
   for (const row of rows) {
-    const key = groupKey(row, anchors)
+    const key = groupKey(row, videos)
     const group = groups.get(key)
     if (group) group.push(row)
     else groups.set(key, [row])
@@ -52,16 +52,14 @@ export function buildPlanItems(rows: readonly PlanRow[], libraryRoots: readonly 
   return [...groups.values()].map((group) => toItem(group, libraryRoots))
 }
 
-function groupKey(row: PlanRow, anchors: readonly PlanRow[]): string {
+function groupKey(row: PlanRow, videos: ReadonlySet<string>): string {
   if (isAnchor(row)) return keyOf(row.source)
   const owners = row.videoSources ?? []
-  const [owner] = owners
-  if (owners.length === 1 && owner !== undefined && anchors.some((anchor) => samePath(anchor.source, owner))) {
-    return keyOf(owner)
-  }
-  return keyOf(row.source)
+  const owner = owners.length === 1 ? keyOf(owners[0]!) : null
+  return owner !== null && videos.has(owner) ? owner : keyOf(row.source)
 }
 
+// Same normalization as samePath, so one key stands for every spelling of a path.
 function keyOf(path: string): string {
   return stripTrailingSep(path).toLowerCase()
 }

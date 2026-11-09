@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
-import { STATUS_FILTERS } from '../../../core/planSummary.ts'
+import { filterByStatus, STATUS_FILTERS } from '../../../core/planSummary.ts'
 import type { RunMode } from '../../../core/types.ts'
-import { closePlan } from '../api.ts'
+import { closePlan, getConfig } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { MODE_LABELS, STATUS_LABELS } from '../labels.ts'
 import {
@@ -10,7 +11,6 @@ import {
   emptyPlanText,
   isItemExcluded,
   itemCountLabel,
-  itemStepsText,
   stepsSentence,
   undoHint,
 } from '../runText.ts'
@@ -48,10 +48,11 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
   const [leaving, setLeaving] = useState(false)
   const [detailSource, setDetailSource] = useState<string | null>(null)
   const canWrite = mode !== 'Preview'
-  const visibleItems = filter === 'All' ? items : items.filter((item) => item.status === filter)
+  const visibleItems = filterByStatus(items, filter)
+  const emptyFolders = useEmptyPlanFolders(items.length === 0)
   const plannedSteps = countPlannedSteps(items, excludedSources)
   const includedItems = items.filter((item) => item.steps.length > 0 && !isItemExcluded(item, excludedSources))
-  const excludedCount = items.filter((item) => isItemExcluded(item, excludedSources)).length
+  const excludedCount = items.filter((item) => item.steps.length > 0 && isItemExcluded(item, excludedSources)).length
 
   function toggleExclude(item: PlanItem) {
     setExcludedSources((current) => {
@@ -81,7 +82,7 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
     return (
       <section className="card">
         <h2>{TITLES[mode]}</h2>
-        <p>{emptyPlanText(mode)}</p>
+        <p>{emptyPlanText(mode, emptyFolders)}</p>
         <div className="actions">
           <button type="button" disabled={leaving} onClick={() => void leave(onExit)}>
             Späť do menu
@@ -99,11 +100,11 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
       <h2>{TITLES[mode]}</h2>
       <p className="muted">
         {itemCountLabel(items.length)}
-        {plannedSteps.length > 0 && ` · ${stepsSentence(plannedSteps)}`}
+        {plannedSteps.length > 0 && ` · ${stepsSentence(plannedSteps, 'all')}`}
       </p>
       <div className="filters" role="group" aria-label="Filter podľa stavu">
         {STATUS_FILTERS.map((candidate) => {
-          const count = candidate === 'All' ? items.length : items.filter((item) => item.status === candidate).length
+          const count = filterByStatus(items, candidate).length
           if (count === 0 && candidate !== filter) return null
           return (
             <button
@@ -147,12 +148,15 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
                 >
                   {canWrite && (
                     <td className="col-include" onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        checked={!excluded}
-                        aria-label={`Zahrnúť ${item.name}`}
-                        onChange={() => toggleExclude(item)}
-                      />
+                      {/* An item with no planned step runs nothing, so there is nothing to leave out. */}
+                      {item.steps.length > 0 && (
+                        <input
+                          type="checkbox"
+                          checked={!excluded}
+                          aria-label={`Zahrnúť ${item.name}`}
+                          onChange={() => toggleExclude(item)}
+                        />
+                      )}
                     </td>
                   )}
                   <td>
@@ -161,12 +165,12 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
                     </button>
                     {item.kind === 'folder' && <div className="muted small">spoločné pre všetky epizódy</div>}
                     {item.kind !== 'folder' && item.from !== item.name && <div className="muted small">z {item.from}</div>}
-                    {item.status !== 'Planned' && item.reason !== '' && <div className="muted small">{item.reason}</div>}
+                    {item.reason !== '' && <div className="muted small">{item.reason}</div>}
                   </td>
                   <td className="path" title={item.folder}>
                     {item.folder}
                   </td>
-                  <td className="small">{item.steps.length > 0 ? itemStepsText(item.steps) : <span className="muted">žiadne</span>}</td>
+                  <td className="small">{item.steps.length > 0 ? stepsSentence(item.steps, 'repeated') : <span className="muted">žiadne</span>}</td>
                   <td>
                     <StatusBadge status={item.status} />
                   </td>
@@ -211,12 +215,32 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
           onCancel={() => setConfirming(false)}
         >
           <p>
-            {itemCountLabel(includedItems.length)}: {stepsSentence(plannedSteps)}.
+            {itemCountLabel(includedItems.length)}: {stepsSentence(plannedSteps, 'all')}.
           </p>
           {excludedCount > 0 && <p className="muted">Vynechané položky: {excludedCount}.</p>}
-          <p className="muted">{undoHint(mode, plannedSteps)}</p>
+          <p className="muted">{undoHint(plannedSteps)}</p>
         </ConfirmModal>
       )}
     </section>
   )
+}
+
+/** The configured folders, loaded only for an empty plan, so its message can say where it looked. */
+function useEmptyPlanFolders(empty: boolean): ConfigDraft | null {
+  const [draft, setDraft] = useState<ConfigDraft | null>(null)
+  useEffect(() => {
+    if (!empty) return
+    let cancelled = false
+    // Without the folders the message speaks of them in general; a failed load is not worth a banner.
+    getConfig().then(
+      (state) => {
+        if (!cancelled) setDraft(state.draft)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [empty])
+  return draft
 }

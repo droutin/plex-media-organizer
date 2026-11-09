@@ -90,8 +90,8 @@ describe('buildPlanItemDetail for a movie', () => {
     expect(detail?.tags?.fields).toContainEqual({ label: 'Title', value: 'The Matrix' })
     expect(detail?.nfos).toEqual([{ destination: `${movieFolder}\\Movie (2020).nfo`, content: '<movie/>', status: 'Planned', reason: '' }])
     expect(detail?.artwork).toEqual([
-      { fileName: 'poster.jpg', destination: `${movieFolder}\\poster.jpg`, previewUrl: 'https://x/p-small', hidden: false, status: 'Planned', reason: '' },
-      { fileName: 'folder.jpg', destination: `${movieFolder}\\folder.jpg`, previewUrl: 'https://x/p-small', hidden: true, status: 'Planned', reason: '' },
+      { source: movieFolder, fileName: 'poster.jpg', destination: `${movieFolder}\\poster.jpg`, previewUrl: 'https://x/p-small', hidden: false, status: 'Planned', reason: '' },
+      { source: movieFolder, fileName: 'folder.jpg', destination: `${movieFolder}\\folder.jpg`, previewUrl: 'https://x/p-small', hidden: true, status: 'Planned', reason: '' },
     ])
     expect(detail?.sidecars).toEqual([
       { source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, status: 'Planned', reason: '' },
