@@ -86,6 +86,8 @@ export function createGuiFetchHandler(
 
   async function route(request: Request, pathname: string): Promise<Response> {
     switch (`${request.method} ${pathname}`) {
+      case 'GET /api/status':
+        return Response.json(session.status())
       case 'GET /api/config':
         return Response.json(session.configState())
       case 'PUT /api/config':

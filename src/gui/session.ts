@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import {
   applyRows,
   finishApplyRun,
@@ -12,7 +13,7 @@ import { loadConfig, type ResolvedConfig } from '../core/config.ts'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
 import { errorMessages } from '../core/errors.ts'
-import type { CrashLog } from '../core/crashLog.ts'
+import { takeUnfinishedRun, type CrashLog, type UnfinishedRun } from '../core/crashLog.ts'
 import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
@@ -30,6 +31,7 @@ import {
   type ErrorCode,
   type PlanEvent,
   type RunLogEntry,
+  type Status,
   type UndoEvent,
   type UndoPreview,
 } from './protocol.ts'
@@ -85,11 +87,19 @@ const LEAVABLE_STATES: readonly StateKind[] = ['idle', 'done', 'undoReview']
 export class GuiSession {
   private state: SessionState = { kind: 'idle' }
   private idleWaiters: Array<() => void> = []
+  private unfinishedRun: UnfinishedRun | null | undefined
 
   constructor(private readonly options: GuiSessionOptions) {}
 
   get stateKind(): StateKind {
     return this.state.kind
+  }
+
+  /** Reads the unfinished-run marker on the first call only: the marker is gone after that, the answer stays. */
+  status(): Status {
+    const { crashLog } = this.options
+    this.unfinishedRun ??= takeUnfinishedRun(dirname(crashLog.path()))
+    return { errorsLogPath: crashLog.path(), unfinishedRun: this.unfinishedRun }
   }
 
   configState(): ConfigState {

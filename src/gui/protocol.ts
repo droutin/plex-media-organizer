@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ConfigDraft } from '../core/configFields.ts'
+import type { UnfinishedRun } from '../core/crashLog.ts'
 import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
 import type { PlanItemDetail } from '../core/planDetail.ts'
 import type { PlanItem } from '../core/planItems.ts'
@@ -198,6 +199,15 @@ export type UndoPreview = z.infer<typeof undoPreviewSchema>
 
 export const runLogEntrySchema = z.object({ path: z.string(), label: z.string() })
 export type RunLogEntry = z.infer<typeof runLogEntrySchema>
+
+/** What the menu shows on start: a run that never finished and where errors are written. */
+export const statusSchema = z.object({
+  errorsLogPath: z.string(),
+  unfinishedRun: z
+    .object({ label: z.string(), runId: z.string(), total: z.number(), logPath: z.string(), startedAt: z.string() })
+    .nullable(),
+}) satisfies z.ZodType<{ errorsLogPath: string; unfinishedRun: UnfinishedRun | null }>
+export type Status = z.infer<typeof statusSchema>
 
 export const configStateSchema = z.object({ exists: z.boolean(), draft: configDraftSchema })
 export type ConfigState = z.infer<typeof configStateSchema>

@@ -19,9 +19,27 @@ const MENU_ITEMS: readonly { label: string; description: string; value: MainMenu
   { label: 'Nastavenia', description: 'Priečinky, rozpoznávanie a TMDb.', value: 'config' },
 ]
 
-export function MainMenu({ disabled, onSelect }: { disabled: boolean; onSelect: (choice: MainMenuChoice) => void }) {
+export function MainMenu({
+  disabled,
+  notice,
+  onDismissNotice,
+  onSelect,
+}: {
+  disabled: boolean
+  notice: string | null
+  onDismissNotice: () => void
+  onSelect: (choice: MainMenuChoice) => void
+}) {
   return (
     <section className="card">
+      {notice !== null && (
+        <div className="notice notice-row" role="status">
+          <span>{notice}</span>
+          <button type="button" onClick={onDismissNotice}>
+            Zavrieť
+          </button>
+        </div>
+      )}
       <h2>Čo chceš urobiť?</h2>
       <ul className="menu">
         {MENU_ITEMS.map((item) => (

@@ -31,6 +31,10 @@ describe('createCrashLog', () => {
     expect(lines[2]).toMatch(/ WARN pozor$/)
   })
 
+  test('names the file it writes to', () => {
+    expect(createCrashLog(dir, clock).path()).toBe(join(dir, CRASH_LOG_FILE))
+  })
+
   test('creates the folder when it does not exist yet', () => {
     const nested = join(dir, 'logs')
     createCrashLog(nested, clock).write('INFO', 'x')

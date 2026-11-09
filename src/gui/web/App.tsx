@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import type { RunMode } from '../../core/types.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import { getConfig, quit, startPlan, streamError } from './api.ts'
+import { getConfig, getStatus, quit, startPlan, streamError } from './api.ts'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { MainMenu, type MainMenuChoice } from './screens/MainMenu.tsx'
 import { PlanReview } from './screens/PlanReview.tsx'
@@ -10,7 +10,7 @@ import { RunProgress } from './screens/RunProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
 import { UndoPicker } from './screens/UndoPicker.tsx'
 import { MODE_LABELS } from './labels.ts'
-import { planningProgress } from './runText.ts'
+import { planningProgress, unfinishedRunText } from './runText.ts'
 
 type Screen =
   | { kind: 'menu' }
@@ -26,6 +26,22 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'menu' })
   const [bannerMessage, setBannerMessage] = useState<string | null>(null)
   const [checkingConfig, setCheckingConfig] = useState(false)
+  const [startupNotice, setStartupNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    getStatus().then(
+      ({ unfinishedRun, errorsLogPath }) => {
+        if (!cancelled && unfinishedRun !== null) setStartupNotice(unfinishedRunText(unfinishedRun, errorsLogPath))
+      },
+      (error: unknown) => {
+        if (!cancelled) showError(error)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   function showError(error: unknown) {
     setBannerMessage(errorMessage(error))
@@ -91,7 +107,14 @@ export function App() {
   function renderScreen() {
     switch (screen.kind) {
       case 'menu':
-        return <MainMenu disabled={checkingConfig} onSelect={(choice) => void select(choice)} />
+        return (
+          <MainMenu
+            disabled={checkingConfig}
+            notice={startupNotice}
+            onDismissNotice={() => setStartupNotice(null)}
+            onSelect={(choice) => void select(choice)}
+          />
+        )
       case 'settings': {
         const next = screen.then
         return (

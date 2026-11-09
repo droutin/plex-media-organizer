@@ -153,6 +153,14 @@ describe('guard', () => {
   })
 })
 
+describe('status', () => {
+  test('answers the errors log path and no unfinished run', async () => {
+    const response = await call(handlerFor(newSession()), '/api/status')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexorg-errors.log', unfinishedRun: null })
+  })
+})
+
 describe('config', () => {
   test('reports a missing config file as not existing', async () => {
     const response = await call(handlerFor(newSession()), '/api/config')

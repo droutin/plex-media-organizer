@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
+import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -435,6 +436,21 @@ describe('leaving a plan under review', () => {
 
     expect(await previewLogs()).toHaveLength(1)
     expect(target.configState().draft.minimumVideoSizeMB).toBe(7)
+  })
+})
+
+describe('status', () => {
+  test('reports a run that never finished once, with the errors log path', async () => {
+    const logs = join(dir, 'logs')
+    createCrashLog(logs, () => new Date(2026, 10, 9, 18, 30)).runStarted({ label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv' })
+    crashLog = fakeCrashLog(logs)
+    const target = await session()
+    expect(target.status()).toEqual({
+      errorsLogPath: join(logs, 'plexorg-errors.log'),
+      unfinishedRun: { label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
+    })
+    expect(target.status().unfinishedRun).toEqual(target.status().unfinishedRun)
+    expect(newSession().status().unfinishedRun).toBeNull()
   })
 })
 

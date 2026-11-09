@@ -24,6 +24,8 @@ export type UnfinishedRun = CrashLogRun & { startedAt: string }
  * next start is a run that never finished.
  */
 export interface CrashLog {
+  /** The errors log file entries go to now. */
+  path(): string
   setDir(dir: string): void
   write(level: CrashLogLevel, text: string): void
   runStarted(run: CrashLogRun): void
@@ -42,6 +44,7 @@ export function createCrashLog(initialDir: string, now: () => Date): CrashLog {
   }
 
   return {
+    path: () => join(dir, CRASH_LOG_FILE),
     setDir(next) {
       dir = next
     },

@@ -10,6 +10,7 @@ import {
   planItemDetailSchema,
   readEvents,
   runLogEntrySchema,
+  statusSchema,
   undoEventSchema,
   undoPreviewSchema,
   type ApplyEvent,
@@ -18,6 +19,7 @@ import {
   type ErrorMessage,
   type PlanEvent,
   type RunLogEntry,
+  type Status,
   type UndoEvent,
   type UndoPreview,
 } from '../protocol.ts'
@@ -40,6 +42,10 @@ export class ApiError extends Error {
 /** Turns the error member of a stream into the exception the caller's catch handles. */
 export function streamError(event: ErrorMessage): ApiError {
   return new ApiError(event.code, 200, event.message)
+}
+
+export async function getStatus(): Promise<Status> {
+  return statusSchema.parse(await (await request('GET', '/api/status')).json())
 }
 
 export async function getConfig(): Promise<ConfigState> {

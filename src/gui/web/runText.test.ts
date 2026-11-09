@@ -8,6 +8,7 @@ import {
   emptyPlanText,
   itemCountLabel,
   undoHint,
+  unfinishedRunText,
   failedRows,
   isItemExcluded,
   outcomeSentence,
@@ -162,6 +163,15 @@ describe('undoHint', () => {
 
   test('has nothing to undo for a run that only writes tags', () => {
     expect(undoHint([{ action: 'WriteTags', count: 2 }])).toBe('Tagy zapísané do súborov Vrátiť beh nevráti.')
+  })
+})
+
+describe('unfinishedRunText', () => {
+  test('says which run did not finish, where its log is and where the errors are', () => {
+    const run = { label: 'Usporiadať', runId: 'r1', total: 743, logPath: 'D:\logs\a.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() }
+    expect(unfinishedRunText(run, 'D:\logs\plexorg-errors.log')).toBe(
+      'Beh Usporiadať z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\logs\a.csv a dajú sa vrátiť cez Vrátiť beh. Podrobnosti sú v D:\logs\plexorg-errors.log.',
+    )
   })
 })
 

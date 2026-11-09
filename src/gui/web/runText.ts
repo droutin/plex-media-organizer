@@ -1,4 +1,5 @@
 import type { ConfigDraft } from '../../core/configFields.ts'
+import type { UnfinishedRun } from '../../core/crashLog.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus, RunMode } from '../../core/types.ts'
 import type { PlanRowView } from '../protocol.ts'
@@ -82,6 +83,16 @@ export function undoHint(steps: Steps): string {
 }
 
 /** Says where the plan looked; `folders` is null until the settings arrive. */
+/** The menu notice for a run the last session left unfinished, in local time. */
+export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): string {
+  const at = new Date(run.startedAt)
+  const time = `${at.getDate()}. ${at.getMonth() + 1}. ${at.getFullYear()} ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+  return (
+    `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath} a dajú sa vrátiť cez Vrátiť beh. ` +
+    `Podrobnosti sú v ${errorsLogPath}.`
+  )
+}
+
 export function emptyPlanText(
   mode: RunMode,
   folders: Pick<ConfigDraft, 'sourcePath' | 'moviesPath' | 'tvShowsPath'> | null,
