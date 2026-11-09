@@ -1,3 +1,5 @@
+import { MODE_LABELS } from './modeLabels.ts'
+import type { RunMode } from './types.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
 
@@ -28,10 +30,17 @@ export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoR
 /** Short label for a run log: its timestamp and mode, or the file name when it does not follow the naming scheme. */
 export function describeRunLog(path: string): string {
   const fileName = path.split(/[\\/]/).pop() ?? path
-  const match = /^plex-organizer-(\d{8}-\d{6})-(preview|apply|tag)\.csv$/i.exec(fileName)
-  if (!match) return fileName
-  return `${match[1]} (${match[2]})`
+  const match =
+    /^plex-organizer-(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})-(?<time>\d{6})-(?<mode>preview|apply|tag)\.csv$/i.exec(fileName)
+  const parts = match?.groups
+  if (!parts) return fileName
+  const time = parts.time!.replace(/(\d{2})(\d{2})(\d{2})/, '$1:$2:$3')
+  const mode = LOG_MODES[parts.mode!.toLowerCase() as keyof typeof LOG_MODES]
+  return `${Number(parts.day)}. ${Number(parts.month)}. ${parts.year} ${time} · ${MODE_LABELS[mode]}`
 }
+
+// The mode word a run log name ends with (runLogName lowercases RunMode).
+const LOG_MODES = { preview: 'Preview', apply: 'Apply', tag: 'Tag' } as const satisfies Record<string, RunMode>
 
 export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: number } {
   const moves = rows.filter((row) => row.kind === 'move').length

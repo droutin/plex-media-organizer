@@ -22,7 +22,7 @@ function undoRow(overrides: Partial<UndoRow>): UndoRow {
 
 describe('describeRunLog', () => {
   test('labels a run log with its timestamp and mode', () => {
-    expect(describeRunLog('C:\\logs\\plex-organizer-20260101-120000-apply.csv')).toBe('20260101-120000 (apply)')
+    expect(describeRunLog('C:\\logs\\plex-organizer-20260101-120000-apply.csv')).toBe('1. 1. 2026 12:00:00 · Usporiadať')
   })
 
   test('falls back to the file name for an unknown name', () => {

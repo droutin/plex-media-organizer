@@ -427,7 +427,7 @@ describe('undo', () => {
 
     const logs = await target.undoLogs()
     expect(logs.map((log) => log.path)).toEqual([logPath])
-    expect(logs[0]?.label).toMatch(/^\d{8}-\d{6} \(apply\)$/)
+    expect(logs[0]?.label).toMatch(/^\d{1,2}\. \d{1,2}\. \d{4} \d{2}:\d{2}:\d{2} · Usporiadať$/)
     const preview = await target.previewUndo(logPath)
     expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, retainedTagWrites: 0 })
     expect(target.stateKind).toBe('undoReview')

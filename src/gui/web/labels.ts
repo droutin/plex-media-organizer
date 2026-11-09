@@ -1,4 +1,4 @@
-import type { PlanAction, PlanStatus, RunMode } from '../../core/types.ts'
+import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { UndoRow } from '../../core/undoPlan.ts'
 
 /** Every status a badge can show: plan, run and undo statuses. */
@@ -18,12 +18,7 @@ export const STATUS_LABELS: Record<BadgeStatus, string> = {
   Pending: 'Čaká',
 }
 
-/** The name a mode has on its menu button; every screen of that mode uses the same word. */
-export const MODE_LABELS: Record<RunMode, string> = {
-  Preview: 'Náhľad',
-  Apply: 'Usporiadať',
-  Tag: 'Doplniť metadáta',
-}
+export { MODE_LABELS } from '../../core/modeLabels.ts'
 
 export const STEP_LABELS: Record<PlanAction, string> = {
   Move: 'Presun',
