@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { ConfigDraft } from '../core/configFields.ts'
 import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
 import type { PlanItemDetail } from '../core/planDetail.ts'
+import type { PlanItem } from '../core/planItems.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
 
@@ -54,6 +55,18 @@ export const planRowViewSchema = z.object({
   reason: z.string(),
 })
 export type PlanRowView = z.infer<typeof planRowViewSchema>
+
+const planItemSchema = z.object({
+  key: z.string(),
+  kind: z.enum(['video', 'folder', 'other']),
+  name: z.string(),
+  from: z.string(),
+  folder: z.string(),
+  status: planStatusSchema,
+  reason: z.string(),
+  steps: z.array(z.object({ action: planActionSchema, count: z.number() })),
+  sources: z.array(z.string()),
+}) satisfies z.ZodType<PlanItem>
 
 /** One reversible step of an undo run. */
 export const undoRowSchema = z.object({
@@ -150,7 +163,7 @@ const planSummarySchema = z.array(z.tuple([planStatusSchema, z.number()]))
 
 export const planEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('progress'), done: z.number(), total: z.number() }),
-  z.object({ type: z.literal('plan'), mode: runModeSchema, rows: z.array(planRowViewSchema), summary: planSummarySchema }),
+  z.object({ type: z.literal('plan'), mode: runModeSchema, items: z.array(planItemSchema) }),
   errorMessageSchema,
 ])
 export type PlanEvent = z.infer<typeof planEventSchema>

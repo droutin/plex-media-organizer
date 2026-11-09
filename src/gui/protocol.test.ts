@@ -40,7 +40,23 @@ describe('NDJSON events', () => {
   test('round-trips events across chunks cut mid-line and mid-character', async () => {
     const events: PlanEvent[] = [
       { type: 'progress', done: 1, total: 2 },
-      { type: 'plan', mode: 'Preview', rows: [toPlanRowView(slovakRow)], summary: [['Planned', 1]] },
+      {
+        type: 'plan',
+        mode: 'Preview',
+        items: [
+          {
+            key: slovakRow.source,
+            kind: 'video',
+            name: 'Žltý kôň.mkv',
+            from: 'zlty.kon.mkv',
+            folder: 'Žltý kôň (2020)',
+            status: 'Planned',
+            reason: 'Žiadny konflikt',
+            steps: [{ action: 'Move', count: 1 }],
+            sources: [slovakRow.source],
+          },
+        ],
+      },
     ]
     const bytes = new TextEncoder().encode(events.map(encodeEvent).join(''))
     const inChar = bytes.indexOf(0xc5) + 1

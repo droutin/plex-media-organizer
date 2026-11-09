@@ -3,7 +3,9 @@ import type { RunMode } from '../../../core/types.ts'
 import type { UndoRow } from '../../../core/undoPlan.ts'
 import type { ApplyEvent, PlanRowView, UndoEvent } from '../../protocol.ts'
 import { startApply, startUndo, streamError } from '../api.ts'
-import { StatusBadge, StatusSummary } from '../components/StatusBadge.tsx'
+import { StatusBadge } from '../components/StatusBadge.tsx'
+import { MODE_LABELS } from '../labels.ts'
+import { failedRows, fileName, outcomeSentence, stepText } from '../runText.ts'
 
 export type RunSpec = { kind: 'apply'; mode: RunMode; excludedSources: string[] } | { kind: 'undo' }
 
@@ -21,6 +23,7 @@ interface Progress {
   index: number
   total: number
   recentRows: PlanRowView[]
+  failed: PlanRowView[]
   recentUndoRows: UndoRow[]
   outcome: Outcome | null
 }
@@ -28,7 +31,14 @@ interface Progress {
 const RECENT_ROW_COUNT = 8
 
 export function RunProgress({ run, onExit, onError }: RunProgressProps) {
-  const [progress, setProgress] = useState<Progress>({ index: 0, total: 0, recentRows: [], recentUndoRows: [], outcome: null })
+  const [progress, setProgress] = useState<Progress>({
+    index: 0,
+    total: 0,
+    recentRows: [],
+    failed: [],
+    recentUndoRows: [],
+    outcome: null,
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -46,6 +56,7 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
                   index: event.index + 1,
                   total: event.total,
                   recentRows: [...current.recentRows, event.row].slice(-RECENT_ROW_COUNT),
+                  failed: [...current.failed, ...failedRows([event.row])],
                 }))
                 break
               case 'done':
@@ -84,25 +95,25 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
     }
   }, [])
 
-  const { index, total, recentRows, recentUndoRows, outcome } = progress
+  const { index, total, recentRows, failed, recentUndoRows, outcome } = progress
+  const finished = outcome !== null
   return (
     <section className="card">
-      <h2>{runTitle(run.kind, outcome !== null)}</h2>
-      {run.kind === 'apply' && <p className="muted">Režim: {run.mode}</p>}
+      <h2>{runTitle(run, finished)}</h2>
       <progress value={index} max={Math.max(total, 1)} aria-label="Priebeh" />
-      <p>
-        {index} / {total}
+      <p className="muted">
+        Krok {index} z {total}
       </p>
-      {recentRows.length > 0 && (
+      {!finished && recentRows.length > 0 && (
         <ul className="recent">
           {recentRows.map((row, position) => (
             <li key={`${index}-${position}`}>
-              <StatusBadge status={row.status} /> <span className="path">{row.source}</span>
+              <StatusBadge status={row.status} /> {stepText(row)}
             </li>
           ))}
         </ul>
       )}
-      {recentUndoRows.length > 0 && (
+      {!finished && recentUndoRows.length > 0 && (
         <ul className="recent">
           {recentUndoRows.map((row) => (
             <li key={`${row.kind}:${row.source}`}>
@@ -114,11 +125,23 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
       )}
       {outcome !== null && (
         <div className="done">
-          <p className="success">Hotovo.</p>
           <OutcomeDetails outcome={outcome} />
+          {failed.length > 0 && (
+            <>
+              <h3>Zlyhané kroky</h3>
+              <ul className="recent">
+                {failed.map((row) => (
+                  <li key={`${row.action}|${row.source}|${row.destination}`}>
+                    <strong>{stepText(row)}</strong>
+                    <div className="muted small">{row.reason}</div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <div className="actions">
-            <button type="button" className="primary" onClick={onExit}>
-              Späť do menu
+            <button type="button" className="primary" autoFocus onClick={onExit}>
+              Hotovo
             </button>
           </div>
         </div>
@@ -132,24 +155,26 @@ function OutcomeDetails({ outcome }: { outcome: Outcome }) {
     case 'apply':
       return (
         <>
-          <StatusSummary summary={outcome.summary} />
-          <p>
-            Log: <span className="path">{outcome.logPath}</span>
+          <p className={outcome.summary.some(([status]) => status === 'Failed') ? 'error-text' : 'success'}>
+            {outcomeSentence(outcome.summary)}
+          </p>
+          <p className="muted small">
+            Log: <span className="path" title={outcome.logPath}>{fileName(outcome.logPath)}</span>
           </p>
         </>
       )
     case 'undo': {
       const { moved, deleted, skipped, conflicts } = outcome.summary
       return (
-        <p>
-          Vrátených: {moved}, zmazaných: {deleted}, preskočených: {skipped}, konfliktov: {conflicts}.
+        <p className={conflicts > 0 ? 'error-text' : 'success'}>
+          Hotovo. Vrátené presuny: {moved}, zmazané súbory: {deleted}, preskočené: {skipped}, konflikty: {conflicts}.
         </p>
       )
     }
   }
 }
 
-function runTitle(kind: RunSpec['kind'], finished: boolean): string {
-  if (kind === 'apply') return finished ? 'Zápis skončil' : 'Prebieha zápis…'
-  return finished ? 'Vrátenie skončilo' : 'Prebieha vrátenie…'
+function runTitle(run: RunSpec, finished: boolean): string {
+  const name = run.kind === 'apply' ? MODE_LABELS[run.mode] : 'Vrátiť beh'
+  return finished ? `${name}: dokončené` : `${name}: prebieha…`
 }

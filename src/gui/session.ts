@@ -16,6 +16,7 @@ import { listRunLogs, readRunLog, saveRunLog } from '../core/csvLog.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlanItemDetail, type PlanItemDetail } from '../core/planDetail.ts'
 import type { BuildPlanOptions } from '../core/planBuilder.ts'
+import { buildPlanItems } from '../core/planItems.ts'
 import { skipExcludedSources, summarizeStatuses } from '../core/planSummary.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
@@ -125,7 +126,9 @@ export class GuiSession {
     }
 
     this.setState(reviewing)
-    send({ type: 'plan', mode, rows: reviewing.rows.map(toPlanRowView), summary: summarizeStatuses(reviewing.rows) })
+    const { config } = reviewing
+    const libraryRoots = [config.moviesPath, config.tvShowsPath, config.unmatchedPath]
+    send({ type: 'plan', mode, items: buildPlanItems(reviewing.rows, libraryRoots) })
   }
 
   async closePlan(): Promise<'saved' | 'nothing-to-save'> {

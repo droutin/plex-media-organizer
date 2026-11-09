@@ -1,149 +1,190 @@
 import { useState } from 'react'
-import { filterByStatus, STATUS_FILTERS } from '../../../core/planSummary.ts'
+import type { PlanItem } from '../../../core/planItems.ts'
+import { STATUS_FILTERS } from '../../../core/planSummary.ts'
 import type { RunMode } from '../../../core/types.ts'
-import type { PlanEvent, PlanRowView } from '../../protocol.ts'
 import { closePlan } from '../api.ts'
-import { StatusBadge, StatusSummary } from '../components/StatusBadge.tsx'
+import { StatusBadge } from '../components/StatusBadge.tsx'
+import { MODE_LABELS, STATUS_LABELS } from '../labels.ts'
+import { countPlannedSteps, emptyPlanText, isItemExcluded, itemCountLabel, stepsSentence, undoHint } from '../runText.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanDetailPanel } from './PlanDetailPanel.tsx'
 
-export type PlanSummary = Extract<PlanEvent, { type: 'plan' }>['summary']
-
 export interface PlanReviewProps {
   mode: RunMode
-  rows: PlanRowView[]
-  summary: PlanSummary
+  items: PlanItem[]
   onApply: (excludedSources: string[]) => void
   onExit: () => void
+  onOpenSettings: () => void
   onError: (error: unknown) => void
 }
 
+type Filter = (typeof STATUS_FILTERS)[number]
+
 const TITLES: Record<RunMode, string> = {
-  Preview: 'Preview — kontrola plánu',
-  Apply: 'Apply — kontrola plánu',
-  Tag: 'Tag — kontrola zápisu metadát',
+  Preview: 'Náhľad usporiadania',
+  Apply: 'Usporiadať: kontrola plánu',
+  Tag: 'Doplniť metadáta: kontrola plánu',
 }
 
-export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: PlanReviewProps) {
-  const [filter, setFilter] = useState<(typeof STATUS_FILTERS)[number]>('All')
-  const [excludedSources, setExcludedSources] = useState<ReadonlySet<string>>(new Set())
+const CONFIRM_TITLES: Record<Exclude<RunMode, 'Preview'>, string> = {
+  Apply: 'Usporiadať videá?',
+  Tag: 'Doplniť metadáta?',
+}
+
+const EMPTY_SET: ReadonlySet<string> = new Set()
+
+export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onError }: PlanReviewProps) {
+  const [filter, setFilter] = useState<Filter>('All')
+  const [excludedSources, setExcludedSources] = useState<ReadonlySet<string>>(EMPTY_SET)
   const [confirming, setConfirming] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [detailSource, setDetailSource] = useState<string | null>(null)
-  const filteredRows = filterByStatus(rows, filter)
-  const processedCount = rows.filter((row) => row.status === 'Planned' && !excludedSources.has(row.source)).length
+  const canWrite = mode !== 'Preview'
+  const visibleItems = filter === 'All' ? items : items.filter((item) => item.status === filter)
+  const plannedSteps = countPlannedSteps(items, excludedSources)
+  const includedItems = items.filter((item) => item.steps.length > 0 && !isItemExcluded(item, excludedSources))
+  const excludedCount = items.filter((item) => isItemExcluded(item, excludedSources)).length
 
-  function toggleExclude(source: string) {
+  function toggleExclude(item: PlanItem) {
     setExcludedSources((current) => {
       const next = new Set(current)
-      if (next.has(source)) next.delete(source)
-      else next.add(source)
+      const exclude = !isItemExcluded(item, current)
+      for (const source of item.sources) {
+        if (exclude) next.add(source)
+        else next.delete(source)
+      }
       return next
     })
   }
 
-  async function leave() {
+  async function leave(then: () => void) {
     setLeaving(true)
     setDetailSource(null)
     try {
       await closePlan()
-      onExit()
+      then()
     } catch (error) {
       setLeaving(false)
       onError(error)
     }
   }
 
+  if (items.length === 0) {
+    return (
+      <section className="card">
+        <h2>{TITLES[mode]}</h2>
+        <p>{emptyPlanText(mode)}</p>
+        <div className="actions">
+          <button type="button" disabled={leaving} onClick={() => void leave(onExit)}>
+            Späť do menu
+          </button>
+          <button type="button" className="primary" disabled={leaving} onClick={() => void leave(onOpenSettings)}>
+            Otvoriť nastavenia
+          </button>
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className="card">
       <h2>{TITLES[mode]}</h2>
+      <p className="muted">
+        {itemCountLabel(items.length)}
+        {plannedSteps.length > 0 && ` · ${stepsSentence(plannedSteps)}`}
+      </p>
       <div className="filters" role="group" aria-label="Filter podľa stavu">
-        {STATUS_FILTERS.map((candidate) => (
-          <button
-            key={candidate}
-            type="button"
-            className="segment"
-            aria-pressed={candidate === filter}
-            onClick={() => setFilter(candidate)}
-          >
-            {candidate} ({countFor(candidate, rows.length, summary)})
-          </button>
-        ))}
+        {STATUS_FILTERS.map((candidate) => {
+          const count = candidate === 'All' ? items.length : items.filter((item) => item.status === candidate).length
+          if (count === 0 && candidate !== filter) return null
+          return (
+            <button
+              key={candidate}
+              type="button"
+              className="segment"
+              aria-pressed={candidate === filter}
+              onClick={() => setFilter(candidate)}
+            >
+              {candidate === 'All' ? 'Všetko' : STATUS_LABELS[candidate]} <span className="count">{count}</span>
+            </button>
+          )
+        })}
       </div>
       <div className="table-wrap">
-        <table>
+        <table className="plan-table">
           <thead>
             <tr>
-              {mode !== 'Preview' && <th scope="col">Zahrnúť</th>}
-              <th scope="col">Status</th>
-              <th scope="col">Typ</th>
-              <th scope="col">Zdroj</th>
-              <th scope="col">Cieľ</th>
-              <th scope="col">Dôvod</th>
+              {canWrite && (
+                <th scope="col" className="col-include">
+                  <span className="visually-hidden">Zahrnúť</span>
+                </th>
+              )}
+              <th scope="col">Video</th>
+              <th scope="col">Cieľový priečinok</th>
+              <th scope="col">Kroky</th>
+              <th scope="col">Stav</th>
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((row) => {
-              const excluded = excludedSources.has(row.source)
+            {visibleItems.map((item) => {
+              const excluded = isItemExcluded(item, excludedSources)
               return (
                 <tr
-                  key={`${row.action}|${row.source}|${row.destination}`}
+                  key={item.key}
                   className={excluded ? 'excluded' : undefined}
                   onClick={() => {
                     // The session is saving the preview log while leaving and rejects detail requests.
-                    if (!leaving) setDetailSource(row.source)
+                    if (!leaving) setDetailSource(item.key)
                   }}
                 >
-                  {mode !== 'Preview' && (
-                    <td onClick={(event) => event.stopPropagation()}>
+                  {canWrite && (
+                    <td className="col-include" onClick={(event) => event.stopPropagation()}>
                       <input
                         type="checkbox"
                         checked={!excluded}
-                        aria-label={`Zahrnúť ${row.source}`}
-                        onChange={() => toggleExclude(row.source)}
+                        aria-label={`Zahrnúť ${item.name}`}
+                        onChange={() => toggleExclude(item)}
                       />
                     </td>
                   )}
                   <td>
-                    <StatusBadge status={row.status} />
-                  </td>
-                  <td>{row.mediaType}</td>
-                  <td className="path" title={row.source}>
-                    <button type="button" className="link">
-                      {row.source}
+                    <button type="button" className="item-name" title={item.key}>
+                      {item.name}
                     </button>
+                    {item.from !== item.name && <div className="muted small">z {item.from}</div>}
+                    {item.status !== 'Planned' && item.reason !== '' && <div className="muted small">{item.reason}</div>}
                   </td>
-                  <td className="path" title={row.destination}>
-                    {row.destination}
+                  <td className="path" title={item.folder}>
+                    {item.folder}
                   </td>
-                  <td title={row.reason}>{row.reason}</td>
+                  <td className="small">{item.steps.length > 0 ? stepsSentence(item.steps) : <span className="muted">žiadne</span>}</td>
+                  <td>
+                    <StatusBadge status={item.status} />
+                  </td>
                 </tr>
               )
             })}
           </tbody>
         </table>
       </div>
-      {filteredRows.length === 0 && <p className="muted">Žiadne riadky.</p>}
-      <h3>Súhrn</h3>
-      <StatusSummary summary={summary} />
       <div className="actions">
-        {mode !== 'Preview' && (
+        <button type="button" disabled={leaving} onClick={() => void leave(onExit)}>
+          Späť do menu
+        </button>
+        {canWrite && (
           <button
             type="button"
             className="primary"
-            disabled={leaving || processedCount === 0}
+            disabled={leaving || includedItems.length === 0}
             onClick={() => {
               // Both the panel and the modal close on Esc; only one may be open.
               setDetailSource(null)
               setConfirming(true)
             }}
           >
-            Spustiť zápis
+            {MODE_LABELS[mode]}…
           </button>
         )}
-        <button type="button" disabled={leaving} onClick={() => void leave()}>
-          Späť do menu
-        </button>
       </div>
       {detailSource !== null && (
         <PlanDetailPanel
@@ -153,22 +194,20 @@ export function PlanReview({ mode, rows, summary, onApply, onExit, onError }: Pl
           onError={onError}
         />
       )}
-      {confirming && (
+      {confirming && canWrite && (
         <ConfirmModal
-          title={mode === 'Tag' ? 'Spustiť zápis metadát?' : 'Spustiť zápis?'}
+          title={CONFIRM_TITLES[mode]}
+          confirmLabel={MODE_LABELS[mode]}
           onConfirm={() => onApply([...excludedSources])}
           onCancel={() => setConfirming(false)}
         >
-          <p>Režim: {mode}</p>
-          <p>Spracuje sa plánovaných riadkov: {processedCount}</p>
-          <p>Vylúčených zdrojov: {excludedSources.size}</p>
+          <p>
+            {itemCountLabel(includedItems.length)}: {stepsSentence(plannedSteps)}.
+          </p>
+          {excludedCount > 0 && <p className="muted">Vynechané položky: {excludedCount}.</p>}
+          <p className="muted">{undoHint(mode, plannedSteps)}</p>
         </ConfirmModal>
       )}
     </section>
   )
-}
-
-function countFor(filter: (typeof STATUS_FILTERS)[number], total: number, summary: PlanSummary): number {
-  if (filter === 'All') return total
-  return summary.find(([status]) => status === filter)?.[1] ?? 0
 }

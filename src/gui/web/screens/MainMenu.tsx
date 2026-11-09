@@ -1,21 +1,22 @@
 import type { RunMode } from '../../../core/types.ts'
+import { MODE_LABELS } from '../labels.ts'
 
 export type MainMenuChoice = RunMode | 'undo' | 'config'
 
 const MENU_ITEMS: readonly { label: string; description: string; value: MainMenuChoice }[] = [
-  { label: 'Náhľad', description: 'Vytvorí náhľad usporiadania bez presunu súborov', value: 'Preview' },
-  { label: 'Usporiadať', description: 'Zobrazí plán a po potvrdení reálne presunie súbory', value: 'Apply' },
+  { label: MODE_LABELS.Preview, description: 'Ukáže, kam by sa videá presunuli. Nič sa nezmení.', value: 'Preview' },
+  { label: MODE_LABELS.Apply, description: 'Ukáže plán a po potvrdení presunie videá do knižnice.', value: 'Apply' },
   {
-    label: 'Doplniť metadáta',
-    description: 'Zapíše metadáta z TMDb (tagy, .nfo, obrázky) k už usporiadanej knižnici, nič nepresúva',
+    label: MODE_LABELS.Tag,
+    description: 'Doplní tagy, NFO a obrázky z TMDb do už usporiadanej knižnice. Nič nepresúva.',
     value: 'Tag',
   },
   {
     label: 'Vrátiť beh',
-    description: 'Vráti presuny a zmaže vytvorené .nfo a obrázky z vybraného CSV logu',
+    description: 'Vráti presuny a zmaže NFO a obrázky z niektorého predchádzajúceho behu.',
     value: 'undo',
   },
-  { label: 'Nastavenia', description: 'Vytvorí alebo prepíše organizer.config.json', value: 'config' },
+  { label: 'Nastavenia', description: 'Priečinky, rozpoznávanie a TMDb.', value: 'config' },
 ]
 
 export function MainMenu({ disabled, onSelect }: { disabled: boolean; onSelect: (choice: MainMenuChoice) => void }) {

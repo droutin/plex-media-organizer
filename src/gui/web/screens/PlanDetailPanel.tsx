@@ -3,6 +3,7 @@ import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanStatus } from '../../../core/types.ts'
 import { fetchPlanDetail } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
+import { fileName } from '../runText.ts'
 
 export interface PlanDetailPanelProps {
   source: string
@@ -74,7 +75,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
       : null
   return (
     <>
-      {excluded && <p className="muted">Vylúčené z behu: presun, tagy a NFO tohto videa sa nespravia. Sidecary a obrázky priečinka majú vlastné riadky.</p>}
+      {excluded && <p className="notice">Vynechané z behu: presun, tagy, NFO a titulky tohto videa sa nespravia. Obrázky zdieľané celým seriálom majú vlastnú položku.</p>}
       <section>
         <h3>Názov</h3>
         <p>
@@ -134,7 +135,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
           {detail.nfos.map((nfo) => (
             <details key={nfo.destination}>
               <summary>
-                <span className="path">{fileNameOf(nfo.destination)}</span> <StatusBadge status={nfo.status} />
+                <span className="path">{fileName(nfo.destination)}</span> <StatusBadge status={nfo.status} />
               </summary>
               <p className="muted">{nfo.destination}</p>
               <p className="muted">{nfo.reason}</p>
@@ -145,7 +146,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
       )}
       {detail.sidecars.length > 0 && (
         <section>
-          <h3>Sidecary</h3>
+          <h3>Titulky a prílohy</h3>
           <ul className="detail-sidecars">
             {detail.sidecars.map((sidecar) => (
               <li key={sidecar.destination}>
@@ -153,7 +154,7 @@ function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; exclu
                   {sidecar.source} → {sidecar.destination}
                 </span>{' '}
                 <StatusBadge status={sidecar.status} />
-                {excludedSources.has(sidecar.source) && <span className="muted"> vylúčený z behu</span>}
+                {excludedSources.has(sidecar.source) && <span className="muted"> vynechané</span>}
               </li>
             ))}
           </ul>
@@ -190,8 +191,4 @@ function Change({ label, from, to }: { label: string; from: string; to: string }
       )}
     </p>
   )
-}
-
-function fileNameOf(path: string): string {
-  return path.split(/[\\/]/).at(-1) ?? path
 }

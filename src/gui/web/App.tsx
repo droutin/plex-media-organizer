@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import type { RunMode } from '../../core/types.ts'
-import type { PlanRowView } from '../protocol.ts'
+import type { PlanItem } from '../../core/planItems.ts'
 import { getConfig, quit, startPlan, streamError } from './api.ts'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { MainMenu, type MainMenuChoice } from './screens/MainMenu.tsx'
-import { PlanReview, type PlanSummary } from './screens/PlanReview.tsx'
+import { PlanReview } from './screens/PlanReview.tsx'
 import { RunProgress } from './screens/RunProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
 import { UndoPicker } from './screens/UndoPicker.tsx'
+import { MODE_LABELS } from './labels.ts'
+import { planningProgress } from './runText.ts'
 
 type Screen =
   | { kind: 'menu' }
   | { kind: 'settings'; then?: RunMode }
   | { kind: 'planning'; mode: RunMode }
-  | { kind: 'review'; mode: RunMode; rows: PlanRowView[]; summary: PlanSummary }
+  | { kind: 'review'; mode: RunMode; items: PlanItem[] }
   | { kind: 'applying'; mode: RunMode; excludedSources: string[] }
   | { kind: 'undo' }
   | { kind: 'quitting' }
@@ -105,7 +107,7 @@ export function App() {
         return (
           <Planning
             mode={screen.mode}
-            onPlan={(rows, summary) => setScreen({ kind: 'review', mode: screen.mode, rows, summary })}
+            onPlan={(items) => setScreen({ kind: 'review', mode: screen.mode, items })}
             onError={backToMenuWithError}
           />
         )
@@ -113,10 +115,10 @@ export function App() {
         return (
           <PlanReview
             mode={screen.mode}
-            rows={screen.rows}
-            summary={screen.summary}
+            items={screen.items}
             onApply={(excludedSources) => setScreen({ kind: 'applying', mode: screen.mode, excludedSources })}
             onExit={exitToMenu}
+            onOpenSettings={() => setScreen({ kind: 'settings' })}
             onError={showError}
           />
         )
@@ -131,9 +133,9 @@ export function App() {
       case 'undo':
         return <UndoPicker onExit={exitToMenu} onError={backToMenuWithError} />
       case 'quitting':
-        return <p className="muted">Server sa ukončuje…</p>
+        return <p className="muted">Ukončujem program…</p>
       case 'closed':
-        return <p className="notice">Server sa ukončuje… okno môžeš zavrieť.</p>
+        return <p className="notice">Program je ukončený. Okno môžeš zavrieť.</p>
     }
   }
 }
@@ -144,7 +146,7 @@ function Planning({
   onError,
 }: {
   mode: RunMode
-  onPlan: (rows: PlanRowView[], summary: PlanSummary) => void
+  onPlan: (items: PlanItem[]) => void
   onError: (error: unknown) => void
 }) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -158,7 +160,7 @@ function Planning({
           setProgress({ done: event.done, total: event.total })
           break
         case 'plan':
-          onPlan(event.rows, event.summary)
+          onPlan(event.items)
           break
         case 'error':
           throw streamError(event)
@@ -171,10 +173,17 @@ function Planning({
     }
   }, [])
 
+  const { label, value, max } = planningProgress(progress)
   return (
     <section className="card">
-      <p role="status" className="spinner">
-        {progress === null ? 'Pripravujem plán…' : `Vyhľadávam na TMDb… (${progress.done}/${progress.total})`}
+      <h2>{MODE_LABELS[mode]}: príprava plánu</h2>
+      {value === null || max === null ? (
+        <progress aria-label={label} />
+      ) : (
+        <progress value={value} max={Math.max(max, 1)} aria-label={label} />
+      )}
+      <p role="status" className="muted">
+        {label}
       </p>
     </section>
   )

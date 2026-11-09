@@ -1,0 +1,142 @@
+import { describe, expect, test } from 'bun:test'
+import type { PlanItem } from '../../core/planItems.ts'
+import type { PlanRowView } from '../protocol.ts'
+import {
+  countPlannedSteps,
+  emptyPlanText,
+  itemCountLabel,
+  undoHint,
+  failedRows,
+  isItemExcluded,
+  outcomeSentence,
+  planningProgress,
+  stepText,
+  stepsSentence,
+} from './runText.ts'
+
+function item(overrides: Partial<PlanItem>): PlanItem {
+  return {
+    key: 'C:\\Inbox\\a.mkv',
+    kind: 'video',
+    name: 'A (2020).mkv',
+    from: 'a.mkv',
+    folder: 'A (2020)',
+    status: 'Planned',
+    reason: '',
+    steps: [{ action: 'Move', count: 1 }],
+    sources: ['C:\\Inbox\\a.mkv'],
+    ...overrides,
+  }
+}
+
+function rowView(overrides: Partial<PlanRowView>): PlanRowView {
+  return {
+    action: 'Move',
+    mediaType: 'TV',
+    source: 'C:\\Inbox\\a.mkv',
+    destination: 'C:\\Library\\A (2020)\\A (2020).mkv',
+    status: 'Moved',
+    confidence: 'High',
+    reason: '',
+    ...overrides,
+  }
+}
+
+describe('countPlannedSteps', () => {
+  test('adds the steps of the items still in the run and leaves out excluded ones', () => {
+    const items = [
+      item({ steps: [{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }] }),
+      item({ key: 'b', sources: ['b', 'b.srt'], steps: [{ action: 'Move', count: 1 }, { action: 'MoveSidecar', count: 1 }] }),
+      item({ key: 'c', sources: ['c'], steps: [{ action: 'Move', count: 1 }] }),
+    ]
+    expect(countPlannedSteps(items, new Set(['c']))).toEqual([
+      { action: 'Move', count: 2 },
+      { action: 'WriteTags', count: 1 },
+      { action: 'MoveSidecar', count: 1 },
+    ])
+  })
+})
+
+describe('isItemExcluded', () => {
+  test('counts an item as excluded only when every one of its sources is', () => {
+    const subject = item({ sources: ['b', 'b.srt'] })
+    expect(isItemExcluded(subject, new Set(['b']))).toBe(false)
+    expect(isItemExcluded(subject, new Set(['b', 'b.srt']))).toBe(true)
+  })
+})
+
+describe('stepsSentence', () => {
+  test('names each step with its count', () => {
+    expect(
+      stepsSentence([
+        { action: 'Move', count: 3 },
+        { action: 'SaveArtwork', count: 4 },
+      ]),
+    ).toBe('Presun 3 · Obrázky 4')
+  })
+})
+
+describe('planningProgress', () => {
+  test('is indeterminate until the TMDb lookup reports its total', () => {
+    expect(planningProgress(null)).toEqual({ label: 'Prechádzam zdrojový priečinok…', value: null, max: null })
+  })
+
+  test('is determinate once the lookup total is known', () => {
+    expect(planningProgress({ done: 5, total: 12 })).toEqual({ label: 'Hľadám názvy na TMDb: 5 z 12', value: 5, max: 12 })
+  })
+})
+
+describe('outcomeSentence', () => {
+  test('says what was done when nothing failed', () => {
+    expect(outcomeSentence([['Moved', 3], ['Written', 11]])).toBe('Hotovo. Presunuté: 3, zapísané: 11.')
+  })
+
+  test('leads with the failures', () => {
+    expect(outcomeSentence([['Failed', 1], ['Moved', 2]])).toBe('Niektoré kroky zlyhali. Zlyhalo: 1, presunuté: 2.')
+  })
+})
+
+describe('failedRows', () => {
+  test('keeps only the rows that failed', () => {
+    const failed = rowView({ status: 'Failed', reason: 'Prístup zamietnutý.' })
+    expect(failedRows([rowView({}), failed])).toEqual([failed])
+  })
+})
+
+describe('stepText', () => {
+  test('names the step and the file it produced', () => {
+    expect(stepText(rowView({ action: 'WriteNfo', destination: 'C:\\Library\\A (2020)\\A (2020).nfo' }))).toBe('NFO: A (2020).nfo')
+  })
+
+  test('falls back to the source when a step has no destination', () => {
+    expect(stepText(rowView({ action: 'Skip', destination: '', source: 'C:\\Inbox\\sample.mkv' }))).toBe('Preskočiť: sample.mkv')
+  })
+})
+
+describe('itemCountLabel', () => {
+  test('uses the Slovak plural for one, a few and many items', () => {
+    expect([1, 3, 5].map(itemCountLabel)).toEqual(['1 položka', '3 položky', '5 položiek'])
+  })
+})
+
+describe('undoHint', () => {
+  test('warns that tags stay when the run writes them', () => {
+    expect(undoHint('Apply', [{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }])).toBe(
+      'Vrátiť beh vráti presuny a zmaže NFO a obrázky. Tagy zapísané do súborov ostanú.',
+    )
+  })
+
+  test('mentions no moves for a metadata run without tags', () => {
+    expect(undoHint('Tag', [{ action: 'WriteNfo', count: 2 }])).toBe('Vrátiť beh zmaže NFO a obrázky.')
+  })
+})
+
+describe('emptyPlanText', () => {
+  test('points to the source folder for a run that moves files', () => {
+    expect(emptyPlanText('Apply')).toBe('V zdrojovom priečinku sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
+  })
+
+  test('points to the library for a metadata run', () => {
+    expect(emptyPlanText('Tag')).toBe('V knižnici sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.')
+  })
+})

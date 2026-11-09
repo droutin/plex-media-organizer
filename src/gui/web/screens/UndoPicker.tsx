@@ -55,7 +55,7 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
     case 'no-logs':
       return (
         <section className="card">
-          <p className="notice">V priečinku logov sa nenašiel žiadny apply ani tag log.</p>
+          <p>Zatiaľ nie je čo vrátiť. Beh sa dá vrátiť po tom, čo niečo usporiadaš alebo doplníš metadáta.</p>
           <div className="actions">
             <button type="button" onClick={onExit}>
               Späť
@@ -67,7 +67,7 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
       const { logs } = stage
       return (
         <section className="card">
-          <h2>Vyber log na vrátenie</h2>
+          <h2>Ktorý beh vrátiť?</h2>
           <ul className="menu">
             {logs.map((log) => (
               <li key={log.path}>
@@ -97,12 +97,12 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
             Na vrátenie: {preview.moves} presunov, {preview.deletes} vytvorených súborov na zmazanie.
           </p>
           {preview.retainedTagWrites > 0 && (
-            <p className="notice">{preview.retainedTagWrites} súborov má nové tagy — undo ich nevracia.</p>
+            <p className="notice">Tagy zapísané do súborov ostanú (súbory: {preview.retainedTagWrites}).</p>
           )}
           <ul className="recent">
             {preview.rows.slice(0, PREVIEW_ROW_COUNT).map((row) => (
               <li key={`${row.kind}:${row.source}`} className="path">
-                {row.kind === 'delete' ? `zmazať ${row.source}` : `${row.source} -> ${row.destination}`}
+                {row.kind === 'delete' ? `zmazať ${row.source}` : `${row.source} → ${row.destination}`}
               </li>
             ))}
           </ul>
@@ -111,22 +111,23 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
           )}
           {preview.rows.length === 0 && <p className="muted">Niet čo vrátiť.</p>}
           <div className="actions">
+            <button type="button" onClick={() => setStage({ kind: 'select-log', logs })}>
+              Späť
+            </button>
             {preview.rows.length > 0 && (
               <button
                 type="button"
                 className="primary"
                 onClick={() => setStage({ kind: 'preview', logs, preview, confirming: true })}
               >
-                Vrátiť
+                Vrátiť beh…
               </button>
             )}
-            <button type="button" onClick={() => setStage({ kind: 'select-log', logs })}>
-              Späť
-            </button>
           </div>
           {confirming && (
             <ConfirmModal
               title="Vrátiť beh?"
+              confirmLabel="Vrátiť beh"
               onConfirm={() => setStage({ kind: 'running' })}
               onCancel={() => setStage({ kind: 'preview', logs, preview, confirming: false })}
             >

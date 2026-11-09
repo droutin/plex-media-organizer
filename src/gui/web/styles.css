@@ -145,8 +145,47 @@ button:disabled {
 .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 12px;
   margin-top: 20px;
+}
+
+.small {
+  font-size: 0.85em;
+}
+
+.error-text {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.plan-table .col-include {
+  width: 40px;
+}
+
+button.item-name {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+tbody tr:hover td {
+  background: var(--bg);
 }
 
 .error-banner {
@@ -253,7 +292,7 @@ table {
 
 th,
 td {
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
@@ -271,20 +310,11 @@ tbody tr {
   cursor: pointer;
 }
 
-button.link {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  text-align: left;
-  text-decoration: underline;
-  overflow-wrap: anywhere;
-}
-
 tr.excluded td {
   opacity: 0.5;
+}
+
+tr.excluded .item-name {
   text-decoration: line-through;
 }
 
@@ -439,4 +469,20 @@ progress {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+fieldset {
+  margin: 0 0 20px;
+  padding: 12px 16px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.modal-body p {
+  margin: 0 0 8px;
 }

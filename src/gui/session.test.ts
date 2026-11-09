@@ -102,9 +102,9 @@ describe('buildPlan', () => {
     expect(plan.events.at(-1)?.type).toBe('plan')
     const [event] = planned(plan.events)
     expect(event?.mode).toBe('Preview')
-    expect(event?.rows).toHaveLength(MOVIES.length)
-    expect(event?.rows.every((row) => !('payload' in row))).toBe(true)
-    expect(event?.summary).toEqual([['Planned', MOVIES.length]])
+    expect(event?.items).toHaveLength(MOVIES.length)
+    expect(event?.items.every((item) => item.kind === 'video' && item.status === 'Planned')).toBe(true)
+    expect(event?.items.every((item) => !('payload' in item))).toBe(true)
     expect(target.stateKind).toBe('reviewing')
   })
 
