@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CRASH_LOG_FILE, createCrashLog, mirrorConsole, takeUnfinishedRun } from './crashLog.ts'
 
 let dir: string
+const noReport = (message: string) => {
+  throw new Error(`unexpected report: ${message}`)
+}
 const noFailures = (error: unknown) => {
   throw new Error(`unexpected crash log write failure: ${String(error)}`)
 }
@@ -43,8 +46,11 @@ describe('createCrashLog', () => {
     const failures: unknown[] = []
     const log = createCrashLog(join(dir, 'blocked'), clock, (error) => failures.push(error))
     log.write('ERROR', 'x')
+    expect(failures).toHaveLength(1)
     log.runStarted(run)
-    expect(failures.length).toBeGreaterThanOrEqual(2)
+    expect(failures).toHaveLength(3)
+    log.runFinished('ok')
+    expect(failures).toHaveLength(4)
   })
 
   test('creates the folder when it does not exist yet', () => {
@@ -67,7 +73,7 @@ describe('createCrashLog', () => {
     log.runFinished('Presunuté: 3.')
     expect(logText()).toContain('INFO Beh začal: Usporiadať, 743 krokov, log D:\\logs\\plex-organizer-20261109-183000-apply.csv')
     expect(logText()).toContain('INFO Beh skončil: Usporiadať. Presunuté: 3.')
-    expect(takeUnfinishedRun(dir)).toBeNull()
+    expect(takeUnfinishedRun(dir, noReport)).toBeNull()
   })
 
   test('names the step an interrupted run reached and keeps it as unfinished', () => {
@@ -76,7 +82,7 @@ describe('createCrashLog', () => {
     log.runStep(120)
     log.runInterrupted('okno sa zatvorilo')
     expect(logText()).toContain('ERROR Beh prerušený (okno sa zatvorilo): Usporiadať na kroku 120 z 743.')
-    expect(takeUnfinishedRun(dir)).toEqual({ ...run, startedAt: clock().toISOString() })
+    expect(takeUnfinishedRun(dir, noReport)).toEqual({ ...run, startedAt: clock().toISOString() })
   })
 
   test('says nothing on interruption when no run is going on', () => {
@@ -89,18 +95,30 @@ describe('createCrashLog', () => {
 describe('takeUnfinishedRun', () => {
   test('returns a run killed without any signal once, then forgets it', () => {
     createCrashLog(dir, clock, noFailures).runStarted(run)
-    expect(takeUnfinishedRun(dir)?.runId).toBe(run.runId)
-    expect(takeUnfinishedRun(dir)).toBeNull()
+    expect(takeUnfinishedRun(dir, noReport)?.runId).toBe(run.runId)
+    expect(takeUnfinishedRun(dir, noReport)).toBeNull()
   })
 
-  test('ignores a marker of another shape', () => {
+  test('reports and drops a marker of another shape', () => {
     writeFileSync(join(dir, 'plexorg-unfinished-run.json'), '{}')
-    expect(takeUnfinishedRun(dir)).toBeNull()
+    const reported: string[] = []
+    expect(takeUnfinishedRun(dir, (message) => reported.push(message))).toBeNull()
+    expect(reported).toHaveLength(1)
+    expect(existsSync(join(dir, 'plexorg-unfinished-run.json'))).toBe(false)
   })
 
-  test('ignores a marker it cannot read', () => {
-    writeFileSync(join(dir, 'plexorg-unfinished-run.json'), 'nie json')
-    expect(takeUnfinishedRun(dir)).toBeNull()
+  test('reports and drops a marker cut off mid-write', () => {
+    writeFileSync(join(dir, 'plexorg-unfinished-run.json'), '{"kind":"ru')
+    const reported: string[] = []
+    expect(takeUnfinishedRun(dir, (message) => reported.push(message))).toBeNull()
+    expect(reported).toHaveLength(1)
+  })
+
+  test('reports a marker it cannot read instead of failing the caller', () => {
+    mkdirSync(join(dir, 'plexorg-unfinished-run.json'))
+    const reported: string[] = []
+    expect(takeUnfinishedRun(dir, (message) => reported.push(message))).toBeNull()
+    expect(reported).toHaveLength(1)
   })
 })
 

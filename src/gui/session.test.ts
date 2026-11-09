@@ -169,7 +169,7 @@ describe('apply', () => {
     expect(logLinesSeen).toEqual([2, 3, 4])
     expect(crashLog.events).toEqual([
       `dir ${join(dir, 'logs')}`,
-      'started Usporiadať 3',
+      'started run Usporiadať 3',
       'step 1',
       'step 2',
       'step 3',
@@ -480,11 +480,10 @@ describe('status', () => {
     expect(newSession().status().unfinishedRun).toBeNull()
   })
 
-  test('does not take the marker of a run that starts after the first status call', async () => {
+  test('does not take the marker of a run that starts after the session', async () => {
     const logs = join(dir, 'logs')
     crashLog = fakeCrashLog(logs)
     const target = await session()
-    expect(target.status().unfinishedRun).toBeNull()
     createCrashLog(logs, () => new Date(), noFailure).runStarted({ kind: 'run', label: 'Usporiadať', runId: 'r2', total: 1, logPath: 'y.csv' })
     expect(target.status().unfinishedRun).toBeNull()
     expect(existsSync(join(logs, 'plexorg-unfinished-run.json'))).toBe(true)
@@ -492,6 +491,15 @@ describe('status', () => {
 })
 
 describe('undo', () => {
+  test('keeps the crash log folder when a saved draft does not load yet', async () => {
+    const target = await session()
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+    await target.saveConfig(draft({ moveUnmatched: true, unmatchedPath: '' }))
+    expect(crashLog.events.some((event) => event.startsWith('dir'))).toBe(false)
+    expect(warned).toHaveBeenCalledTimes(1)
+    warned.mockRestore()
+  })
+
   test('moves the crash log to the logs folder a saved config names', async () => {
     const target = await session()
     await target.saveConfig(draft({ logsPath: join(dir, 'other-logs') }))
@@ -505,7 +513,7 @@ describe('undo', () => {
     await target.applyUndo(() => undefined)
     expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual([
       `dir ${join(dir, 'logs')}`,
-      'started Vrátiť beh 3',
+      'started undo Vrátiť beh 3',
       'finished Moved: 3',
     ])
   })

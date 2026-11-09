@@ -1,5 +1,5 @@
 import type { ConfigDraft } from '../../core/configFields.ts'
-import type { UnfinishedRun } from '../../core/crashLog.ts'
+import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus, RunMode } from '../../core/types.ts'
 import type { PlanRowView } from '../protocol.ts'

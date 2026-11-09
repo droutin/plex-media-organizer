@@ -87,20 +87,21 @@ const LEAVABLE_STATES: readonly StateKind[] = ['idle', 'done', 'undoReview']
 export class GuiSession {
   private state: SessionState = { kind: 'idle' }
   private idleWaiters: Array<() => void> = []
-  // Read once: the marker is gone after the first read, and a later read could take the marker of a run going on now.
-  private startupUnfinishedRun: { value: UnfinishedRun | null } | null = null
+  // Read when the session starts, before any run of its own can leave a marker.
+  private readonly startupUnfinishedRun: UnfinishedRun | null
 
-  constructor(private readonly options: GuiSessionOptions) {}
+  constructor(private readonly options: GuiSessionOptions) {
+    this.startupUnfinishedRun = takeUnfinishedRun(dirname(options.crashLog.path()), (message, error) =>
+      console.warn(message, error),
+    )
+  }
 
   get stateKind(): StateKind {
     return this.state.kind
   }
 
-  /** Reads the unfinished-run marker on the first call only: the marker is gone after that, the answer stays. */
   status(): Status {
-    const { crashLog } = this.options
-    this.startupUnfinishedRun ??= { value: takeUnfinishedRun(dirname(crashLog.path())) }
-    return { errorsLogPath: crashLog.path(), unfinishedRun: this.startupUnfinishedRun.value }
+    return { errorsLogPath: this.options.crashLog.path(), unfinishedRun: this.startupUnfinishedRun }
   }
 
   configState(): ConfigState {
@@ -112,7 +113,12 @@ export class GuiSession {
     this.requireOneOf(LEAVABLE_STATES)
     await saveConfigDraft(this.options.configPath, draft)
     // A changed logs folder is where the next run's marker goes, so the next start looks there.
-    this.options.crashLog.setDir((await loadConfig(this.options.configPath)).logsPath)
+    // A draft that does not load yet keeps the old folder; the plan reports what is wrong with it.
+    try {
+      this.options.crashLog.setDir((await loadConfig(this.options.configPath)).logsPath)
+    } catch (error) {
+      console.warn('Uložený config sa zatiaľ nedá načítať; log chýb ostáva v doterajšom priečinku.', error)
+    }
   }
 
   async buildPlan(mode: RunMode, emit: (event: PlanEvent) => void): Promise<void> {
@@ -249,7 +255,7 @@ export class GuiSession {
     const { crashLog } = this.options
     const total = review.rows.length
     try {
-      crashLog.setDir(dirname(review.logPath))
+      crashLog.setDir((await loadConfig(this.options.configPath)).logsPath)
       crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(review.logPath), total, logPath: review.logPath })
       const results = await undoRows(review.rows, {
         onRow: (row, index) => {

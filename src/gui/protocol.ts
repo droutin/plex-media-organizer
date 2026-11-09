@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ConfigDraft } from '../core/configFields.ts'
-import type { UnfinishedRun } from '../core/crashLog.ts'
+import { unfinishedRunSchema } from '../core/unfinishedRun.ts'
 import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
 import type { PlanItemDetail } from '../core/planDetail.ts'
 import type { PlanItem } from '../core/planItems.ts'
@@ -203,18 +203,8 @@ export type RunLogEntry = z.infer<typeof runLogEntrySchema>
 /** What the menu shows on start: a run that never finished and where errors are written. */
 export const statusSchema = z.object({
   errorsLogPath: z.string(),
-  unfinishedRun: z
-    // The browser bundle may not import core/crashLog.ts (node:fs), so its schema is mirrored here and checked by `satisfies`.
-    .object({
-      kind: z.enum(['run', 'undo']),
-      label: z.string(),
-      runId: z.string(),
-      total: z.number(),
-      logPath: z.string(),
-      startedAt: z.string(),
-    })
-    .nullable(),
-}) satisfies z.ZodType<{ errorsLogPath: string; unfinishedRun: UnfinishedRun | null }>
+  unfinishedRun: unfinishedRunSchema.nullable(),
+})
 export type Status = z.infer<typeof statusSchema>
 
 export const configStateSchema = z.object({ exists: z.boolean(), draft: configDraftSchema })

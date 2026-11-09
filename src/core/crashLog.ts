@@ -1,29 +1,14 @@
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formatWithOptions } from 'node:util'
-import { z } from 'zod'
+import { unfinishedRunSchema, type CrashLogRun, type UnfinishedRun } from './unfinishedRun.ts'
 
 export const CRASH_LOG_FILE = 'plexorg-errors.log'
 const UNFINISHED_RUN_FILE = 'plexorg-unfinished-run.json'
 
 export type CrashLogLevel = 'ERROR' | 'WARN' | 'INFO'
 
-/**
- * A run the crash log follows. `kind: 'undo'` is a Vrátiť beh run: its `logPath` is the log it undoes,
- * which does not show what the undo itself already did.
- */
-export const crashLogRunSchema = z.object({
-  kind: z.enum(['run', 'undo']),
-  label: z.string(),
-  runId: z.string(),
-  total: z.number(),
-  logPath: z.string(),
-})
-export type CrashLogRun = z.infer<typeof crashLogRunSchema>
-
-/** A run that started and never reached its end, read back from its marker file. */
-export const unfinishedRunSchema = crashLogRunSchema.extend({ startedAt: z.string() })
-export type UnfinishedRun = z.infer<typeof unfinishedRunSchema>
+export type { CrashLogRun, UnfinishedRun } from './unfinishedRun.ts'
 
 /**
  * Appends errors and run milestones to `plexorg-errors.log`, synchronously, so an entry survives the
@@ -97,21 +82,26 @@ export function createCrashLog(
   }
 }
 
-/** Reads the marker of a run that never finished and removes it, so the next start does not report it again. */
-export function takeUnfinishedRun(dir: string): UnfinishedRun | null {
+/**
+ * Reads the marker of a run that never finished and removes it, so the next start does not report it
+ * again. A marker it cannot read or understand goes to `report` and counts as none: the menu must load.
+ */
+export function takeUnfinishedRun(dir: string, report: (message: string, error: unknown) => void): UnfinishedRun | null {
   const path = join(dir, UNFINISHED_RUN_FILE)
   let text: string
   try {
     text = readFileSync(path, 'utf8')
+    rmSync(path, { force: true })
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
-    throw error
+    report(`Značka nedokončeného behu ${path} sa nedá prečítať.`, error)
+    return null
   }
-  rmSync(path, { force: true })
-  // A marker cut off by a hard kill, or one from another version, says nothing reliable;
-  // the errors log still has the run's start.
+  // A marker cut off by a hard kill says nothing reliable; the errors log still has the run's start.
   const parsed = unfinishedRunSchema.safeParse(parseJson(text))
-  return parsed.success ? parsed.data : null
+  if (parsed.success) return parsed.data
+  report(`Značka nedokončeného behu ${path} je poškodená, zahodená.`, parsed.error)
+  return null
 }
 
 /** Keeps `target` printing as before and also appends every error and warning to the crash log. */

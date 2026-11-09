@@ -3,11 +3,14 @@ import { Box, Text, useInput } from 'ink'
 import SelectInput from 'ink-select-input'
 import { listRunLogs, readRunLog } from '../../core/csvLog.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
+import type { CrashLog } from '../../core/crashLog.ts'
+import { statusCountsText } from '../../core/planSummary.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from '../../core/undoRun.ts'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
 
 export interface UndoPickerProps {
   logsPath: string
+  crashLog: CrashLog
   onExit: () => void
 }
 
@@ -24,7 +27,7 @@ type Stage =
   | { kind: 'applying'; undoRows: UndoRow[]; index: number }
   | { kind: 'done'; undoRows: UndoRow[] }
 
-export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
+export function UndoPicker({ logsPath, crashLog, onExit }: UndoPickerProps) {
   const [stage, setStage] = useState<Stage>({ kind: 'loading' })
 
   useEffect(() => {
@@ -51,16 +54,19 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
     setStage({ kind: 'preview', logPath, undoRows: buildUndoPlan(rows), retainedTagWrites: countRetainedTagWrites(rows) })
   }
 
-  async function runUndo(rowsToUndo: UndoRow[]) {
+  async function runUndo(logPath: string, rowsToUndo: UndoRow[]) {
     setStage({ kind: 'applying', undoRows: rowsToUndo, index: 0 })
     const progress = [...rowsToUndo]
+    crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(logPath), total: rowsToUndo.length, logPath })
     const results = await undoRows(rowsToUndo, {
       onRow: (row, index) => {
         progress[index] = row
+        crashLog.runStep(index + 1)
         setStage({ kind: 'applying', undoRows: [...progress], index: index + 1 })
       },
       shouldStop: () => false,
     })
+    crashLog.runFinished(statusCountsText(results))
     setStage({ kind: 'done', undoRows: results })
   }
 
@@ -104,7 +110,7 @@ export function UndoPicker({ logsPath, onExit }: UndoPickerProps) {
         {reversibleCount === 0 ? (
           <Text dimColor>Niet čo vrátiť. Stlač akúkoľvek klávesu pre návrat.</Text>
         ) : (
-          <ConfirmGate word="UNDO" onConfirm={() => void runUndo(stage.undoRows)} onCancel={onExit} />
+          <ConfirmGate word="UNDO" onConfirm={() => void runUndo(stage.logPath, stage.undoRows)} onCancel={onExit} />
         )}
       </Box>
     )

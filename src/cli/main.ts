@@ -147,7 +147,7 @@ async function runDebugPlan(configPath: string): Promise<void> {
 async function runUndo(configPath: string): Promise<void> {
   const config = await loadConfig(configPath)
   const { waitUntilExit, unmount } = render(
-    React.createElement(UndoPicker, { logsPath: config.logsPath, onExit: () => unmount() }),
+    React.createElement(UndoPicker, { logsPath: config.logsPath, crashLog, onExit: () => unmount() }),
   )
   await waitUntilExit()
 }
@@ -308,7 +308,7 @@ async function followCrashLogTo(configPath: string): Promise<void> {
   try {
     crashLog.setDir((await loadConfig(configPath)).logsPath)
   } catch (error) {
-    console.warn(`Config sa nenačítal; chyby idú do ${dirname(configPath)}.`, error)
+    console.warn(`Config sa nenačítal; chyby idú do ${crashLog.path()}.`, error)
   }
 }
 
