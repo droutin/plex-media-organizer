@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { CONFIG_FIELDS, type ConfigDraft, type ConfigField } from '../../../core/configFields.ts'
+import { CONFIG_FIELDS, CONFIG_SECTIONS, type ConfigDraft, type ConfigField } from '../../../core/configFields.ts'
 import { getConfig, saveConfig } from '../api.ts'
 
 export interface SettingsFormProps {
@@ -46,16 +46,21 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
   return (
     <form className="card settings" onSubmit={(event) => void submit(event)}>
       <h2>Nastavenia</h2>
-      {firstRun && <p className="notice">Konfigurácia ešte neexistuje. Ulož nastavenia a pokračuj.</p>}
-      {CONFIG_FIELDS.map((field) => (
-        <FieldInput key={field.key} field={field} draft={draft} onChange={setDraft} />
+      {firstRun && <p className="notice">Pred prvým behom skontroluj priečinky a ulož nastavenia.</p>}
+      {CONFIG_SECTIONS.map((section) => (
+        <fieldset key={section}>
+          <legend>{section}</legend>
+          {CONFIG_FIELDS.filter((field) => field.section === section).map((field) => (
+            <FieldInput key={field.key} field={field} draft={draft} onChange={setDraft} />
+          ))}
+        </fieldset>
       ))}
       <div className="actions">
-        <button type="submit" className="primary" disabled={saving}>
-          Uložiť
-        </button>
         <button type="button" onClick={onBack} disabled={saving}>
-          Späť
+          Zrušiť
+        </button>
+        <button type="submit" className="primary" disabled={saving}>
+          {firstRun ? 'Uložiť a pokračovať' : 'Uložiť'}
         </button>
       </div>
     </form>
@@ -72,6 +77,12 @@ function FieldInput({
   onChange: (next: ConfigDraft) => void
 }) {
   const id = `config-${field.key}`
+  const hintId = field.hint === undefined ? undefined : `${id}-hint`
+  const hint = field.hint === undefined ? null : (
+    <span id={hintId} className="field-hint">
+      {field.hint}
+    </span>
+  )
   switch (field.kind) {
     case 'text':
       return (
@@ -80,16 +91,24 @@ function FieldInput({
           <input
             id={id}
             type="text"
+            aria-describedby={hintId}
             value={draft[field.key]}
             onChange={(event) => onChange({ ...draft, [field.key]: event.target.value })}
           />
+          {hint}
         </div>
       )
     case 'number':
       return (
         <div className="field">
           <label htmlFor={id}>{field.label}</label>
-          <NumberInput id={id} value={draft[field.key]} onCommit={(value) => onChange({ ...draft, [field.key]: value })} />
+          <NumberInput
+            id={id}
+            describedBy={hintId}
+            value={draft[field.key]}
+            onCommit={(value) => onChange({ ...draft, [field.key]: value })}
+          />
+          {hint}
         </div>
       )
     case 'select':
@@ -110,6 +129,7 @@ function FieldInput({
               </option>
             ))}
           </select>
+          {hint}
         </div>
       )
     case 'boolean':
@@ -119,22 +139,35 @@ function FieldInput({
             <input
               id={id}
               type="checkbox"
+              aria-describedby={hintId}
               checked={draft[field.key]}
               onChange={(event) => onChange({ ...draft, [field.key]: event.target.checked })}
             />
             <span>{field.label}</span>
           </label>
+          {hint}
         </div>
       )
   }
 }
 
 /** Keeps the last valid number while the text is empty or not a number, and restores it on blur. */
-function NumberInput({ id, value, onCommit }: { id: string; value: number; onCommit: (value: number) => void }) {
+function NumberInput({
+  id,
+  describedBy,
+  value,
+  onCommit,
+}: {
+  id: string
+  describedBy: string | undefined
+  value: number
+  onCommit: (value: number) => void
+}) {
   const [text, setText] = useState(String(value))
   return (
     <input
       id={id}
+      aria-describedby={describedBy}
       type="number"
       value={text}
       onChange={(event) => {

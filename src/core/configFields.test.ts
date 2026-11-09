@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { CONFIG_FIELDS, DEFAULT_CONFIG_DRAFT } from './configFields.ts'
+import { CONFIG_FIELDS, CONFIG_SECTIONS, DEFAULT_CONFIG_DRAFT } from './configFields.ts'
 
 describe('CONFIG_FIELDS', () => {
   test('covers every draft key exactly once except the cache path the wizard never asks for', () => {
@@ -15,5 +15,10 @@ describe('CONFIG_FIELDS', () => {
       'Movies',
       'TV',
     ])
+  })
+
+  test('keeps the fields of each section together, sections in form order', () => {
+    const sectionRuns = CONFIG_FIELDS.map((field) => field.section).filter((section, index, all) => section !== all[index - 1])
+    expect(sectionRuns).toEqual([...CONFIG_SECTIONS])
   })
 })

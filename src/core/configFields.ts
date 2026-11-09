@@ -33,8 +33,15 @@ export type BooleanConfigKey = {
   [K in keyof ConfigDraft]: ConfigDraft[K] extends boolean ? K : never
 }[keyof ConfigDraft]
 
-/** One editable setting with the Slovak prompt shown for it; kind decides the input control. */
-export type ConfigField =
+/** Groups of settings, in the order the GUI form shows them. */
+export const CONFIG_SECTIONS = ['Priečinky', 'Rozpoznávanie', 'TMDb a metadáta'] as const
+export type ConfigSection = (typeof CONFIG_SECTIONS)[number]
+
+/**
+ * One editable setting: `label` is the Slovak prompt both wizards show, `hint` an optional explanation
+ * under it in the GUI; kind decides the input control.
+ */
+export type ConfigField = (
   | { kind: 'text'; key: TextConfigKey; label: string }
   | { kind: 'number'; key: 'minimumVideoSizeMB'; label: string }
   | {
@@ -44,6 +51,7 @@ export type ConfigField =
       options: readonly { label: string; value: ConfigDraft['contentType'] }[]
     }
   | { kind: 'boolean'; key: BooleanConfigKey; label: string }
+) & { section: ConfigSection; hint?: string }
 
 /** Values a fresh config starts from before any file is loaded. */
 export const DEFAULT_CONFIG_DRAFT: ConfigDraft = {
@@ -77,39 +85,94 @@ export const CONTENT_TYPE_OPTIONS: readonly { label: string; value: ConfigDraft[
   { label: 'Iba seriály', value: 'TV' },
 ]
 
-/** Every editable setting in the order the wizards ask for it. */
+/** Every editable setting in the order the wizards ask for it; each section's fields stay together. */
 export const CONFIG_FIELDS: readonly ConfigField[] = [
-  { kind: 'text', key: 'sourcePath', label: 'Zdrojový priečinok (kam padajú stiahnuté súbory)' },
-  { kind: 'text', key: 'moviesPath', label: 'Priečinok pre filmy' },
-  { kind: 'text', key: 'tvShowsPath', label: 'Priečinok pre seriály' },
-  { kind: 'text', key: 'unmatchedPath', label: 'Priečinok pre nerozpoznané súbory (prázdne = žiadny)' },
-  { kind: 'text', key: 'logsPath', label: 'Priečinok pre CSV logy' },
+  { section: 'Priečinky', kind: 'text', key: 'sourcePath', label: 'Zdrojový priečinok', hint: 'Sem padajú stiahnuté súbory.' },
+  { section: 'Priečinky', kind: 'text', key: 'moviesPath', label: 'Priečinok filmov' },
+  { section: 'Priečinky', kind: 'text', key: 'tvShowsPath', label: 'Priečinok seriálov' },
   {
-    kind: 'select',
-    key: 'contentType',
-    label: 'Typ obsahu',
-    options: CONTENT_TYPE_OPTIONS,
+    section: 'Priečinky',
+    kind: 'text',
+    key: 'unmatchedPath',
+    label: 'Priečinok nerozpoznaných súborov',
+    hint: 'Prázdne pole znamená, že nerozpoznané súbory ostanú na mieste.',
   },
-  { kind: 'boolean', key: 'includeSidecars', label: 'Presúvať titulky a sidecar súbory?' },
-  { kind: 'boolean', key: 'includeExactArtworkSidecars', label: 'Presúvať aj presne pomenované .nfo/.jpg/.png?' },
-  { kind: 'boolean', key: 'keepQualityTags', label: 'Zachovať tagy kvality (1080p, x264, ...) v názve?' },
-  { kind: 'boolean', key: 'skipSamples', label: 'Preskočiť malé "sample" súbory?' },
+  { section: 'Priečinky', kind: 'text', key: 'logsPath', label: 'Priečinok logov', hint: 'Z logov sa dá beh vrátiť.' },
   {
+    section: 'Priečinky',
+    kind: 'boolean',
+    key: 'removeEmptyFolders',
+    label: 'Po usporiadaní zmazať prázdne priečinky v zdroji',
+  },
+  { section: 'Rozpoznávanie', kind: 'select', key: 'contentType', label: 'Typ obsahu', options: CONTENT_TYPE_OPTIONS },
+  { section: 'Rozpoznávanie', kind: 'boolean', key: 'includeSidecars', label: 'Presúvať titulky a ďalšie súbory k videu' },
+  {
+    section: 'Rozpoznávanie',
+    kind: 'boolean',
+    key: 'includeExactArtworkSidecars',
+    label: 'Presúvať aj .nfo, .jpg a .png s rovnakým názvom ako video',
+  },
+  {
+    section: 'Rozpoznávanie',
+    kind: 'boolean',
+    key: 'keepQualityTags',
+    label: 'Ponechať v názve kvalitu',
+    hint: 'Napríklad [1080p WEBRip x264].',
+  },
+  { section: 'Rozpoznávanie', kind: 'boolean', key: 'skipSamples', label: 'Preskočiť ukážky (sample)' },
+  {
+    section: 'Rozpoznávanie',
     kind: 'number',
     key: 'minimumVideoSizeMB',
-    label: 'Minimálna veľkosť videa v MB (pod ňou sa sample preskočí)',
+    label: 'Minimálna veľkosť videa v MB',
+    hint: 'Menšie videá sa berú ako ukážky.',
   },
-  { kind: 'boolean', key: 'moveUnmatched', label: 'Presúvať nerozpoznané súbory do Unmatched priečinka?' },
-  { kind: 'boolean', key: 'removeEmptyFolders', label: 'Po apply zmazať prázdne priečinky v zdroji?' },
-  { kind: 'boolean', key: 'enableOnlineLookup', label: 'Hľadať anglické názvy, roky a názvy epizód online cez TMDb?' },
   {
+    section: 'Rozpoznávanie',
+    kind: 'boolean',
+    key: 'moveUnmatched',
+    label: 'Presúvať nerozpoznané súbory do priečinka nerozpoznaných',
+  },
+  {
+    section: 'TMDb a metadáta',
+    kind: 'boolean',
+    key: 'enableOnlineLookup',
+    label: 'Hľadať názvy, roky a názvy epizód na TMDb',
+  },
+  {
+    section: 'TMDb a metadáta',
     kind: 'text',
     key: 'tmdbApiKey',
-    label: 'TMDb API kľúč (zadarmo na themoviedb.org; nechaj prázdne na vypnutie)',
+    label: 'TMDb API kľúč',
+    hint: 'Zadarmo na themoviedb.org. Prázdne pole vypne hľadanie online.',
   },
-  { kind: 'boolean', key: 'writeFileTags', label: 'Zapisovať metadáta z TMDb priamo do MKV/MP4 (Windows Details)?' },
-  { kind: 'boolean', key: 'embedCoverArt', label: 'Vložiť do MKV aj obal (cover)?' },
-  { kind: 'text', key: 'mkvToolNixPath', label: 'Priečinok MKVToolNix (mkvpropedit.exe, mkvmerge.exe)' },
-  { kind: 'boolean', key: 'writeNfo', label: 'Vytvárať .nfo súbory (Kodi, Jellyfin, Plex NFO agent)?' },
-  { kind: 'boolean', key: 'downloadArtwork', label: 'Sťahovať poster.jpg, fanart.jpg a postery sezón?' },
+  {
+    section: 'TMDb a metadáta',
+    kind: 'boolean',
+    key: 'writeFileTags',
+    label: 'Zapisovať metadáta do MKV a MP4',
+    hint: 'Uvidíš ich vo Windows vo Vlastnostiach súboru.',
+  },
+  { section: 'TMDb a metadáta', kind: 'boolean', key: 'embedCoverArt', label: 'Vložiť do MKV aj obal' },
+  {
+    section: 'TMDb a metadáta',
+    kind: 'text',
+    key: 'mkvToolNixPath',
+    label: 'Priečinok MKVToolNix',
+    hint: 'Musí obsahovať mkvpropedit.exe a mkvmerge.exe.',
+  },
+  {
+    section: 'TMDb a metadáta',
+    kind: 'boolean',
+    key: 'writeNfo',
+    label: 'Vytvárať .nfo súbory',
+    hint: 'Pre Kodi, Jellyfin a Plex s NFO agentom.',
+  },
+  {
+    section: 'TMDb a metadáta',
+    kind: 'boolean',
+    key: 'downloadArtwork',
+    label: 'Sťahovať plagáty a pozadia',
+    hint: 'poster.jpg, fanart.jpg a plagáty sezón.',
+  },
 ]
