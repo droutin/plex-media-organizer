@@ -113,6 +113,16 @@ describe('parseTvEpisode', () => {
     expect(result?.targetBaseName).not.toContain('ITA')
     expect(result?.targetBaseName).not.toContain('ENG')
   })
+
+  test('leaves the episode title out when only release tags follow the episode code', () => {
+    const result = parseTvEpisode(
+      file({ baseName: 'Zradci.S03E01.1080p.WEBRip.x264-ZNEX' }),
+      'C:\\Inbox',
+      true,
+      { title: 'Zrádci', year: 2024 },
+    )
+    expect(result?.targetBaseName).toBe('Zrádci (2024) - S03E01 [1080p WEBRip x264]')
+  })
 })
 
 describe('parseTvEpisode with a TMDb override', () => {

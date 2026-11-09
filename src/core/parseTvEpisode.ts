@@ -105,7 +105,7 @@ export function parseTvEpisode(
   if (override?.episodeTitle && override.episodeTitle.trim() !== '') {
     episodeTitle = override.episodeTitle.trim()
   } else {
-    episodeTitle = removeReleaseNoise((match.groups.after ?? '').replace(/^[\s._-]+|[\s._-]+$/g, ''))
+    episodeTitle = removeReleaseNoise(match.groups.after ?? '').replace(/^[\s._-]+|[\s._-]+$/g, '')
     if (episodeTitle === 'Unknown') episodeTitle = ''
   }
 
