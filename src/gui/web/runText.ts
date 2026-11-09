@@ -11,6 +11,15 @@ export function isItemExcluded(item: PlanItem, excludedSources: ReadonlySet<stri
   return item.sources.every((source) => excludedSources.has(source))
 }
 
+/** An item with no planned step runs nothing, so there is nothing to leave out. */
+export function canExclude(item: PlanItem): boolean {
+  return item.steps.length > 0
+}
+
+export function countExcludedItems(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): number {
+  return items.filter((item) => canExclude(item) && isItemExcluded(item, excludedSources)).length
+}
+
 /** Planned steps of the items still in the run, summed per step, in first-seen order. */
 export function countPlannedSteps(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): Steps {
   const totals = new Map<Steps[number]['action'], number>()

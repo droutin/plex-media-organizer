@@ -64,6 +64,7 @@ const planItemSchema = z.object({
   folder: z.string(),
   status: planStatusSchema,
   reason: z.string(),
+  notes: z.array(z.string()),
   steps: z.array(z.object({ action: planActionSchema, count: z.number() })),
   sources: z.array(z.string()),
 }) satisfies z.ZodType<PlanItem>

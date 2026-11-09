@@ -7,12 +7,14 @@ import { fileName } from '../runText.ts'
 
 export interface PlanDetailPanelProps {
   source: string
+  /** Whether the clicked plan item is left out of the run; the detail's own video row may belong to another item. */
+  itemExcluded: boolean
   excludedSources: ReadonlySet<string>
   onClose: () => void
   onError: (error: unknown) => void
 }
 
-export function PlanDetailPanel({ source, excludedSources, onClose, onError }: PlanDetailPanelProps) {
+export function PlanDetailPanel({ source, itemExcluded, excludedSources, onClose, onError }: PlanDetailPanelProps) {
   const [detail, setDetail] = useState<PlanItemDetail | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const latest = useRef({ onClose, onError })
@@ -53,7 +55,7 @@ export function PlanDetailPanel({ source, excludedSources, onClose, onError }: P
           Zavrieť
         </button>
       </header>
-      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excludedSources={excludedSources} />}
+      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excluded={itemExcluded} excludedSources={excludedSources} />}
     </aside>
   )
 }
@@ -67,16 +69,23 @@ interface ImageCardProps {
   reason: string
 }
 
-function DetailBody({ detail, excludedSources }: { detail: PlanItemDetail; excludedSources: ReadonlySet<string> }) {
+function DetailBody({
+  detail,
+  excluded,
+  excludedSources,
+}: {
+  detail: PlanItemDetail
+  excluded: boolean
+  excludedSources: ReadonlySet<string>
+}) {
   const { tags } = detail
-  const excluded = excludedSources.has(detail.row.source)
   const cover =
     tags?.container === 'MKV' && tags.coverUrl !== null
       ? { src: tags.coverUrl, status: tags.status, reason: tags.reason }
       : null
   return (
     <>
-      {excluded && <p className="notice">Vynechané z behu: kroky tohto videa sa nespravia. Pri obrázkoch a titulkoch nižšie je označené, ktoré sa vynechajú.</p>}
+      {excluded && <p className="notice">Vynechané z behu: kroky tejto položky sa nespravia. Pri obrázkoch a titulkoch nižšie je označené, ktoré sa vynechajú.</p>}
       <section>
         <h3>Názov</h3>
         <p>

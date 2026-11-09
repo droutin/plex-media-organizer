@@ -52,6 +52,7 @@ describe('NDJSON events', () => {
             folder: 'Žltý kôň (2020)',
             status: 'Planned',
             reason: 'Žiadny konflikt',
+            notes: [],
             steps: [{ action: 'Move', count: 1 }],
             sources: [slovakRow.source],
           },

@@ -82,7 +82,7 @@ describe('buildPlanItems', () => {
     const rows = episode('S03E01')
     rows[1] = { ...rows[1]!, status: 'Conflict', reason: 'Cieľ už existuje.' }
     const [item] = buildPlanItems(rows, roots)
-    expect(item).toMatchObject({ status: 'Conflict', reason: 'Cieľ už existuje.' })
+    expect(item).toMatchObject({ status: 'Conflict', reason: 'Cieľ už existuje.', notes: [] })
     expect(item?.steps).toEqual([
       { action: 'Move', count: 1 },
       { action: 'WriteNfo', count: 1 },
@@ -90,12 +90,18 @@ describe('buildPlanItems', () => {
   })
 
   test('shows a video already in place as such when its other steps are only skipped', () => {
-    const source = `${show}\Season 03\Zrádci (2024) - S03E01.mkv`
+    const source = `${show}\\Season 03\\Zrádci (2024) - S03E01.mkv`
     const rows = [
       row({ mode: 'Tag', action: 'None', source, destination: source, status: 'AlreadyCorrect', reason: 'Už je na mieste.' }),
       row({ mode: 'Tag', action: 'WriteNfo', source, destination: source.replace('.mkv', '.nfo'), status: 'Skipped', reason: 'Už existuje.', videoSources: [source] }),
     ]
-    expect(buildPlanItems(rows, roots)[0]).toMatchObject({ status: 'AlreadyCorrect', reason: 'Už je na mieste.' })
+    expect(buildPlanItems(rows, roots)[0]).toMatchObject({ status: 'AlreadyCorrect', reason: 'Už je na mieste.', notes: ['Už existuje.'] })
+  })
+
+  test('keeps the reason of a planned item to its video row and leaves artwork notes out', () => {
+    const owners = [`${inbox}\a.mkv`, `${inbox}\b.mkv`]
+    const rows = [...episode('S03E01'), ...showFolderRows(owners).map((artwork) => ({ ...artwork, reason: 'Obrázok z TMDb.' }))]
+    expect(buildPlanItems(rows, roots).map((item) => item.reason)).toEqual(['TMDb: názov doplnený online.', ''])
   })
 
   test('keeps a file with no video of its own as a standalone item with the full target folder', () => {
@@ -111,6 +117,7 @@ describe('buildPlanItems', () => {
         folder: 'D:\\Unmatched',
         status: 'NeedsReview',
         reason: 'Nerozpoznané.',
+        notes: [],
         steps: [],
         sources: [`${inbox}\\random.mkv`],
       },

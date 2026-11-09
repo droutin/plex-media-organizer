@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanRowView } from '../protocol.ts'
 import {
+  canExclude,
+  countExcludedItems,
   countPlannedSteps,
   emptyPlanText,
   itemCountLabel,
@@ -23,6 +25,7 @@ function item(overrides: Partial<PlanItem>): PlanItem {
     folder: 'A (2020)',
     status: 'Planned',
     reason: '',
+    notes: [],
     steps: [{ action: 'Move', count: 1 }],
     sources: ['C:\\Inbox\\a.mkv'],
     ...overrides,
@@ -54,6 +57,20 @@ describe('countPlannedSteps', () => {
       { action: 'WriteTags', count: 1 },
       { action: 'MoveSidecar', count: 1 },
     ])
+  })
+})
+
+describe('canExclude', () => {
+  test('offers exclusion only for an item that runs a step', () => {
+    expect(canExclude(item({}))).toBe(true)
+    expect(canExclude(item({ status: 'NeedsReview', steps: [] }))).toBe(false)
+  })
+})
+
+describe('countExcludedItems', () => {
+  test('counts left-out items that would have run something', () => {
+    const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b'], steps: [] })]
+    expect(countExcludedItems(items, new Set(['a', 'b']))).toBe(1)
   })
 })
 
@@ -149,15 +166,15 @@ describe('undoHint', () => {
 })
 
 describe('emptyPlanText', () => {
-  const folders = { sourcePath: 'D:\Inbox', moviesPath: 'D:\Movies', tvShowsPath: 'D:\Series' }
+  const folders = { sourcePath: 'D:\\Inbox', moviesPath: 'D:\\Movies', tvShowsPath: 'D:\\Series' }
 
   test('names the source folder for a run that moves files', () => {
-    expect(emptyPlanText('Apply', folders)).toBe('V priečinku D:\Inbox sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
+    expect(emptyPlanText('Apply', folders)).toBe('V priečinku D:\\Inbox sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
   })
 
   test('names the library folders for a metadata run', () => {
     expect(emptyPlanText('Tag', folders)).toBe(
-      'V priečinkoch D:\Movies a D:\Series sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.',
+      'V priečinkoch D:\\Movies a D:\\Series sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.',
     )
   })
 

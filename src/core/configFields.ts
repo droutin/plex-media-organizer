@@ -53,6 +53,11 @@ export type ConfigField = (
   | { kind: 'boolean'; key: BooleanConfigKey; label: string }
 ) & { section: ConfigSection; hint?: string }
 
+/** How a terminal wizard asks for a field: a yes/no setting as a question, a value after a colon. */
+export function fieldPrompt(field: ConfigField): { prompt: string; hint: string | null } {
+  return { prompt: `${field.label}${field.kind === 'boolean' ? '?' : ':'}`, hint: field.hint ?? null }
+}
+
 /** Values a fresh config starts from before any file is loaded. */
 export const DEFAULT_CONFIG_DRAFT: ConfigDraft = {
   sourcePath: '.\\inbox',

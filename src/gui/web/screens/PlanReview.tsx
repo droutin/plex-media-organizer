@@ -7,6 +7,8 @@ import { closePlan, getConfig } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { MODE_LABELS, STATUS_LABELS } from '../labels.ts'
 import {
+  canExclude,
+  countExcludedItems,
   countPlannedSteps,
   emptyPlanText,
   isItemExcluded,
@@ -46,13 +48,13 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
   const [excludedSources, setExcludedSources] = useState<ReadonlySet<string>>(EMPTY_SET)
   const [confirming, setConfirming] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const [detailSource, setDetailSource] = useState<string | null>(null)
+  const [detailItem, setDetailItem] = useState<PlanItem | null>(null)
   const canWrite = mode !== 'Preview'
   const visibleItems = filterByStatus(items, filter)
   const emptyFolders = useEmptyPlanFolders(items.length === 0)
   const plannedSteps = countPlannedSteps(items, excludedSources)
   const includedItems = items.filter((item) => item.steps.length > 0 && !isItemExcluded(item, excludedSources))
-  const excludedCount = items.filter((item) => item.steps.length > 0 && isItemExcluded(item, excludedSources)).length
+  const excludedCount = countExcludedItems(items, excludedSources)
 
   function toggleExclude(item: PlanItem) {
     setExcludedSources((current) => {
@@ -68,7 +70,7 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
 
   async function leave(then: () => void) {
     setLeaving(true)
-    setDetailSource(null)
+    setDetailItem(null)
     try {
       await closePlan()
       then()
@@ -136,20 +138,19 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
           </thead>
           <tbody>
             {visibleItems.map((item) => {
-              const excluded = isItemExcluded(item, excludedSources)
+              const excluded = canExclude(item) && isItemExcluded(item, excludedSources)
               return (
                 <tr
                   key={item.key}
                   className={excluded ? 'excluded' : undefined}
                   onClick={() => {
                     // The session is saving the preview log while leaving and rejects detail requests.
-                    if (!leaving) setDetailSource(item.key)
+                    if (!leaving) setDetailItem(item)
                   }}
                 >
                   {canWrite && (
                     <td className="col-include" onClick={(event) => event.stopPropagation()}>
-                      {/* An item with no planned step runs nothing, so there is nothing to leave out. */}
-                      {item.steps.length > 0 && (
+                      {canExclude(item) && (
                         <input
                           type="checkbox"
                           checked={!excluded}
@@ -165,7 +166,13 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
                     </button>
                     {item.kind === 'folder' && <div className="muted small">spoločné pre všetky epizódy</div>}
                     {item.kind !== 'folder' && item.from !== item.name && <div className="muted small">z {item.from}</div>}
-                    {item.reason !== '' && <div className="muted small">{item.reason}</div>}
+                    {[item.reason, ...item.notes]
+                      .filter((text) => text !== '')
+                      .map((text) => (
+                        <div key={text} className="muted small">
+                          {text}
+                        </div>
+                      ))}
                   </td>
                   <td className="path" title={item.folder}>
                     {item.folder}
@@ -191,7 +198,7 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
             disabled={leaving || includedItems.length === 0}
             onClick={() => {
               // Both the panel and the modal close on Esc; only one may be open.
-              setDetailSource(null)
+              setDetailItem(null)
               setConfirming(true)
             }}
           >
@@ -199,11 +206,12 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
           </button>
         )}
       </div>
-      {detailSource !== null && (
+      {detailItem !== null && (
         <PlanDetailPanel
-          source={detailSource}
+          source={detailItem.key}
+          itemExcluded={canExclude(detailItem) && isItemExcluded(detailItem, excludedSources)}
           excludedSources={excludedSources}
-          onClose={() => setDetailSource(null)}
+          onClose={() => setDetailItem(null)}
           onError={onError}
         />
       )}
@@ -231,12 +239,12 @@ function useEmptyPlanFolders(empty: boolean): ConfigDraft | null {
   useEffect(() => {
     if (!empty) return
     let cancelled = false
-    // Without the folders the message speaks of them in general; a failed load is not worth a banner.
+    // Without the folders the message speaks of them in general, so a failed load only warns.
     getConfig().then(
       (state) => {
         if (!cancelled) setDraft(state.draft)
       },
-      () => {},
+      (error: unknown) => console.warn('Nastavenia pre prázdny plán sa nenačítali.', error),
     )
     return () => {
       cancelled = true

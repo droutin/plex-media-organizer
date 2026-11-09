@@ -14,6 +14,8 @@ export interface PlanItem {
   folder: string
   status: PlanStatus
   reason: string
+  /** Reasons of the item's other rows that will not run as planned, each once. */
+  notes: string[]
   steps: Array<{ action: PlanAction; count: number }>
   sources: string[]
 }
@@ -25,6 +27,8 @@ const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(
 const STATUS_SEVERITY: readonly PlanStatus[] = [
   'Conflict', 'Failed', 'NeedsReview', 'Planned', 'Moved', 'Written', 'Removed', 'AlreadyCorrect', 'Skipped',
 ]
+
+const NOTE_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Conflict', 'Failed', 'NeedsReview', 'Skipped'])
 
 const STEP_ORDER: readonly PlanAction[] = [
   'Move', 'MoveUnmatched', 'MoveSidecar', 'WriteTags', 'WriteNfo', 'SaveArtwork', 'RemoveDirectory',
@@ -55,8 +59,9 @@ export function buildPlanItems(rows: readonly PlanRow[], libraryRoots: readonly 
 function groupKey(row: PlanRow, videos: ReadonlySet<string>): string {
   if (isAnchor(row)) return keyOf(row.source)
   const owners = row.videoSources ?? []
-  const owner = owners.length === 1 ? keyOf(owners[0]!) : null
-  return owner !== null && videos.has(owner) ? owner : keyOf(row.source)
+  const [owner] = owners
+  const ownerKey = owners.length === 1 && owner !== undefined ? keyOf(owner) : null
+  return ownerKey !== null && videos.has(ownerKey) ? ownerKey : keyOf(row.source)
 }
 
 // Same normalization as samePath, so one key stands for every spelling of a path.
@@ -69,6 +74,9 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
   const first = anchor ?? group[0]!
   const status = STATUS_SEVERITY.find((candidate) => group.some((row) => row.status === candidate)) ?? first.status
   const kind: PlanItemKind = anchor ? 'video' : (first.videoSources?.length ?? 0) > 1 ? 'folder' : 'other'
+  // A planned item explains itself by its video row; artwork reasons only repeat the step name.
+  const reason =
+    status === 'Planned' ? (anchor?.reason ?? '') : ([first, ...group].find((row) => row.status === status)?.reason ?? '')
   const target = anchor ? videoPath(anchor) : kind === 'folder' ? first.source : first.destination || first.source
   return {
     key: first.source,
@@ -77,7 +85,10 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
     from: basename(first.source),
     folder: shortFolder(kind === 'folder' ? target : dirname(target), libraryRoots),
     status,
-    reason: [first, ...group].find((row) => row.status === status)?.reason ?? first.reason,
+    reason,
+    notes: [...new Set(group.filter((row) => NOTE_STATUSES.has(row.status) && row.reason !== '').map((row) => row.reason))].filter(
+      (note) => note !== reason,
+    ),
     steps: stepsOf(group),
     sources: [...new Set(group.map((row) => row.source))],
   }

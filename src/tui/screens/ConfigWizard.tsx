@@ -3,7 +3,7 @@ import { Box, Text } from 'ink'
 import TextInput from 'ink-text-input'
 import SelectInput from 'ink-select-input'
 import { loadConfigDraft, saveConfigDraft } from '../../core/configDraft.ts'
-import { CONFIG_FIELDS, type ConfigDraft } from '../../core/configFields.ts'
+import { CONFIG_FIELDS, fieldPrompt, type ConfigDraft, type ConfigField } from '../../core/configFields.ts'
 
 const YES_NO_OPTIONS = [
   { label: 'Áno', value: 'true' },
@@ -43,8 +43,7 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
     const currentValue = textValue === '' ? String(draft[step.key]) : textValue
     return (
       <Box flexDirection="column">
-        <Text>{step.label}:</Text>
-        {step.hint !== undefined && <Text dimColor>{step.hint}</Text>}
+        <StepPrompt field={step} />
         <TextInput
           value={currentValue}
           onChange={setTextValue}
@@ -69,8 +68,7 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
     )
     return (
       <Box flexDirection="column">
-        <Text>{step.label}:</Text>
-        {step.hint !== undefined && <Text dimColor>{step.hint}</Text>}
+        <StepPrompt field={step} />
         <SelectInput
           items={[...step.options]}
           initialIndex={initialIndex}
@@ -82,13 +80,22 @@ export function ConfigWizard({ configPath, onDone }: ConfigWizardProps) {
 
   return (
     <Box flexDirection="column">
-      <Text>{step.label}?</Text>
-      {step.hint !== undefined && <Text dimColor>{step.hint}</Text>}
+      <StepPrompt field={step} />
       <SelectInput
         items={YES_NO_OPTIONS}
         initialIndex={draft[step.key] ? 0 : 1}
         onSelect={(item) => void commit({ ...draft, [step.key]: item.value === 'true' })}
       />
     </Box>
+  )
+}
+
+function StepPrompt({ field }: { field: ConfigField }) {
+  const { prompt, hint } = fieldPrompt(field)
+  return (
+    <>
+      <Text>{prompt}</Text>
+      {hint !== null && <Text dimColor>{hint}</Text>}
+    </>
   )
 }
