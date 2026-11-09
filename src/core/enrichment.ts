@@ -55,13 +55,31 @@ function pickMovieMatch(results: TmdbMovieResult[], year: number | null): TmdbMo
   return results[0]
 }
 
-function pickTvMatch(results: TmdbTvResult[], year: number | null): TmdbTvResult | undefined {
-  if (results.length === 0) return undefined
-  if (year !== null) {
-    const exact = results.find((result) => result.firstAirYear === year)
-    if (exact) return exact
-  }
-  return results[0]
+function comparableTitle(title: string): string {
+  return title
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/æ/gi, 'ae')
+    .replace(/ø/gi, 'o')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+function isOriginalTitleOf(result: TmdbTvResult, fileTitle: string): boolean {
+  return comparableTitle(result.originalName) === comparableTitle(fileTitle)
+}
+
+// Shows like The Traitors or SuperStar exist in many countries under one English name.
+// The file names the version it holds, so its title decides among results of the same year.
+function pickTvMatch(results: TmdbTvResult[], fileTitle: string, year: number | null): TmdbTvResult | undefined {
+  const sameYear = year === null ? [] : results.filter((result) => result.firstAirYear === year)
+  const candidates = sameYear.length > 0 ? sameYear : results
+  return candidates.find((result) => isOriginalTitleOf(result, fileTitle)) ?? candidates[0]
+}
+
+function showFolderTitle(match: TmdbTvResult, fileTitle: string): string {
+  return isOriginalTitleOf(match, fileTitle) ? match.originalName : match.name
 }
 
 async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
@@ -192,8 +210,10 @@ export async function matchFilesOnTmdb(
   })
 
   await runWithConcurrency([...tvGroups.values()], 4, async (show) => {
-    const results = (await cachedLookup(`tv|${show.title.toLowerCase()}`, () => client.searchTv(show.title))) ?? []
-    const match = pickTvMatch(results, show.year)
+    // tvSearch, not tv: entries cached before originalName existed lack it and would never match a file title.
+    const results =
+      (await cachedLookup(`tvSearch|${show.title.toLowerCase()}`, () => client.searchTv(show.title))) ?? []
+    const match = pickTvMatch(results, show.title, show.year)
     if (!match) {
       done += show.fileKeys.length
       onProgress?.({ done, total })
@@ -203,7 +223,8 @@ export async function matchFilesOnTmdb(
     const showDetails = wantMetadata
       ? await cachedLookup(`tvDetails|${match.id}`, () => client.getTvDetails(match.id))
       : undefined
-    const showMetadata = showDetails ? showMetadataFromTmdb(showDetails) : null
+    const showTitle = showFolderTitle(match, show.title)
+    const showMetadata = showDetails ? { ...showMetadataFromTmdb(showDetails), title: showTitle } : null
 
     const seasons = new Map<number, TmdbSeason | null>()
     for (const need of show.episodes.values()) {
@@ -221,7 +242,13 @@ export async function matchFilesOnTmdb(
       const metadata =
         showMetadata && season ? episodeMetadataFromTmdb(showMetadata, season, need.episode, need.episodeEnd) : null
       for (const fileKey of need.fileKeys) {
-        matches.set(fileKey, { kind: 'tv', title: match.name, year: match.firstAirYear, episodeTitle, metadata })
+        matches.set(fileKey, {
+          kind: 'tv',
+          title: showTitle,
+          year: match.firstAirYear,
+          episodeTitle,
+          metadata,
+        })
       }
     }
 

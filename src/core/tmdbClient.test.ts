@@ -80,14 +80,16 @@ describe('createTmdbClient', () => {
 
   describe('searchTv', () => {
     test('maps TMDb results to TmdbTvResult with a parsed first-air year', async () => {
-      mockFetchOnce(200, { results: [{ id: 1399, name: 'Game of Thrones', first_air_date: '2011-04-17' }] })
+      mockFetchOnce(200, {
+        results: [{ id: 1399, name: 'Game of Thrones', original_name: 'Game of Thrones', first_air_date: '2011-04-17' }],
+      })
       const client = createTmdbClient('test-key')
       const results = await client.searchTv('Hra o tróny')
-      expect(results).toEqual([{ id: 1399, name: 'Game of Thrones', firstAirYear: 2011 }])
+      expect(results).toEqual([{ id: 1399, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }])
     })
 
     test('returns a null first-air year when first_air_date is missing', async () => {
-      mockFetchOnce(200, { results: [{ id: 2, name: 'Unaired' }] })
+      mockFetchOnce(200, { results: [{ id: 2, name: 'Unaired', original_name: 'Unaired' }] })
       const client = createTmdbClient('test-key')
       const results = await client.searchTv('query')
       expect(results[0]?.firstAirYear).toBeNull()

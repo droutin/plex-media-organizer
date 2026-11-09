@@ -14,6 +14,7 @@ export interface TmdbMovieResult {
 export interface TmdbTvResult {
   id: number
   name: string
+  originalName: string
   firstAirYear: number | null
 }
 
@@ -108,8 +109,13 @@ export function createTmdbClient(apiKey: string): TmdbClient {
         | null
       const results = data?.results ?? []
       return results.map((raw) => {
-        const item = raw as { id: number; name: string; first_air_date?: string }
-        return { id: item.id, name: item.name, firstAirYear: yearFromDate(item.first_air_date) }
+        const item = raw as { id: number; name: string; original_name: string; first_air_date?: string }
+        return {
+          id: item.id,
+          name: item.name,
+          originalName: item.original_name,
+          firstAirYear: yearFromDate(item.first_air_date),
+        }
       })
     },
 

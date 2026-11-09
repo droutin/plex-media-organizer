@@ -253,7 +253,7 @@ describe('buildPlan', () => {
     )
 
     const client = fakeTmdbClient({
-      searchTv: async () => [{ id: 94997, name: 'House of the Dragon', firstAirYear: 2022 }],
+      searchTv: async () => [{ id: 94997, name: 'House of the Dragon', originalName: 'House of the Dragon', firstAirYear: 2022 }],
       getSeason: async (_showId, season) => seasonWithEpisodeNames(season, season === 1 ? { 1: 'The Heirs of the Dragon' } : {}),
     })
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
@@ -515,7 +515,7 @@ describe('buildTagPlan', () => {
     const client = fakeTmdbClient({
       searchMovie: async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }],
       getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
-      searchTv: async () => [{ id: 1399, name: 'Game of Thrones', firstAirYear: 2011 }],
+      searchTv: async () => [{ id: 1399, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }],
       getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
       getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
     })

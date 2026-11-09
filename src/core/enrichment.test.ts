@@ -52,7 +52,7 @@ describe('matchFilesOnTmdb', () => {
   test('finds a TV episode name and applies it alongside the show title', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
     const client = fakeClient({
-      searchTv: async () => [{ id: 99, name: 'Game of Thrones', firstAirYear: 2011 }],
+      searchTv: async () => [{ id: 99, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }],
       getSeason: async () => seasonWithEpisodeNames(1, { 1: 'Winter Is Coming' }),
     })
     const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
@@ -68,7 +68,7 @@ describe('matchFilesOnTmdb', () => {
   test('leaves episodeTitle unset when TMDb has no translation for it', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Hra o truny S01E01.mkv', baseName: 'Hra o truny S01E01' })
     const client = fakeClient({
-      searchTv: async () => [{ id: 99, name: 'Game of Thrones', firstAirYear: 2011 }],
+      searchTv: async () => [{ id: 99, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }],
       getSeason: async () => seasonWithEpisodeNames(1, {}),
     })
     const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
@@ -84,7 +84,7 @@ describe('matchFilesOnTmdb', () => {
     const client = fakeClient({
       searchTv: async () => {
         searchCalls += 1
-        return [{ id: 1, name: 'Show', firstAirYear: null }]
+        return [{ id: 1, name: 'Show', originalName: 'Show', firstAirYear: null }]
       },
       getSeason: async () => {
         seasonCalls += 1
@@ -142,7 +142,7 @@ describe('matchFilesOnTmdb', () => {
   test('ignores a TMDb placeholder episode name', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Show S01E03.mkv', baseName: 'Show S01E03' })
     const client = fakeClient({
-      searchTv: async () => [{ id: 1, name: 'Show', firstAirYear: 2011 }],
+      searchTv: async () => [{ id: 1, name: 'Show', originalName: 'Show', firstAirYear: 2011 }],
       getSeason: async () => seasonWithEpisodeNames(1, { 3: 'Episode 3' }),
     })
     const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
@@ -162,6 +162,51 @@ describe('matchFilesOnTmdb', () => {
     await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
     expect(searchCalls).toBe(0)
   })
+
+  test('names a show by its original title when the file is named by it', async () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\Zradci.S03E01.mkv', baseName: 'Zradci.S03E01' })
+    const client = fakeClient({
+      searchTv: async () => [{ id: 271587, name: 'Traitors', originalName: 'Zrádci', firstAirYear: 2024 }],
+    })
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const match = matches.get('c:\\inbox|zradci.s03e01')
+    expect(match?.kind === 'tv' ? match.title : undefined).toBe('Zrádci')
+  })
+
+  test('keeps the English title when the file is named by a translation', async () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\Papirovy dum S01E01.mkv', baseName: 'Papirovy dum S01E01' })
+    const client = fakeClient({
+      searchTv: async () => [{ id: 71446, name: 'Money Heist', originalName: 'La casa de papel', firstAirYear: 2017 }],
+    })
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const match = matches.get('c:\\inbox|papirovy dum s01e01')
+    expect(match?.kind === 'tv' ? match.title : undefined).toBe('Money Heist')
+  })
+
+  test('prefers the show whose original title matches the file over an earlier result', async () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\Forraeder S01E01.mkv', baseName: 'Forraeder S01E01' })
+    const client = fakeClient({
+      searchTv: async () => [
+        { id: 215943, name: 'The Traitors', originalName: 'The Traitors', firstAirYear: 2023 },
+        { id: 231478, name: 'Forraeder', originalName: 'Forræder', firstAirYear: 2023 },
+      ],
+    })
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    expect(matches.get('c:\\inbox|forraeder s01e01')).toMatchObject({ title: 'Forræder', year: 2023 })
+  })
+
+  test('picks the original-title match among results of the file year', async () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\Superstar (2004) S01E01.mkv', baseName: 'Superstar (2004) S01E01' })
+    const client = fakeClient({
+      searchTv: async () => [
+        { id: 1, name: 'Superstar', originalName: 'Superstar', firstAirYear: 2009 },
+        { id: 2, name: 'Pop Idol CZ', originalName: 'Česko hledá SuperStar', firstAirYear: 2004 },
+        { id: 3, name: 'SuperStar', originalName: 'SuperStar', firstAirYear: 2004 },
+      ],
+    })
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    expect(matches.get('c:\\inbox|superstar (2004) s01e01')).toMatchObject({ title: 'SuperStar', year: 2004 })
+  })
 })
 
 describe('matchFilesOnTmdb metadata', () => {
@@ -172,7 +217,7 @@ describe('matchFilesOnTmdb metadata', () => {
   const matrixFile = sourceFile({ fullPath: 'C:\\Inbox\\The.Matrix.1999.mkv', baseName: 'The.Matrix.1999' })
   const thronesFile = (baseName: string) => sourceFile({ fullPath: `C:\\Inbox\\${baseName}.mkv`, baseName })
   const matrixSearch = async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }]
-  const thronesSearch = async () => [{ id: 1399, name: 'Game of Thrones', firstAirYear: 2011 }]
+  const thronesSearch = async () => [{ id: 1399, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }]
 
   test('attaches movie metadata when a metadata output is enabled', async () => {
     const requested: number[] = []
@@ -187,6 +232,17 @@ describe('matchFilesOnTmdb metadata', () => {
     const metadata = matches.get('c:\\inbox|the.matrix.1999')?.metadata
     expect(requested).toEqual([603])
     expect(metadata?.kind === 'movie' ? metadata.directors : null).toEqual(['Lana Wachowski', 'Lilly Wachowski'])
+  })
+
+  test('gives show metadata the same original title as the folder', async () => {
+    const client = fakeClient({
+      searchTv: async () => [{ id: 1399, name: 'Game of Thrones', originalName: 'Hra o trůny', firstAirYear: 2011 }],
+      getTvDetails: async () => tvDetails,
+      getSeason: async () => season,
+    })
+    const matches = await matchFilesOnTmdb([thronesFile('Hra o truny S01E01')], withMetadata(), client, fakeCache())
+    const metadata = matches.get('c:\\inbox|hra o truny s01e01')?.metadata
+    expect(metadata?.kind === 'episode' ? metadata.show.title : null).toBe('Hra o trůny')
   })
 
   test('does not fetch details when every metadata output is disabled', async () => {
