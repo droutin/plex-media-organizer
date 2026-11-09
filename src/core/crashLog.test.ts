@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { CRASH_LOG_FILE, createCrashLog, mirrorConsole, takeUnfinishedRun } from './crashLog.ts'
+
+let dir: string
+const clock = () => new Date(2026, 10, 9, 18, 31, 2)
+const run = { label: 'Usporiadať', runId: '20261109-183000', total: 743, logPath: 'D:\\logs\\plex-organizer-20261109-183000-apply.csv' }
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'crashlog-'))
+})
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+function logText(): string {
+  return readFileSync(join(dir, CRASH_LOG_FILE), 'utf8')
+}
+
+describe('createCrashLog', () => {
+  test('appends each entry on its own line with local time, offset and level', () => {
+    const log = createCrashLog(dir, clock)
+    log.write('ERROR', 'TypeError: boom\n    at x')
+    log.write('WARN', 'pozor')
+    const lines = logText().trimEnd().split('\n')
+    expect(lines[0]).toMatch(/^2026-11-09 18:31:02 [+-]\d{2}:\d{2} ERROR TypeError: boom$/)
+    expect(lines[1]).toBe('    at x')
+    expect(lines[2]).toMatch(/ WARN pozor$/)
+  })
+
+  test('creates the folder when it does not exist yet', () => {
+    const nested = join(dir, 'logs')
+    createCrashLog(nested, clock).write('INFO', 'x')
+    expect(existsSync(join(nested, CRASH_LOG_FILE))).toBe(true)
+  })
+
+  test('writes to the new folder after setDir', () => {
+    const log = createCrashLog(dir, clock)
+    const other = join(dir, 'other')
+    log.setDir(other)
+    log.write('INFO', 'tu')
+    expect(readFileSync(join(other, CRASH_LOG_FILE), 'utf8')).toContain('INFO tu')
+  })
+
+  test('records a finished run and leaves no unfinished marker', () => {
+    const log = createCrashLog(dir, clock)
+    log.runStarted(run)
+    log.runFinished('Presunuté: 3.')
+    expect(logText()).toContain('INFO Beh začal: Usporiadať, 743 krokov, log D:\\logs\\plex-organizer-20261109-183000-apply.csv')
+    expect(logText()).toContain('INFO Beh skončil: Usporiadať. Presunuté: 3.')
+    expect(takeUnfinishedRun(dir)).toBeNull()
+  })
+
+  test('names the step an interrupted run reached and keeps it as unfinished', () => {
+    const log = createCrashLog(dir, clock)
+    log.runStarted(run)
+    log.runStep(120)
+    log.runInterrupted('okno sa zatvorilo')
+    expect(logText()).toContain('ERROR Beh prerušený (okno sa zatvorilo): Usporiadať na kroku 120 z 743.')
+    expect(takeUnfinishedRun(dir)).toEqual({ ...run, startedAt: clock().toISOString() })
+  })
+
+  test('says nothing on interruption when no run is going on', () => {
+    const log = createCrashLog(dir, clock)
+    log.runInterrupted('okno sa zatvorilo')
+    expect(existsSync(join(dir, CRASH_LOG_FILE))).toBe(false)
+  })
+})
+
+describe('takeUnfinishedRun', () => {
+  test('returns a run killed without any signal once, then forgets it', () => {
+    createCrashLog(dir, clock).runStarted(run)
+    expect(takeUnfinishedRun(dir)?.runId).toBe(run.runId)
+    expect(takeUnfinishedRun(dir)).toBeNull()
+  })
+
+  test('ignores a marker it cannot read', () => {
+    writeFileSync(join(dir, 'plexorg-unfinished-run.json'), 'nie json')
+    expect(takeUnfinishedRun(dir)).toBeNull()
+  })
+})
+
+describe('mirrorConsole', () => {
+  test('writes console errors and warnings to the log and still prints them', () => {
+    const printed: unknown[][] = []
+    const target = { error: (...args: unknown[]) => printed.push(args), warn: (...args: unknown[]) => printed.push(args) }
+    mirrorConsole(createCrashLog(dir, clock), target)
+    target.error('Zápis zlyhal:', new Error('disk plný'))
+    target.warn('Klient sa odpojil')
+    expect(printed).toHaveLength(2)
+    expect(logText()).toContain('ERROR Zápis zlyhal: Error: disk plný')
+    expect(logText()).toMatch(/WARN Klient sa odpojil\n$/)
+  })
+})
