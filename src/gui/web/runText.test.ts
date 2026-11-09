@@ -11,6 +11,8 @@ import {
   unfinishedRunText,
   failedRows,
   isItemExcluded,
+  selectionState,
+  withItemsExcluded,
   outcomeSentence,
   planningProgress,
   stepText,
@@ -72,6 +74,34 @@ describe('countExcludedItems', () => {
   test('counts left-out items that would have run something', () => {
     const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b'], steps: [] })]
     expect(countExcludedItems(items, new Set(['a', 'b']))).toBe(1)
+  })
+})
+
+describe('selectionState', () => {
+  const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b', 'b.srt'] }), item({ key: 'c', sources: ['c'], steps: [] })]
+
+  test('is all when every item that can run is included, ignoring items with nothing to run', () => {
+    expect(selectionState(items, new Set(['c']))).toBe('all')
+  })
+
+  test('is some when part of the items is left out', () => {
+    expect(selectionState(items, new Set(['a']))).toBe('some')
+  })
+
+  test('is none when every item that can run is left out', () => {
+    expect(selectionState(items, new Set(['a', 'b', 'b.srt']))).toBe('none')
+  })
+})
+
+describe('withItemsExcluded', () => {
+  const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b', 'b.srt'] })]
+
+  test('leaves out every source of the given items and keeps other exclusions', () => {
+    expect([...withItemsExcluded(new Set(['z']), items, true)].sort()).toEqual(['a', 'b', 'b.srt', 'z'])
+  })
+
+  test('includes the given items again and keeps other exclusions', () => {
+    expect([...withItemsExcluded(new Set(['a', 'b', 'z']), items, false)]).toEqual(['z'])
   })
 })
 

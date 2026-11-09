@@ -17,6 +17,30 @@ export function canExclude(item: PlanItem): boolean {
   return item.steps.length > 0
 }
 
+/** Whether the items that can run are all included, all left out, or some of each; items with nothing to run do not count. */
+export function selectionState(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): 'all' | 'some' | 'none' {
+  const runnable = items.filter(canExclude)
+  const excluded = runnable.filter((item) => isItemExcluded(item, excludedSources)).length
+  if (excluded === 0) return 'all'
+  return excluded === runnable.length ? 'none' : 'some'
+}
+
+/** A copy of `excludedSources` with every source of `items` left out (`exclude`) or included again. */
+export function withItemsExcluded(
+  excludedSources: ReadonlySet<string>,
+  items: readonly PlanItem[],
+  exclude: boolean,
+): Set<string> {
+  const next = new Set(excludedSources)
+  for (const item of items) {
+    for (const source of item.sources) {
+      if (exclude) next.add(source)
+      else next.delete(source)
+    }
+  }
+  return next
+}
+
 export function countExcludedItems(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): number {
   return items.filter((item) => canExclude(item) && isItemExcluded(item, excludedSources)).length
 }

@@ -12,6 +12,8 @@ import {
   countPlannedSteps,
   emptyPlanText,
   isItemExcluded,
+  selectionState,
+  withItemsExcluded,
   itemCountLabel,
   stepsSentence,
   undoHint,
@@ -57,15 +59,15 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
   const excludedCount = countExcludedItems(items, excludedSources)
 
   function toggleExclude(item: PlanItem) {
-    setExcludedSources((current) => {
-      const next = new Set(current)
-      const exclude = !isItemExcluded(item, current)
-      for (const source of item.sources) {
-        if (exclude) next.add(source)
-        else next.delete(source)
-      }
-      return next
-    })
+    setExcludedSources((current) => withItemsExcluded(current, [item], !isItemExcluded(item, current)))
+  }
+
+  // Acts on the rows the filter shows, so a filter plus this box leaves out, say, every item under review.
+  const visibleSelection = selectionState(visibleItems, excludedSources)
+  function toggleVisible() {
+    const runnable = visibleItems.filter(canExclude)
+    // From a partial selection a click includes everything, as in Finder and Mail; only a full one clears.
+    setExcludedSources((current) => withItemsExcluded(current, runnable, visibleSelection === 'all'))
   }
 
   async function leave(then: () => void) {
@@ -127,7 +129,18 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
             <tr>
               {canWrite && (
                 <th scope="col" className="col-include">
-                  <span className="visually-hidden">Zahrnúť</span>
+                  {visibleItems.some(canExclude) && (
+                    <input
+                      type="checkbox"
+                      ref={(box) => {
+                        if (box) box.indeterminate = visibleSelection === 'some'
+                      }}
+                      checked={visibleSelection === 'all'}
+                      title={visibleSelection === 'all' ? 'Vynechať všetky zobrazené' : 'Zahrnúť všetky zobrazené'}
+                      aria-label={visibleSelection === 'all' ? 'Vynechať všetky zobrazené' : 'Zahrnúť všetky zobrazené'}
+                      onChange={toggleVisible}
+                    />
+                  )}
                 </th>
               )}
               <th scope="col">Video</th>
