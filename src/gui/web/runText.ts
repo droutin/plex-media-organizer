@@ -41,6 +41,14 @@ export function withItemsExcluded(
   return next
 }
 
+/**
+ * The header checkbox click over the shown items: from a partial selection it includes everything, as
+ * in Finder and Mail; only a full selection clears. Items with nothing to run are left alone.
+ */
+export function toggleAllShown(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): Set<string> {
+  return withItemsExcluded(excludedSources, items.filter(canExclude), selectionState(items, excludedSources) === 'all')
+}
+
 export function countExcludedItems(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): number {
   return items.filter((item) => canExclude(item) && isItemExcluded(item, excludedSources)).length
 }

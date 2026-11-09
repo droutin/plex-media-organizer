@@ -12,6 +12,7 @@ import {
   failedRows,
   isItemExcluded,
   selectionState,
+  toggleAllShown,
   withItemsExcluded,
   outcomeSentence,
   planningProgress,
@@ -90,6 +91,30 @@ describe('selectionState', () => {
 
   test('is none when every item that can run is left out', () => {
     expect(selectionState(items, new Set(['a', 'b', 'b.srt']))).toBe('none')
+  })
+
+  test('counts an item with only some of its sources left out as included', () => {
+    expect(selectionState(items, new Set(['b.srt']))).toBe('all')
+  })
+
+  test('is all for a list with nothing to run', () => {
+    expect(selectionState([item({ steps: [] })], new Set())).toBe('all')
+  })
+})
+
+describe('toggleAllShown', () => {
+  const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b'] }), item({ key: 'c', sources: ['c'], steps: [] })]
+
+  test('leaves out every item that can run when all are included', () => {
+    expect([...toggleAllShown(items, new Set())].sort()).toEqual(['a', 'b'])
+  })
+
+  test('includes every item from a partial selection', () => {
+    expect([...toggleAllShown(items, new Set(['a']))]).toEqual([])
+  })
+
+  test('includes every item when none is included', () => {
+    expect([...toggleAllShown(items, new Set(['a', 'b', 'z']))]).toEqual(['z'])
   })
 })
 
