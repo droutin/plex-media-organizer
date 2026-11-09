@@ -45,6 +45,9 @@ export async function startGuiServer(options: {
     port: 0,
     // Without this Bun injects its hot-reload client and rebundles the page per request.
     development: false,
+    // Bun cuts a request that sends nothing for 10 s; one MKV remux or a slow TMDb lookup is longer,
+    // and the browser then loses the run's progress stream while the run goes on.
+    idleTimeout: 0,
     routes: { '/': indexPage },
     fetch: (request) => handler(request),
   })
