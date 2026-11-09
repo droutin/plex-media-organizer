@@ -1,7 +1,8 @@
 import { basename, dirname } from 'node:path'
 import { explorerFieldList, type ExplorerFieldEntry } from './metadata/explorerFields.ts'
 import { samePath } from './paths.ts'
-import type { MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
+import { isAnchor, videoPath } from './planItems.ts'
+import type { PlanRow, PlanStatus } from './types.ts'
 
 /** The tag block of one video: what Explorer will show after the tag write. */
 export type TagsDetail =
@@ -19,9 +20,6 @@ export interface PlanItemDetail {
   artwork: Array<{ fileName: string; destination: string; previewUrl: string; hidden: boolean; status: PlanStatus; reason: string }>
   sidecars: Array<{ source: string; destination: string; status: PlanStatus; reason: string }>
 }
-
-const ANCHOR_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'None', 'Review'])
-const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(['Movie', 'MovieExtra', 'TV'])
 
 export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDetail | null {
   const clicked = rows.filter((row) => samePath(row.source, source))
@@ -46,11 +44,6 @@ export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDe
   }
 }
 
-// A video row: a Review row of an unmatched file in tag mode has mediaType 'Unknown' and is not one.
-function isAnchor(row: PlanRow): boolean {
-  return ANCHOR_ACTIONS.has(row.action) && VIDEO_MEDIA_TYPES.has(row.mediaType)
-}
-
 function detailWithoutVideo(row: PlanRow): PlanItemDetail {
   const target = row.destination === '' ? row.source : row.destination
   return {
@@ -67,11 +60,6 @@ function detailWithoutVideo(row: PlanRow): PlanItemDetail {
 function pickRow(row: PlanRow): PlanItemDetail['row'] {
   const { action, mediaType, source, destination, status, reason } = row
   return { action, mediaType, source, destination, status, reason }
-}
-
-// A tag-in-place Review row names the video's target, but the metadata goes to the file where it is.
-function videoPath(anchor: PlanRow): string {
-  return anchor.action === 'Review' ? anchor.source : anchor.destination
 }
 
 function tagsOf(owned: PlanRow[]): TagsDetail | null {

@@ -1,0 +1,98 @@
+import { basename, dirname, relative } from 'node:path'
+import { isUnderPath, samePath, stripTrailingSep } from './paths.ts'
+import type { MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
+
+/** What a plan item stands for: one video, a folder several videos share, or a file with no video. */
+export type PlanItemKind = 'video' | 'folder' | 'other'
+
+/** One line of the plan view: a video with every step that belongs to it; `key` is the source its detail opens. */
+export interface PlanItem {
+  key: string
+  kind: PlanItemKind
+  name: string
+  from: string
+  folder: string
+  status: PlanStatus
+  reason: string
+  steps: Array<{ action: PlanAction; count: number }>
+  sources: string[]
+}
+
+const ANCHOR_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'None', 'Review'])
+const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(['Movie', 'MovieExtra', 'TV'])
+
+// Most serious first: the item shows the first status any of its rows has.
+const STATUS_SEVERITY: readonly PlanStatus[] = [
+  'Conflict', 'Failed', 'NeedsReview', 'Planned', 'Moved', 'Written', 'Removed', 'Skipped', 'AlreadyCorrect',
+]
+
+const STEP_ORDER: readonly PlanAction[] = [
+  'Move', 'MoveUnmatched', 'MoveSidecar', 'WriteTags', 'WriteNfo', 'SaveArtwork', 'RemoveDirectory',
+]
+
+// A video row: a Review row of an unmatched file in tag mode has mediaType 'Unknown' and is not one.
+export function isAnchor(row: PlanRow): boolean {
+  return ANCHOR_ACTIONS.has(row.action) && VIDEO_MEDIA_TYPES.has(row.mediaType)
+}
+
+// A tag-in-place Review row names the video's target, but the metadata goes to the file where it is.
+export function videoPath(anchor: PlanRow): string {
+  return anchor.action === 'Review' ? anchor.source : anchor.destination
+}
+
+export function buildPlanItems(rows: readonly PlanRow[], libraryRoots: readonly string[]): PlanItem[] {
+  const groups = new Map<string, PlanRow[]>()
+  const anchors = rows.filter(isAnchor)
+  for (const row of rows) {
+    const key = groupKey(row, anchors)
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return [...groups.values()].map((group) => toItem(group, libraryRoots))
+}
+
+function groupKey(row: PlanRow, anchors: readonly PlanRow[]): string {
+  if (isAnchor(row)) return keyOf(row.source)
+  const owners = row.videoSources ?? []
+  const [owner] = owners
+  if (owners.length === 1 && owner !== undefined && anchors.some((anchor) => samePath(anchor.source, owner))) {
+    return keyOf(owner)
+  }
+  return keyOf(row.source)
+}
+
+function keyOf(path: string): string {
+  return stripTrailingSep(path).toLowerCase()
+}
+
+function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
+  const anchor = group.find(isAnchor)
+  const first = anchor ?? group[0]!
+  const status = STATUS_SEVERITY.find((candidate) => group.some((row) => row.status === candidate)) ?? first.status
+  const kind: PlanItemKind = anchor ? 'video' : (first.videoSources?.length ?? 0) > 1 ? 'folder' : 'other'
+  const target = anchor ? videoPath(anchor) : kind === 'folder' ? first.source : first.destination || first.source
+  return {
+    key: first.source,
+    kind,
+    name: basename(target),
+    from: basename(first.source),
+    folder: shortFolder(kind === 'folder' ? target : dirname(target), libraryRoots),
+    status,
+    reason: [first, ...group].find((row) => row.status === status)?.reason ?? first.reason,
+    steps: stepsOf(group),
+    sources: [...new Set(group.map((row) => row.source))],
+  }
+}
+
+function stepsOf(group: readonly PlanRow[]): PlanItem['steps'] {
+  return STEP_ORDER.map((action) => ({
+    action,
+    count: group.filter((row) => row.action === action && row.status === 'Planned').length,
+  })).filter((step) => step.count > 0)
+}
+
+function shortFolder(folder: string, libraryRoots: readonly string[]): string {
+  const root = libraryRoots.find((candidate) => candidate !== '' && isUnderPath(folder, candidate))
+  return root === undefined ? folder : relative(root, folder)
+}
