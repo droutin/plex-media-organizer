@@ -5,7 +5,15 @@ import type { RunMode } from '../../../core/types.ts'
 import { closePlan } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { MODE_LABELS, STATUS_LABELS } from '../labels.ts'
-import { countPlannedSteps, emptyPlanText, isItemExcluded, itemCountLabel, stepsSentence, undoHint } from '../runText.ts'
+import {
+  countPlannedSteps,
+  emptyPlanText,
+  isItemExcluded,
+  itemCountLabel,
+  itemStepsText,
+  stepsSentence,
+  undoHint,
+} from '../runText.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanDetailPanel } from './PlanDetailPanel.tsx'
 
@@ -151,13 +159,14 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
                     <button type="button" className="item-name" title={item.key}>
                       {item.name}
                     </button>
-                    {item.from !== item.name && <div className="muted small">z {item.from}</div>}
+                    {item.kind === 'folder' && <div className="muted small">spoločné pre všetky epizódy</div>}
+                    {item.kind !== 'folder' && item.from !== item.name && <div className="muted small">z {item.from}</div>}
                     {item.status !== 'Planned' && item.reason !== '' && <div className="muted small">{item.reason}</div>}
                   </td>
                   <td className="path" title={item.folder}>
                     {item.folder}
                   </td>
-                  <td className="small">{item.steps.length > 0 ? stepsSentence(item.steps) : <span className="muted">žiadne</span>}</td>
+                  <td className="small">{item.steps.length > 0 ? itemStepsText(item.steps) : <span className="muted">žiadne</span>}</td>
                   <td>
                     <StatusBadge status={item.status} />
                   </td>

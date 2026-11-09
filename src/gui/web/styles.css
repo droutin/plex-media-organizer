@@ -246,6 +246,7 @@ tbody tr:hover td {
 }
 
 input[type='text'],
+input[type='password'],
 input[type='number'],
 select {
   min-height: 36px;
@@ -481,6 +482,15 @@ fieldset {
 legend {
   padding: 0 6px;
   font-weight: 600;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.field.checkbox .field-hint {
+  margin-left: 28px;
 }
 
 .modal-body p {

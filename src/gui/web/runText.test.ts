@@ -8,6 +8,7 @@ import {
   undoHint,
   failedRows,
   isItemExcluded,
+  itemStepsText,
   outcomeSentence,
   planningProgress,
   stepText,
@@ -73,6 +74,12 @@ describe('stepsSentence', () => {
         { action: 'SaveArtwork', count: 4 },
       ]),
     ).toBe('Presun 3 · Obrázky 4')
+  })
+})
+
+describe('itemStepsText', () => {
+  test('shows a count only for a step that repeats', () => {
+    expect(itemStepsText([{ action: 'Move', count: 1 }, { action: 'SaveArtwork', count: 4 }])).toBe('Presun · Obrázky 4')
   })
 })
 

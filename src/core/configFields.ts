@@ -42,7 +42,7 @@ export type ConfigSection = (typeof CONFIG_SECTIONS)[number]
  * under it in the GUI; kind decides the input control.
  */
 export type ConfigField = (
-  | { kind: 'text'; key: TextConfigKey; label: string }
+  | { kind: 'text'; key: TextConfigKey; label: string; secret?: true }
   | { kind: 'number'; key: 'minimumVideoSizeMB'; label: string }
   | {
       kind: 'select'
@@ -143,6 +143,7 @@ export const CONFIG_FIELDS: readonly ConfigField[] = [
     section: 'TMDb a metadáta',
     kind: 'text',
     key: 'tmdbApiKey',
+    secret: true,
     label: 'TMDb API kľúč',
     hint: 'Zadarmo na themoviedb.org. Prázdne pole vypne hľadanie online.',
   },

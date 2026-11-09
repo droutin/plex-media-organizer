@@ -90,7 +90,8 @@ function FieldInput({
           <label htmlFor={id}>{field.label}</label>
           <input
             id={id}
-            type="text"
+            type={field.secret ? 'password' : 'text'}
+            autoComplete="off"
             aria-describedby={hintId}
             value={draft[field.key]}
             onChange={(event) => onChange({ ...draft, [field.key]: event.target.value })}

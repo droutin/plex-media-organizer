@@ -24,6 +24,11 @@ export function stepsSentence(steps: Steps): string {
   return steps.map((step) => `${STEP_LABELS[step.action]} ${step.count}`).join(' · ')
 }
 
+/** The steps of one item; a count shows only when a step repeats, as for artwork. */
+export function itemStepsText(steps: Steps): string {
+  return steps.map((step) => (step.count === 1 ? STEP_LABELS[step.action] : `${STEP_LABELS[step.action]} ${step.count}`)).join(' · ')
+}
+
 export function planningProgress(progress: { done: number; total: number } | null): {
   label: string
   value: number | null
