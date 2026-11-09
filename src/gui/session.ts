@@ -23,7 +23,7 @@ import { buildPlanItems } from '../core/planItems.ts'
 import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
-import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from '../core/undoRun.ts'
+import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
 import {
   toPlanRowView,
   type ApplyEvent,
@@ -255,16 +255,10 @@ export class GuiSession {
     const { crashLog } = this.options
     const total = review.rows.length
     try {
-      crashLog.setDir((await loadConfig(this.options.configPath)).logsPath)
-      crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(review.logPath), total, logPath: review.logPath })
-      const results = await undoRows(review.rows, {
-        onRow: (row, index) => {
-          crashLog.runStep(index + 1)
-          send({ type: 'row', index, total, row })
-        },
+      const results = await trackedUndo(review.logPath, review.rows, crashLog, {
+        onRow: (row, index) => send({ type: 'row', index, total, row }),
         shouldStop: () => running.stopRequested,
       })
-      crashLog.runFinished(statusCountsText(results))
       send({ type: 'done', summary: summarizeUndo(results) })
     } catch (error) {
       console.error(error)

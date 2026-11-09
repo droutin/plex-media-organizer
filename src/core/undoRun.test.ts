@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import type { UndoRow } from './undoPlan.ts'
-import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from './undoRun.ts'
+import { fakeCrashLog } from './testing/crashLogFakes.ts'
+import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo, undoRows } from './undoRun.ts'
 
 let dir: string
 
@@ -35,6 +36,20 @@ describe('isUndoableLog', () => {
     expect(isUndoableLog('logs/plex-organizer-20260101-000000-apply.csv')).toBe(true)
     expect(isUndoableLog('logs/plex-organizer-20260101-000000-tag.csv')).toBe(true)
     expect(isUndoableLog('logs/plex-organizer-20260101-000000-preview.csv')).toBe(false)
+  })
+})
+
+describe('trackedUndo', () => {
+  test('records the undo in the crash log from start through each step to its result', async () => {
+    const crashLog = fakeCrashLog()
+    const rows = [undoRow({ source: join(dir, 'missing-a.nfo') }), undoRow({ source: join(dir, 'missing-b.nfo') })]
+    const reported: number[] = []
+    await trackedUndo('C:\logs\plex-organizer-20260101-120000-apply.csv', rows, crashLog, {
+      onRow: (_row, index) => reported.push(index),
+      shouldStop: () => false,
+    })
+    expect(reported).toEqual([0, 1])
+    expect(crashLog.events).toEqual(['started undo Vrátiť beh 2', 'step 1', 'step 2', expect.stringMatching(/^finished /)])
   })
 })
 

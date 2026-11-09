@@ -4,8 +4,7 @@ import SelectInput from 'ink-select-input'
 import { listRunLogs, readRunLog } from '../../core/csvLog.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
 import type { CrashLog } from '../../core/crashLog.ts'
-import { statusCountsText } from '../../core/planSummary.ts'
-import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, undoRows } from '../../core/undoRun.ts'
+import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../../core/undoRun.ts'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
 
 export interface UndoPickerProps {
@@ -57,16 +56,13 @@ export function UndoPicker({ logsPath, crashLog, onExit }: UndoPickerProps) {
   async function runUndo(logPath: string, rowsToUndo: UndoRow[]) {
     setStage({ kind: 'applying', undoRows: rowsToUndo, index: 0 })
     const progress = [...rowsToUndo]
-    crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(logPath), total: rowsToUndo.length, logPath })
-    const results = await undoRows(rowsToUndo, {
+    const results = await trackedUndo(logPath, rowsToUndo, crashLog, {
       onRow: (row, index) => {
         progress[index] = row
-        crashLog.runStep(index + 1)
         setStage({ kind: 'applying', undoRows: [...progress], index: index + 1 })
       },
       shouldStop: () => false,
     })
-    crashLog.runFinished(statusCountsText(results))
     setStage({ kind: 'done', undoRows: results })
   }
 

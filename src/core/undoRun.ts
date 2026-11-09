@@ -1,4 +1,6 @@
+import type { CrashLog } from './crashLog.ts'
 import { MODE_LABELS } from './modeLabels.ts'
+import { statusCountsText } from './planSummary.ts'
 import type { RunMode } from './types.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
@@ -24,6 +26,23 @@ export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoR
     results.push(result)
     hooks.onRow(result, index)
   }
+  return results
+}
+
+/**
+ * Undoes rows like `undoRows` and follows the run in the crash log, so an undo cut short is reported at
+ * the next start. A throw leaves the run open in the log; the caller records the failure.
+ */
+export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: CrashLog, hooks: UndoHooks): Promise<UndoRow[]> {
+  crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(logPath), total: rows.length, logPath })
+  const results = await undoRows(rows, {
+    onRow: (row, index) => {
+      crashLog.runStep(index + 1)
+      hooks.onRow(row, index)
+    },
+    shouldStop: hooks.shouldStop,
+  })
+  crashLog.runFinished(statusCountsText(results))
   return results
 }
 

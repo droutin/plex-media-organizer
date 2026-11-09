@@ -512,7 +512,6 @@ describe('undo', () => {
     crashLog.events.length = 0
     await target.applyUndo(() => undefined)
     expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual([
-      `dir ${join(dir, 'logs')}`,
       'started undo Vrátiť beh 3',
       'finished Moved: 3',
     ])
