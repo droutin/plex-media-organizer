@@ -5,8 +5,11 @@ import { join } from 'node:path'
 import { CRASH_LOG_FILE, createCrashLog, mirrorConsole, takeUnfinishedRun } from './crashLog.ts'
 
 let dir: string
+const noFailures = (error: unknown) => {
+  throw new Error(`unexpected crash log write failure: ${String(error)}`)
+}
 const clock = () => new Date(2026, 10, 9, 18, 31, 2)
-const run = { label: 'Usporiadať', runId: '20261109-183000', total: 743, logPath: 'D:\\logs\\plex-organizer-20261109-183000-apply.csv' }
+const run = { kind: 'run' as const, label: 'Usporiadať', runId: '20261109-183000', total: 743, logPath: 'D:\\logs\\plex-organizer-20261109-183000-apply.csv' }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'crashlog-'))
@@ -22,7 +25,7 @@ function logText(): string {
 
 describe('createCrashLog', () => {
   test('appends each entry on its own line with local time, offset and level', () => {
-    const log = createCrashLog(dir, clock)
+    const log = createCrashLog(dir, clock, noFailures)
     log.write('ERROR', 'TypeError: boom\n    at x')
     log.write('WARN', 'pozor')
     const lines = logText().trimEnd().split('\n')
@@ -32,17 +35,26 @@ describe('createCrashLog', () => {
   })
 
   test('names the file it writes to', () => {
-    expect(createCrashLog(dir, clock).path()).toBe(join(dir, CRASH_LOG_FILE))
+    expect(createCrashLog(dir, clock, noFailures).path()).toBe(join(dir, CRASH_LOG_FILE))
+  })
+
+  test('reports a write it cannot do instead of throwing', () => {
+    writeFileSync(join(dir, 'blocked'), '')
+    const failures: unknown[] = []
+    const log = createCrashLog(join(dir, 'blocked'), clock, (error) => failures.push(error))
+    log.write('ERROR', 'x')
+    log.runStarted(run)
+    expect(failures.length).toBeGreaterThanOrEqual(2)
   })
 
   test('creates the folder when it does not exist yet', () => {
     const nested = join(dir, 'logs')
-    createCrashLog(nested, clock).write('INFO', 'x')
+    createCrashLog(nested, clock, noFailures).write('INFO', 'x')
     expect(existsSync(join(nested, CRASH_LOG_FILE))).toBe(true)
   })
 
   test('writes to the new folder after setDir', () => {
-    const log = createCrashLog(dir, clock)
+    const log = createCrashLog(dir, clock, noFailures)
     const other = join(dir, 'other')
     log.setDir(other)
     log.write('INFO', 'tu')
@@ -50,7 +62,7 @@ describe('createCrashLog', () => {
   })
 
   test('records a finished run and leaves no unfinished marker', () => {
-    const log = createCrashLog(dir, clock)
+    const log = createCrashLog(dir, clock, noFailures)
     log.runStarted(run)
     log.runFinished('Presunuté: 3.')
     expect(logText()).toContain('INFO Beh začal: Usporiadať, 743 krokov, log D:\\logs\\plex-organizer-20261109-183000-apply.csv')
@@ -59,7 +71,7 @@ describe('createCrashLog', () => {
   })
 
   test('names the step an interrupted run reached and keeps it as unfinished', () => {
-    const log = createCrashLog(dir, clock)
+    const log = createCrashLog(dir, clock, noFailures)
     log.runStarted(run)
     log.runStep(120)
     log.runInterrupted('okno sa zatvorilo')
@@ -68,7 +80,7 @@ describe('createCrashLog', () => {
   })
 
   test('says nothing on interruption when no run is going on', () => {
-    const log = createCrashLog(dir, clock)
+    const log = createCrashLog(dir, clock, noFailures)
     log.runInterrupted('okno sa zatvorilo')
     expect(existsSync(join(dir, CRASH_LOG_FILE))).toBe(false)
   })
@@ -76,8 +88,13 @@ describe('createCrashLog', () => {
 
 describe('takeUnfinishedRun', () => {
   test('returns a run killed without any signal once, then forgets it', () => {
-    createCrashLog(dir, clock).runStarted(run)
+    createCrashLog(dir, clock, noFailures).runStarted(run)
     expect(takeUnfinishedRun(dir)?.runId).toBe(run.runId)
+    expect(takeUnfinishedRun(dir)).toBeNull()
+  })
+
+  test('ignores a marker of another shape', () => {
+    writeFileSync(join(dir, 'plexorg-unfinished-run.json'), '{}')
     expect(takeUnfinishedRun(dir)).toBeNull()
   })
 
@@ -91,7 +108,7 @@ describe('mirrorConsole', () => {
   test('writes console errors and warnings to the log and still prints them', () => {
     const printed: unknown[][] = []
     const target = { error: (...args: unknown[]) => printed.push(args), warn: (...args: unknown[]) => printed.push(args) }
-    mirrorConsole(createCrashLog(dir, clock), target)
+    mirrorConsole(createCrashLog(dir, clock, noFailures), target)
     target.error('Zápis zlyhal:', new Error('disk plný'))
     target.warn('Klient sa odpojil')
     expect(printed).toHaveLength(2)

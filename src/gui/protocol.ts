@@ -204,7 +204,15 @@ export type RunLogEntry = z.infer<typeof runLogEntrySchema>
 export const statusSchema = z.object({
   errorsLogPath: z.string(),
   unfinishedRun: z
-    .object({ label: z.string(), runId: z.string(), total: z.number(), logPath: z.string(), startedAt: z.string() })
+    // The browser bundle may not import core/crashLog.ts (node:fs), so its schema is mirrored here and checked by `satisfies`.
+    .object({
+      kind: z.enum(['run', 'undo']),
+      label: z.string(),
+      runId: z.string(),
+      total: z.number(),
+      logPath: z.string(),
+      startedAt: z.string(),
+    })
     .nullable(),
 }) satisfies z.ZodType<{ errorsLogPath: string; unfinishedRun: UnfinishedRun | null }>
 export type Status = z.infer<typeof statusSchema>

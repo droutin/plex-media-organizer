@@ -51,7 +51,7 @@ async function runApply(
   mode: RunMode,
 ): Promise<void> {
   const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
-  crashLog.runStarted({ label: MODE_LABELS[mode], runId, total: rowsToApply.length, logPath: journal.path })
+  crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total: rowsToApply.length, logPath: journal.path })
   const writer = createMetadataWriter(config)
   const { waitUntilExit, unmount } = render(
     React.createElement(ApplyProgress, {
@@ -278,7 +278,11 @@ program
   })
 
 // Errors land next to the config until a config names the logs folder (followCrashLogTo).
-const crashLog: CrashLog = createCrashLog(dirname(defaultConfigPath()), () => new Date())
+// A failed log write goes straight to stderr: console.error is mirrored into the same log.
+const crashLog: CrashLog = createCrashLog(dirname(defaultConfigPath()), () => new Date(), (error) => {
+  process.stderr.write(`Zápis do logu chýb zlyhal: ${format(error)}
+`)
+})
 let exitReason = 'program skončil'
 
 function installCrashHooks(): void {
@@ -304,7 +308,7 @@ async function followCrashLogTo(configPath: string): Promise<void> {
   try {
     crashLog.setDir((await loadConfig(configPath)).logsPath)
   } catch (error) {
-    crashLog.write('WARN', `Config sa nenačítal, chyby idú do ${dirname(configPath)}: ${format(error)}`)
+    console.warn(`Config sa nenačítal; chyby idú do ${dirname(configPath)}.`, error)
   }
 }
 

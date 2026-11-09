@@ -141,7 +141,7 @@ async function applyRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> 
 }
 
 // The run goes on without its journal: the complete log is still written at the end. Reported once.
-function recordRow(journal: Pick<RunJournal, 'record'>, row: PlanRow, alreadyFailed: boolean): boolean {
+function recordRow(journal: ApplyHooks['journal'], row: PlanRow, alreadyFailed: boolean): boolean {
   try {
     journal.record(row)
     return alreadyFailed

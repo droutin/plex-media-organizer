@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
@@ -20,6 +20,9 @@ import { GuiSession, SessionError } from './session.ts'
 let dir: string
 let disposed: number
 let crashLog: ReturnType<typeof fakeCrashLog>
+const noFailure = (error: unknown) => {
+  throw error
+}
 
 const MOVIES = ['Alien.1979.mkv', 'Heat.1995.mkv', 'Inception.2010.mkv']
 
@@ -246,6 +249,29 @@ describe('apply', () => {
     logged.mockRestore()
   })
 
+  test('puts the inner messages of an aggregated finish failure into the error event', async () => {
+    const target = await session({}, { dispose: async () => { throw new Error('rm failed') } })
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+    await target.buildPlan('Apply', () => undefined)
+    let logPath = ''
+    const apply = collector<ApplyEvent>()
+
+    await target.apply([], (event) => {
+      // A run log that turns read-only mid-run makes the final save fail as well as the writer cleanup.
+      if (event.type === 'row' && logPath === '') {
+        const [name] = readdirSync(join(dir, 'logs')).filter((file) => file.endsWith('-apply.csv'))
+        logPath = join(dir, 'logs', name!)
+        chmodSync(logPath, 0o444)
+      }
+      apply.emit(event)
+    })
+
+    chmodSync(logPath, 0o644)
+    const last = apply.events.at(-1)
+    expect(last?.type === 'error' && last.message.includes('rm failed')).toBe(true)
+    logged.mockRestore()
+  })
+
   test('moves nothing when the run log cannot be created and says so', async () => {
     await writeFile(join(dir, 'logs-file'), '')
     const target = await session({ logsPath: join(dir, 'logs-file') })
@@ -442,25 +468,46 @@ describe('leaving a plan under review', () => {
 describe('status', () => {
   test('reports a run that never finished once, with the errors log path', async () => {
     const logs = join(dir, 'logs')
-    createCrashLog(logs, () => new Date(2026, 10, 9, 18, 30)).runStarted({ label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv' })
+    createCrashLog(logs, () => new Date(2026, 10, 9, 18, 30), noFailure).runStarted({ kind: 'run', label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv' })
     crashLog = fakeCrashLog(logs)
     const target = await session()
     expect(target.status()).toEqual({
       errorsLogPath: join(logs, 'plexorg-errors.log'),
-      unfinishedRun: { label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
+      unfinishedRun: { kind: 'run', label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
     })
-    expect(target.status().unfinishedRun).toEqual(target.status().unfinishedRun)
+    const first = target.status().unfinishedRun
+    expect(target.status().unfinishedRun).toEqual(first)
     expect(newSession().status().unfinishedRun).toBeNull()
+  })
+
+  test('does not take the marker of a run that starts after the first status call', async () => {
+    const logs = join(dir, 'logs')
+    crashLog = fakeCrashLog(logs)
+    const target = await session()
+    expect(target.status().unfinishedRun).toBeNull()
+    createCrashLog(logs, () => new Date(), noFailure).runStarted({ kind: 'run', label: 'Usporiadať', runId: 'r2', total: 1, logPath: 'y.csv' })
+    expect(target.status().unfinishedRun).toBeNull()
+    expect(existsSync(join(logs, 'plexorg-unfinished-run.json'))).toBe(true)
   })
 })
 
 describe('undo', () => {
+  test('moves the crash log to the logs folder a saved config names', async () => {
+    const target = await session()
+    await target.saveConfig(draft({ logsPath: join(dir, 'other-logs') }))
+    expect(crashLog.events.at(-1)).toBe(`dir ${join(dir, 'other-logs')}`)
+  })
+
   test('records the undo run in the crash log', async () => {
     const target = await session()
     await target.previewUndo(await applyDoneLog(target))
     crashLog.events.length = 0
     await target.applyUndo(() => undefined)
-    expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual(['started Vrátiť beh 3', 'finished Moved: 3'])
+    expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual([
+      `dir ${join(dir, 'logs')}`,
+      'started Vrátiť beh 3',
+      'finished Moved: 3',
+    ])
   })
 
   test('previewUndo rejects a path that is not an undoable log', async () => {

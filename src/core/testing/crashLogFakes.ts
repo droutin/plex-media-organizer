@@ -1,8 +1,10 @@
 import { join } from 'node:path'
 import type { CrashLog } from '../crashLog.ts'
 
-/** A crash log that keeps what it was told in `events`, one readable line per call. */
-/** `dir` is where `path()` points; tests that read the unfinished-run marker pass a real temp folder. */
+/**
+ * A crash log that keeps what it was told in `events`, one readable line per call. `dir` is where
+ * `path()` points; tests that read the unfinished-run marker pass a real temp folder.
+ */
 export function fakeCrashLog(dir = 'C:\\nowhere'): CrashLog & { events: string[] } {
   const events: string[] = []
   return {

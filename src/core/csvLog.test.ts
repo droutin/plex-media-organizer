@@ -124,9 +124,9 @@ describe('saveRunLog / readRunLog / listRunLogs', () => {
   test('keeps every row a journal recorded readable while the run is still going', async () => {
     const journal = await startRunLog(join(dir, 'logs'), 'plex-organizer-20260101-120000-apply.csv')
     journal.record(sampleRow)
-    journal.record({ ...sampleRow, source: 'C:\Inbox\b.mkv' })
+    journal.record({ ...sampleRow, source: 'C:\\Inbox\\b.mkv' })
     const rows = await readRunLog(journal.path)
-    expect(rows).toEqual([sampleRow, { ...sampleRow, source: 'C:\Inbox\b.mkv' }])
+    expect(rows).toEqual([sampleRow, { ...sampleRow, source: 'C:\\Inbox\\b.mkv' }])
   })
 
   test('lists a journal among the run logs before the run finishes', async () => {

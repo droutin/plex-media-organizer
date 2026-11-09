@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -98,9 +98,10 @@ describe('applyRows', () => {
     expect(reported).toEqual(['kept after 1', 'second after 2'])
   })
 
-  test('keeps running when the journal cannot write', async () => {
+  test('keeps running when the journal cannot write and reports it once', async () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
-    const results = await applyRows([skipRow, skipRow], fakeMetadataWriter(), {
+    const reported = spyOn(console, 'error').mockImplementation(() => undefined)
+    const results = await applyRows([skipRow, skipRow, skipRow], fakeMetadataWriter(), {
       onRow: () => undefined,
       shouldStop: () => false,
       journal: {
@@ -109,7 +110,9 @@ describe('applyRows', () => {
         },
       },
     })
-    expect(results).toHaveLength(2)
+    expect(results).toHaveLength(3)
+    expect(reported).toHaveBeenCalledTimes(1)
+    reported.mockRestore()
   })
 
   test('a throwing writer marks the row Failed with the message and continues', async () => {

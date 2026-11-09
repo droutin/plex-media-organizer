@@ -82,17 +82,19 @@ export function undoHint(steps: Steps): string {
   return `Vrátiť beh ${undo.join(' a ')}.${tags ? ' Tagy zapísané do súborov ostanú.' : ''}`
 }
 
-/** Says where the plan looked; `folders` is null until the settings arrive. */
 /** The menu notice for a run the last session left unfinished, in local time. */
 export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): string {
   const at = new Date(run.startedAt)
   const time = `${at.getDate()}. ${at.getMonth() + 1}. ${at.getFullYear()} ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
-  return (
-    `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath} a dajú sa vrátiť cez Vrátiť beh. ` +
-    `Podrobnosti sú v ${errorsLogPath}.`
-  )
+  // An undo has no log of its own: the log it names is the run being undone, so undoing it again is no remedy.
+  const what =
+    run.kind === 'undo'
+      ? `Vrátenie behu z logu ${run.logPath} začaté ${time} nedobehlo. Časť súborov už môže byť vrátená, pred ďalším pokusom skontroluj knižnicu.`
+      : `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath} a dajú sa vrátiť cez Vrátiť beh.`
+  return `${what} Podrobnosti sú v ${errorsLogPath}.`
 }
 
+/** Says where the plan looked; `folders` is null until the settings arrive. */
 export function emptyPlanText(
   mode: RunMode,
   folders: Pick<ConfigDraft, 'sourcePath' | 'moviesPath' | 'tvShowsPath'> | null,

@@ -87,7 +87,8 @@ const LEAVABLE_STATES: readonly StateKind[] = ['idle', 'done', 'undoReview']
 export class GuiSession {
   private state: SessionState = { kind: 'idle' }
   private idleWaiters: Array<() => void> = []
-  private unfinishedRun: UnfinishedRun | null | undefined
+  // Read once: the marker is gone after the first read, and a later read could take the marker of a run going on now.
+  private startupUnfinishedRun: { value: UnfinishedRun | null } | null = null
 
   constructor(private readonly options: GuiSessionOptions) {}
 
@@ -98,8 +99,8 @@ export class GuiSession {
   /** Reads the unfinished-run marker on the first call only: the marker is gone after that, the answer stays. */
   status(): Status {
     const { crashLog } = this.options
-    this.unfinishedRun ??= takeUnfinishedRun(dirname(crashLog.path()))
-    return { errorsLogPath: crashLog.path(), unfinishedRun: this.unfinishedRun }
+    this.startupUnfinishedRun ??= { value: takeUnfinishedRun(dirname(crashLog.path())) }
+    return { errorsLogPath: crashLog.path(), unfinishedRun: this.startupUnfinishedRun.value }
   }
 
   configState(): ConfigState {
@@ -110,6 +111,8 @@ export class GuiSession {
     if (this.state.kind === 'reviewing') await this.closePlan()
     this.requireOneOf(LEAVABLE_STATES)
     await saveConfigDraft(this.options.configPath, draft)
+    // A changed logs folder is where the next run's marker goes, so the next start looks there.
+    this.options.crashLog.setDir((await loadConfig(this.options.configPath)).logsPath)
   }
 
   async buildPlan(mode: RunMode, emit: (event: PlanEvent) => void): Promise<void> {
@@ -188,7 +191,7 @@ export class GuiSession {
     try {
       const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
       crashLog.setDir(config.logsPath)
-      crashLog.runStarted({ label: MODE_LABELS[mode], runId, total: rows.length, logPath: journal.path })
+      crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total: rows.length, logPath: journal.path })
       const results = await applyRows(rows, writer, {
         onRow: (row, index) => {
           crashLog.runStep(index + 1)
@@ -245,8 +248,9 @@ export class GuiSession {
     const send = guarded(emit)
     const { crashLog } = this.options
     const total = review.rows.length
-    crashLog.runStarted({ label: 'Vrátiť beh', runId: describeRunLog(review.logPath), total, logPath: review.logPath })
     try {
+      crashLog.setDir(dirname(review.logPath))
+      crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(review.logPath), total, logPath: review.logPath })
       const results = await undoRows(review.rows, {
         onRow: (row, index) => {
           crashLog.runStep(index + 1)
