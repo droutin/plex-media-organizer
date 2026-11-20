@@ -261,9 +261,14 @@ function artworkMode(
   seasons: number[],
   target: ArtworkTarget,
 ): OverwriteMode {
-  if (video.metadata.kind === 'movie') return input.overwrite
-  const season = seasons.find((candidate) => seasonPosterFileName(candidate) === target.fileName)
-  return showWideMode(input, directory, season ?? null)
+  switch (video.metadata.kind) {
+    case 'movie':
+      return input.overwrite
+    case 'episode': {
+      const season = seasons.find((candidate) => seasonPosterFileName(candidate) === target.fileName)
+      return showWideMode(input, directory, season ?? null)
+    }
+  }
 }
 
 export function buildMetadataRows(input: MetadataRowsInput): PlanRow[] {

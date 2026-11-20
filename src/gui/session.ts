@@ -323,7 +323,14 @@ export class GuiSession {
       cache = openTmdbCache(tmdbCachePath)
     } catch (error) {
       console.warn('TMDb cache sa nedá otvoriť, maže sa celá.', error)
-      deleteTmdbCacheFiles(tmdbCachePath)
+      try {
+        deleteTmdbCacheFiles(tmdbCachePath)
+      } catch (deleteError) {
+        const reason = deleteError instanceof Error ? deleteError.message : String(deleteError)
+        throw new SessionError('internal', `TMDb cache sa nedá vymazať: ${tmdbCachePath} (${reason}). Zavri programy, ktoré ju používajú.`, {
+          cause: deleteError,
+        })
+      }
       return
     }
     try {

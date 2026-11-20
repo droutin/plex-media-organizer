@@ -929,6 +929,20 @@ describe('library flow', () => {
     reopened.close()
   })
 
+  test('clearing a tmdb cache that cannot be deleted reports the path', async () => {
+    await saveConfigDraft(configPath(), draft())
+    const path = join(dir, 'tmdb-cache.sqlite')
+    // a folder in place of the cache file can neither be opened nor deleted as a file
+    await mkdir(path)
+
+    const clearing = new GuiSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog }).clearTmdbCache()
+
+    await expect(clearing).rejects.toMatchObject({
+      code: 'internal',
+      message: expect.stringMatching(/^TMDb cache sa nedá vymazať: .*tmdb-cache\.sqlite \(.+\)\. Zavri programy, ktoré ju používajú\.$/),
+    })
+  })
+
   test('scanLibrary needs a config file and reports an unset unmatched folder as an error result', async () => {
     await expect(newSession().scanLibrary('movies')).rejects.toMatchObject({ code: 'config-missing' })
     const target = await session({ unmatchedPath: '' })

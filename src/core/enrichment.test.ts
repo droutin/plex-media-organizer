@@ -377,6 +377,16 @@ describe('matchFilesOnTmdb metadata', () => {
     expect(matches.get('c:\\inbox|the.matrix.1999')).toMatchObject({ kind: 'movie', title: 'The Matrix', year: 1999 })
   })
 
+  test('a known movie id whose details have no release year ignores a search result with another id', async () => {
+    const client = fakeClient({
+      searchMovie: async () => [{ id: 604, title: 'The Matrix', releaseYear: 1999 }],
+      getMovieDetails: async () => ({ ...movieDetails, release_date: null }),
+    })
+    const tmdbIds = new Map([[matrixFile.fullPath, 603]])
+    const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, fakeCache(), undefined, { refresh: false, tmdbIds })
+    expect(matches.has('c:\\inbox|the.matrix.1999')).toBe(false)
+  })
+
   test('a known show id skips the search and takes the show name from the details', async () => {
     const client = fakeClient({
       searchTv: async () => {

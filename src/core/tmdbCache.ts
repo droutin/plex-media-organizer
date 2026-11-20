@@ -59,6 +59,6 @@ function openDatabase(cachePath: string, now: () => number): Database {
   } catch (error) {
     db?.close()
     const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason}). Vymaž TMDb cache v Nastaveniach.`, { cause: error })
+    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason}). Vymaž súbor cache alebo v GUI použi Nastavenia › Vymazať TMDb cache.`, { cause: error })
   }
 }

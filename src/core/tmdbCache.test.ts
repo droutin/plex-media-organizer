@@ -88,7 +88,7 @@ describe('openTmdbCache', () => {
     const cachePath = join(dir, 'cache.sqlite')
     await writeFile(cachePath, Buffer.alloc(4096, 0xab))
     expect(() => openTmdbCache(cachePath)).toThrow(`TMDb cache sa nedá otvoriť: ${cachePath}`)
-    expect(() => openTmdbCache(cachePath)).toThrow('Vymaž TMDb cache v Nastaveniach.')
+    expect(() => openTmdbCache(cachePath)).toThrow('Vymaž súbor cache alebo v GUI použi Nastavenia › Vymazať TMDb cache.')
   })
 
   test('deleting the cache files lets a corrupt file be opened again', async () => {

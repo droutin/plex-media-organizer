@@ -82,7 +82,7 @@ async function restoreFromBackup(row: Extract<UndoRow, { kind: 'restore' }>): Pr
   } catch (error) {
     return { ...row, status: 'Failed', reason: await failedRestoreReason(row, replacedPath, error) }
   }
-  const reason = replacedPath === null ? '' : `Súbor zmenený po behu je uložený ako ${replacedPath}.`
+  const reason = replacedPath === null ? '' : `Obnovené zo zálohy; súbor z behu je odložený v ${replacedPath}.`
   return { ...row, status: 'Restored', reason }
 }
 

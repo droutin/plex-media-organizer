@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { existsSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,6 +81,48 @@ describe('moveFileNoClobber', () => {
 function errorWithCode(code: string): Error {
   return Object.assign(new Error(code), { code })
 }
+
+// A file system without hard links is not available to a test: `link` is made to fail with EXDEV so the copy fallback runs.
+describe('moveFileNoClobber copy fallback', () => {
+  afterEach(() => {
+    spyOn(fsPromises, 'link').mockRestore()
+    spyOn(fsPromises, 'rm').mockRestore()
+  })
+
+  test('removes the copy and keeps the source when deleting the source fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    try {
+      const from = join(dir, 'a.txt')
+      const to = join(dir, 'b.txt')
+      await writeFile(from, 'old', 'utf8')
+      spyOn(fsPromises, 'link').mockRejectedValue(errorWithCode('EXDEV'))
+      const realRm = fsPromises.rm
+      spyOn(fsPromises, 'rm').mockImplementation(async (path, options) => {
+        if (path === from) throw errorWithCode('EBUSY')
+        await realRm(path, options)
+      })
+      await expect(moveFileNoClobber(from, to)).rejects.toThrow('EBUSY')
+      expect(await readFile(from, 'utf8')).toBe('old')
+      expect(existsSync(to)).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('leaves an existing target alone when the copy is refused', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    try {
+      await writeFile(join(dir, 'a.txt'), 'old', 'utf8')
+      await writeFile(join(dir, 'b.txt'), 'other', 'utf8')
+      spyOn(fsPromises, 'link').mockRejectedValue(errorWithCode('EXDEV'))
+      await expect(moveFileNoClobber(join(dir, 'a.txt'), join(dir, 'b.txt'))).rejects.toMatchObject({ code: 'EEXIST' })
+      expect(await readFile(join(dir, 'b.txt'), 'utf8')).toBe('other')
+      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('old')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('hasErrorCode', () => {
   test('matches the code of an error and nothing else', () => {

@@ -248,6 +248,8 @@ export async function matchFilesOnTmdb(
       )) ?? []
     const match = pickMovieMatch(results, group.year)
     if (!match || match.releaseYear === null) return undefined
+    // The id is known: a search hit is only the same movie when it carries that id.
+    if (group.tmdbId !== null && match.id !== group.tmdbId) return undefined
     const details = wantMetadata
       ? await cachedLookup(`movieDetails|${match.id}`, () => client.getMovieDetails(match.id), parseMovieDetails)
       : undefined

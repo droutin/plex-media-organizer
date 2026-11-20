@@ -49,9 +49,31 @@ export async function moveFileNoClobber(from: string, to: string): Promise<void>
     await link(from, to)
   } catch (error) {
     if (!shouldCopyInsteadOfLink(error)) throw error
-    await copyFile(from, to, constants.COPYFILE_EXCL)
+    await copyThenRemove(from, to)
+    return
   }
   await rm(from)
+}
+
+// A failure leaves the source as the only copy: the target is removed unless it was already there (EEXIST).
+async function copyThenRemove(from: string, to: string): Promise<void> {
+  try {
+    await copyFile(from, to, constants.COPYFILE_EXCL)
+  } catch (error) {
+    if (!isFileExistsError(error)) await removeQuietly(to)
+    throw error
+  }
+  try {
+    await rm(from)
+  } catch (error) {
+    await removeQuietly(to)
+    throw error
+  }
+}
+
+// Cleanup must not replace the error that triggered it.
+async function removeQuietly(path: string): Promise<void> {
+  await rm(path, { force: true }).catch(() => undefined)
 }
 
 /** Mirrors the target under the backup dir with the drive (or UNC server and share) as the first folders. */

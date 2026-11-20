@@ -181,7 +181,7 @@ describe('undo restore rows', () => {
     await expect(access(backup)).rejects.toThrow()
   })
 
-  test('a nfo edited after the run is kept next to the backup, not destroyed', async () => {
+  test('the file the run wrote is kept next to the backup, not destroyed', async () => {
     const target = join(dir, 'movie.nfo')
     const backup = join(dir, 'backup', 'movie.nfo')
     await mkdir(join(dir, 'backup'))
@@ -193,7 +193,7 @@ describe('undo restore rows', () => {
     const kept = (await readdir(join(dir, 'backup'))).filter((name) => name.startsWith('movie.nfo.undone-'))
     expect(kept).toHaveLength(1)
     expect(await readFile(join(dir, 'backup', kept[0]!), 'utf8')).toBe('edited by hand')
-    expect(result.reason).toContain(kept[0]!)
+    expect(result.reason).toBe(`Obnovené zo zálohy; súbor z behu je odložený v ${join(dir, 'backup', kept[0]!)}.`)
   })
 
   test('the current file goes back when the backup cannot be moved', async () => {

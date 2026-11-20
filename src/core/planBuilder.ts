@@ -446,6 +446,7 @@ export async function buildTagPlan(
       const scan = await scanSourceFiles(pass.sourcePath)
       const { warnings } = scan
       const allFiles = selection === undefined ? scan.files : selectedFiles(scan.files, selection.videos)
+      const wholeNodes = selection === undefined ? undefined : wholeNodesOnDisk(scan.files, selection, passConfig)
       rows.push(...warningRows(warnings, runId, timestamp, 'Tag'))
       const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig, selection?.tmdbIds) : undefined
       rows.push(
@@ -460,7 +461,7 @@ export async function buildTagPlan(
           tmdbMatches,
           metadataEnvironment: lookup?.metadataEnvironment,
           overwrite,
-          wholeNodes: selection,
+          wholeNodes,
         }),
       )
     }
@@ -468,6 +469,25 @@ export async function buildTagPlan(
     lookup?.close()
   }
   return rows
+}
+
+/** The selection's whole shows and seasons minus those whose fresh scan holds an episode outside the selection; the session's scan may be older. */
+function wholeNodesOnDisk(files: SourceFile[], selection: TagSelection, config: ResolvedConfig): WholeNodes {
+  const selected = new Set(selection.videos.map((path) => path.toLowerCase()))
+  const staleShows = new Set<string>()
+  const staleSeasons = new Set<string>()
+  for (const file of files) {
+    if (!VIDEO_EXTENSIONS.has(file.extension) || selected.has(file.fullPath.toLowerCase())) continue
+    const showDirectory = showDirectoryInLibrary(file, config.sourcePath)
+    const parsed = showDirectory === null ? null : parseTvEpisode(file, config.sourcePath, config.keepQualityTags)
+    if (showDirectory === null || parsed === null) continue
+    staleShows.add(showDirectory.toLowerCase())
+    staleSeasons.add(`${showDirectory}|${parsed.season}`.toLowerCase())
+  }
+  return {
+    fullShows: new Set([...selection.fullShows].filter((show) => !staleShows.has(show.toLowerCase()))),
+    fullSeasons: new Set([...selection.fullSeasons].filter((season) => !staleSeasons.has(season.toLowerCase()))),
+  }
 }
 
 /** The selected videos plus their sidecars: files named like the video, or continuing its name after a `.` or `-`. */

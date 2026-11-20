@@ -653,6 +653,31 @@ describe('buildTagPlan', () => {
       expect(rows.some((row) => row.source.includes('Matrix') || row.source.includes('S01E02'))).toBe(false)
     })
 
+    test('overwrite all keeps show-level files when the disk holds an episode the selection lacks', async () => {
+      const show = join(dir, 'TV Shows', 'Game of Thrones (2011)')
+      const season = join(show, 'Season 01')
+      const second = join(season, 'Game of Thrones (2011) - S01E02 - The Kingsroad.mkv')
+      await writeFile(second, '')
+      // The session scan saw E01 and E02 only; this one appeared afterwards.
+      await writeFile(join(season, 'Game of Thrones (2011) - S01E03 - Lord Snow.mkv'), '')
+      for (const file of ['tvshow.nfo', 'poster.jpg', 'season01-poster.jpg']) await writeFile(join(show, file), '')
+      const rows = await buildTagPlan({ ...libraryConfig(), downloadArtwork: true }, 'r1', 't1', {
+        client: fakeTmdbClient(tmdbDetails),
+        cache: fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+        overwrite: 'all',
+        refresh: false,
+        selection: {
+          videos: [episodePath(), second],
+          tmdbIds: new Map([[episodePath(), 1399], [second, 1399]]),
+          fullShows: new Set([show]),
+          fullSeasons: new Set([`${show}|1`]),
+        },
+      })
+      const showWide = rows.filter((row) => [join(show, 'tvshow.nfo'), join(show, 'poster.jpg'), join(show, 'season01-poster.jpg')].includes(row.destination))
+      expect(showWide.map((row) => row.status)).toEqual(['Skipped', 'Skipped', 'Skipped'])
+    })
+
     test('tag plan without selection plans the whole library as before', async () => {
       const client = fakeTmdbClient({
         ...tmdbDetails,
