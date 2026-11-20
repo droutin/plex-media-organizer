@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ResolvedConfig } from '../config.ts'
+import type { PlanRow } from '../types.ts'
 import { baseConfig } from '../testing/baseConfig.ts'
 import {
   fakeMetadataEnvironment,
@@ -188,6 +189,13 @@ describe('buildMetadataRows NFO and artwork safety', () => {
     )
     expect(row?.status).toBe('Planned')
     expect(row?.reason).toContain('Obnoví')
+  })
+
+  test('marks an NFO refresh as an overwrite and a new NFO as not', () => {
+    const nfoOf = (rows: PlanRow[]) => rows.find((entry) => entry.action === 'WriteNfo')?.payload
+    const refreshed = build([movieVideo()], { existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows
+    expect(nfoOf(refreshed)).toMatchObject({ kind: 'nfo', overwrite: true })
+    expect(nfoOf(build([movieVideo()]).rows)).toMatchObject({ kind: 'nfo', overwrite: false })
   })
 
   test('skips artwork that already exists and records planned targets', () => {

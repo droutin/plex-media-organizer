@@ -32,7 +32,7 @@ describe('applyPlan', () => {
     const destination = join(dir, 'out', 'movie.mkv')
     await writeFile(source, 'content')
 
-    const [result] = await applyPlan([row({ source, destination })], createMetadataWriter(baseConfig()))
+    const [result] = await applyPlan([row({ source, destination })], createMetadataWriter(baseConfig(), { backupDir: join(dir, 'backup') }))
     expect(result?.status).toBe('Moved')
     await expect(access(destination)).resolves.toBeDefined()
     await expect(access(source)).rejects.toThrow()
@@ -40,14 +40,14 @@ describe('applyPlan', () => {
 
   test('leaves non-Planned rows untouched', async () => {
     const skipped = row({ status: 'Skipped', source: join(dir, 'nope.mkv') })
-    const [result] = await applyPlan([skipped], createMetadataWriter(baseConfig()))
+    const [result] = await applyPlan([skipped], createMetadataWriter(baseConfig(), { backupDir: join(dir, 'backup') }))
     expect(result).toEqual(skipped)
   })
 
   test('marks Failed when the source no longer exists', async () => {
     const [result] = await applyPlan(
       [row({ source: join(dir, 'missing.mkv'), destination: join(dir, 'out', 'missing.mkv') })],
-      createMetadataWriter(baseConfig()),
+      createMetadataWriter(baseConfig(), { backupDir: join(dir, 'backup') }),
     )
     expect(result?.status).toBe('Failed')
     expect(result?.reason).toContain('neexistuje')
@@ -59,7 +59,7 @@ describe('applyPlan', () => {
     await writeFile(source, 'content')
     await writeFile(destination, 'already here')
 
-    const [result] = await applyPlan([row({ source, destination })], createMetadataWriter(baseConfig()))
+    const [result] = await applyPlan([row({ source, destination })], createMetadataWriter(baseConfig(), { backupDir: join(dir, 'backup') }))
     expect(result?.status).toBe('Conflict')
   })
 })
@@ -84,7 +84,7 @@ describe('applyPlan metadata rows', () => {
   test('writes tags to the moved video and keeps the planned reason', async () => {
     const video = join(dir, 'movie.mkv')
     await writeFile(video, 'x')
-    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const writer = recordingWriter({ status: 'Written', reason: '', backupPath: null })
     const [result] = await applyPlan(
       [
         row({
@@ -103,7 +103,7 @@ describe('applyPlan metadata rows', () => {
   test('replaces the reason with a writer warning', async () => {
     const video = join(dir, 'movie.mp4')
     await writeFile(video, 'x')
-    const writer = recordingWriter({ status: 'Written', reason: 'Explorer tagy nevidí (prečítané: "").' })
+    const writer = recordingWriter({ status: 'Written', reason: 'Explorer tagy nevidí (prečítané: "").', backupPath: null })
     const [result] = await applyPlan(
       [row({ action: 'WriteTags', destination: video, payload: { kind: 'mp4Properties', values: {}, expectedTitle: 'X', fields: matrixFields() } })],
       writer,
@@ -113,7 +113,7 @@ describe('applyPlan metadata rows', () => {
   })
 
   test('skips tags when the video was not moved', async () => {
-    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const writer = recordingWriter({ status: 'Written', reason: '', backupPath: null })
     const [result] = await applyPlan(
       [
         row({
@@ -134,7 +134,7 @@ describe('applyPlan metadata rows', () => {
     await writeFile(source, 'ours')
     await mkdir(join(dir, 'out'))
     await writeFile(destination, 'foreign')
-    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const writer = recordingWriter({ status: 'Written', reason: '', backupPath: null })
     const results = await applyPlan(
       [
         row({ source, destination }),
@@ -148,7 +148,7 @@ describe('applyPlan metadata rows', () => {
           action: 'WriteNfo',
           source,
           destination: join(dir, 'out', 'movie.nfo'),
-          payload: { kind: 'nfo', content: '', videoPath: destination },
+          payload: { kind: 'nfo', content: '', videoPath: destination, overwrite: false },
         }),
       ],
       writer,
@@ -161,7 +161,7 @@ describe('applyPlan metadata rows', () => {
     const source = join(dir, 'movie.mkv')
     const destination = join(dir, 'out', 'movie.mkv')
     await writeFile(source, 'ours')
-    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const writer = recordingWriter({ status: 'Written', reason: '', backupPath: null })
     const results = await applyPlan(
       [
         row({ source, destination }),
@@ -179,18 +179,18 @@ describe('applyPlan metadata rows', () => {
   })
 
   test('skips a video NFO when its video is missing, but writes a show NFO into an existing folder', async () => {
-    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const writer = recordingWriter({ status: 'Written', reason: '', backupPath: null })
     const results = await applyPlan(
       [
         row({
           action: 'WriteNfo',
           destination: join(dir, 'episode.nfo'),
-          payload: { kind: 'nfo', content: '', videoPath: join(dir, 'episode.mkv') },
+          payload: { kind: 'nfo', content: '', videoPath: join(dir, 'episode.mkv'), overwrite: false },
         }),
         row({
           action: 'WriteNfo',
           destination: join(dir, 'tvshow.nfo'),
-          payload: { kind: 'nfo', content: '', videoPath: null },
+          payload: { kind: 'nfo', content: '', videoPath: null, overwrite: false },
         }),
       ],
       writer,
@@ -200,13 +200,13 @@ describe('applyPlan metadata rows', () => {
   })
 
   test('skips artwork for a folder that does not exist', async () => {
-    const writer = recordingWriter({ status: 'Written', reason: '' })
+    const writer = recordingWriter({ status: 'Written', reason: '', backupPath: null })
     const [result] = await applyPlan(
       [
         row({
           action: 'SaveArtwork',
           destination: join(dir, 'missing', 'poster.jpg'),
-          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false },
+          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false, overwrite: false },
         }),
       ],
       writer,
@@ -217,7 +217,7 @@ describe('applyPlan metadata rows', () => {
   test('fails a metadata row without a payload', async () => {
     const [result] = await applyPlan(
       [row({ action: 'WriteNfo', destination: join(dir, 'x.nfo') })],
-      recordingWriter({ status: 'Written', reason: '' }),
+      recordingWriter({ status: 'Written', reason: '', backupPath: null }),
     )
     expect(result?.status).toBe('Failed')
   })
@@ -228,12 +228,28 @@ describe('applyPlan metadata rows', () => {
         row({
           action: 'SaveArtwork',
           destination: join(dir, 'poster.jpg'),
-          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false },
+          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false, overwrite: false },
         }),
       ],
-      recordingWriter({ status: 'Failed', reason: 'HTTP 500' }),
+      recordingWriter({ status: 'Failed', reason: 'HTTP 500', backupPath: null }),
     )
     expect(result).toMatchObject({ status: 'Failed', reason: 'HTTP 500' })
+    expect(result?.backupPath).toBeUndefined()
+  })
+
+  test('records the backup path the writer reports on the row', async () => {
+    const backupPath = join(dir, 'backup', 'poster.jpg')
+    const [result] = await applyPlan(
+      [
+        row({
+          action: 'SaveArtwork',
+          destination: join(dir, 'poster.jpg'),
+          payload: { kind: 'artwork', url: 'https://x/y.jpg', previewUrl: 'https://x/y-small.jpg', hidden: false, overwrite: true },
+        }),
+      ],
+      recordingWriter({ status: 'Written', reason: 'Prepísané; pôvodný súbor je v záloze.', backupPath }),
+    )
+    expect(result?.backupPath).toBe(backupPath)
   })
 })
 

@@ -14,6 +14,7 @@ const CSV_COLUMNS = [
   'Status',
   'Confidence',
   'Reason',
+  'Backup',
 ] as const
 
 function escapeCsvField(value: string): string {
@@ -42,6 +43,7 @@ function rowToFields(row: PlanRow): string[] {
     row.status,
     row.confidence,
     row.reason,
+    row.backupPath ?? '',
   ]
 }
 
@@ -50,8 +52,8 @@ const CSV_HEADER = CSV_COLUMNS.join(',')
 function csvLine(row: PlanRow): string {
   return rowToFields(row)
     .map((field, index) => {
-      // Only apply prefixFormulaInjection to source (5), destination (6), and reason (9)
-      if (index === 5 || index === 6 || index === 9) {
+      // Only apply prefixFormulaInjection to source (5), destination (6), reason (9) and backup (10)
+      if (index === 5 || index === 6 || index === 9 || index === 10) {
         return prefixFormulaInjection(field)
       }
       return field
@@ -127,6 +129,11 @@ function unstripFormulaInjection(value: string): string {
   return value
 }
 
+// logs written before the Backup column have no field
+function backupField(field: string | undefined): Pick<PlanRow, 'backupPath'> {
+  return field === undefined || field === '' ? {} : { backupPath: unstripFormulaInjection(field) }
+}
+
 export function parseCsvLog(text: string): PlanRow[] {
   const rows = parseCsvText(text)
   if (rows.length === 0) return []
@@ -144,6 +151,7 @@ export function parseCsvLog(text: string): PlanRow[] {
       status: (fields[7] ?? '') as PlanRow['status'],
       confidence: (fields[8] ?? '') as PlanRow['confidence'],
       reason: unstripFormulaInjection(fields[9] ?? ''),
+      ...backupField(fields[10]),
     }))
 }
 

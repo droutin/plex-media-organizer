@@ -33,7 +33,7 @@ const slovakRow: PlanRow = {
   runId: 'r1', timestamp: 't1', mode: 'Preview', action: 'Move', mediaType: 'Movie',
   source: 'C:\Inbox\Kráľ lev.mkv', destination: 'C:\Movies\Kráľ lev (1994).mkv',
   status: 'Planned', confidence: 'High', reason: 'Žiadny konflikt',
-  payload: { kind: 'nfo', content: 'x', videoPath: null },
+  payload: { kind: 'nfo', content: 'x', videoPath: null, overwrite: false },
 }
 
 describe('NDJSON events', () => {

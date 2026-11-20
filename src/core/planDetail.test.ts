@@ -44,11 +44,11 @@ const mp4Tags: MetadataPayload = {
 }
 
 function nfo(content: string): MetadataPayload {
-  return { kind: 'nfo', content, videoPath: null }
+  return { kind: 'nfo', content, videoPath: null, overwrite: false }
 }
 
 function poster(url: string, hidden = false): MetadataPayload {
-  return { kind: 'artwork', url, previewUrl: `${url}-small`, hidden }
+  return { kind: 'artwork', url, previewUrl: `${url}-small`, hidden, overwrite: false }
 }
 
 function episodeRows(show: string, code: string): PlanRow[] {

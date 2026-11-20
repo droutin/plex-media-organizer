@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { applyPlanRow, removeEmptyFolders } from './applyPlan.ts'
 import { metadataOutputsEnabled, type ResolvedConfig } from './config.ts'
 import { saveRunLog, type RunJournal } from './csvLog.ts'
@@ -39,6 +40,10 @@ interface ApplyRunFinish {
 export function makeRunId(now: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}
+
+export function backupDirFor(config: ResolvedConfig, runId: string): string {
+  return join(config.logsPath, 'backup', runId)
 }
 
 export function runLogName(runId: string, mode: RunMode): string {

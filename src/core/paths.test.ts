@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { isUnderPath, samePath, stripTrailingSep } from './paths.ts'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { backupPathFor, isUnderPath, moveFileNoClobber, samePath, stripTrailingSep } from './paths.ts'
 
 describe('stripTrailingSep', () => {
   test('removes trailing backslashes and slashes', () => {
@@ -33,5 +37,42 @@ describe('samePath', () => {
 
   test('false for different paths', () => {
     expect(samePath('C:\\Inbox\\Movie.mkv', 'C:\\Inbox\\Other.mkv')).toBe(false)
+  })
+})
+
+describe('backupPathFor', () => {
+  test('puts the drive letter as the first folder under the backup dir', () => {
+    expect(backupPathFor('L:\\logs\\backup\\run1', 'D:\\TV\\Show\\tvshow.nfo')).toBe('L:\\logs\\backup\\run1\\D\\TV\\Show\\tvshow.nfo')
+  })
+
+  test('puts the server and share of a UNC path as the first folders', () => {
+    expect(backupPathFor('L:\\logs\\backup\\run1', '\\\\server\\share\\x\\poster.jpg')).toBe('L:\\logs\\backup\\run1\\server\\share\\x\\poster.jpg')
+  })
+})
+
+describe('moveFileNoClobber', () => {
+  test('moves the file and removes the source', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    try {
+      await writeFile(join(dir, 'a.txt'), 'old', 'utf8')
+      await moveFileNoClobber(join(dir, 'a.txt'), join(dir, 'b.txt'))
+      expect(await readFile(join(dir, 'b.txt'), 'utf8')).toBe('old')
+      expect(existsSync(join(dir, 'a.txt'))).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('refuses an existing target and keeps both files', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    try {
+      await writeFile(join(dir, 'a.txt'), 'old', 'utf8')
+      await writeFile(join(dir, 'b.txt'), 'other', 'utf8')
+      await expect(moveFileNoClobber(join(dir, 'a.txt'), join(dir, 'b.txt'))).rejects.toThrow()
+      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('old')
+      expect(await readFile(join(dir, 'b.txt'), 'utf8')).toBe('other')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

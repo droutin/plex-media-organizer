@@ -49,12 +49,13 @@ async function applyMetadataRow(row: PlanRow, writer: MetadataWriter): Promise<P
       case 'mp4Properties':
         return writer.writeMp4Properties(row.destination, payload)
       case 'nfo':
-        return writer.writeNfo(row.destination, payload.content)
+        return writer.writeNfo(row.destination, payload)
       case 'artwork':
         return writer.saveArtwork(row.destination, payload)
     }
   })()
-  return { ...row, status: outcome.status, reason: outcome.reason === '' ? row.reason : outcome.reason }
+  const result: PlanRow = { ...row, status: outcome.status, reason: outcome.reason === '' ? row.reason : outcome.reason }
+  return outcome.backupPath === null ? result : { ...result, backupPath: outcome.backupPath }
 }
 
 export async function applyPlanRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {

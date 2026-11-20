@@ -118,7 +118,7 @@ function nfoDraft(
     return { ...base, status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' }
   }
   input.plannedTargets.add(key)
-  return { ...base, status: 'Planned', reason: exists ? 'Obnoví .nfo od plexorg.' : 'Kodi/Plex NFO.' }
+  return { ...base, payload: { ...payload, overwrite: exists }, status: 'Planned', reason: exists ? 'Obnoví .nfo od plexorg.' : 'Kodi/Plex NFO.' }
 }
 
 function nfoRows(input: MetadataRowsInput): RowDraft[] {
@@ -129,7 +129,7 @@ function nfoRows(input: MetadataRowsInput): RowDraft[] {
     const nfoPath = join(dirname(video.targetPath), `${basename(video.targetPath, extension)}.nfo`)
     const content = video.metadata.kind === 'movie' ? buildMovieNfo(video.metadata) : buildEpisodeNfo(video.metadata)
     videoDrafts.push(
-      nfoDraft(input, video, [video], video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath }),
+      nfoDraft(input, video, [video], video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath, overwrite: false }),
     )
     if (video.metadata.kind === 'episode' && video.showDirectory !== null) {
       const key = video.showDirectory.toLowerCase()
@@ -143,6 +143,7 @@ function nfoRows(input: MetadataRowsInput): RowDraft[] {
       kind: 'nfo',
       content: buildTvShowNfo(show),
       videoPath: null,
+      overwrite: false,
     }),
   )
   return [...videoDrafts, ...showDrafts]
@@ -188,7 +189,7 @@ function artworkRows(input: MetadataRowsInput): RowDraft[] {
         destination,
         confidence: video.confidence,
         videoSources: videos.map((owner) => owner.source.fullPath),
-        payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden },
+        payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden, overwrite: false },
       }
       if (input.plannedTargets.has(key) || input.destinationExists(destination)) {
         return { ...base, status: 'Skipped', reason: 'Už existuje.' }

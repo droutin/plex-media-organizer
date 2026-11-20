@@ -92,6 +92,21 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
   })
 })
 
+describe('Backup column', () => {
+  test('round-trips a backup path', () => {
+    const row: PlanRow = { ...sampleRow, action: 'WriteNfo', status: 'Written', backupPath: 'L:\\logs\\backup\\r1\\D\\TV\\tvshow.nfo' }
+    expect(parseCsvLog(writeCsvLog([row]))).toEqual([row])
+  })
+
+  test('parses a log written before the Backup column', () => {
+    const oldLog =
+      'RunId,Timestamp,Mode,Action,MediaType,Source,Destination,Status,Confidence,Reason\r\nr1,t1,Apply,Move,Movie,a,b,Moved,High,ok\r\n'
+    const [row] = parseCsvLog(oldLog)
+    expect(row?.backupPath).toBeUndefined()
+    expect(row?.status).toBe('Moved')
+  })
+})
+
 describe('writeCsvLog and display-only payload fields', () => {
   test('serializes a row with a payload or an owner exactly like the same row without one', () => {
     const tags: PlanRow = {
@@ -102,7 +117,7 @@ describe('writeCsvLog and display-only payload fields', () => {
     const artwork: PlanRow = {
       ...sampleRow,
       action: 'SaveArtwork',
-      payload: { kind: 'artwork', url: 'https://x/o.jpg', previewUrl: 'https://x/w342.jpg', hidden: false },
+      payload: { kind: 'artwork', url: 'https://x/o.jpg', previewUrl: 'https://x/w342.jpg', hidden: false, overwrite: false },
     }
     const sidecar: PlanRow = { ...sampleRow, action: 'MoveSidecar', videoSources: ['C:\\Inbox\\Movie.mkv'] }
     const bare = [tags, artwork, sidecar].map(({ payload: _payload, videoSources: _videoSources, ...rest }): PlanRow => rest)

@@ -67,7 +67,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'plexorg-real-media-'))
-    writer = createMetadataWriter(config)
+    writer = createMetadataWriter(config, { backupDir: join(dir, 'backup') })
     reader = await openWindowsPropertySession(dir)
     const coverBytes = await readFile(fixturePath('cover.jpg'))
     globalThis.fetch = (async (url: string) =>
@@ -89,6 +89,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))).toEqual({
       status: 'Written',
       reason: '',
+      backupPath: null,
     })
     expect(await trackCodecs(video)).toEqual(tracksBefore)
     expect(await attachments(video)).toEqual(['cover.jpg'])
@@ -102,7 +103,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     const video = await copyFixture('clip.mkv')
     await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))
     const second = await writer.writeMatroskaTags(video, matroskaPayload({ ...matrixMetadata(), title: 'Second Pass' }, COVER_URL))
-    expect(second).toEqual({ status: 'Written', reason: '' })
+    expect(second).toEqual({ status: 'Written', reason: '', backupPath: null })
     expect(await attachments(video)).toEqual(['cover.jpg'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'Second Pass' })
     expect(readMissingSeekHeadTargets(video)).toEqual([])
@@ -125,10 +126,10 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     const propeditOnly = join(dir, `propedit-only-${copies}`)
     await mkdir(propeditOnly)
     await copyFile(tools.mkvpropedit, join(propeditOnly, 'mkvpropedit.exe'))
-    const propeditWriter = createMetadataWriter(baseConfig({ mkvToolNixPath: propeditOnly }))
+    const propeditWriter = createMetadataWriter(baseConfig({ mkvToolNixPath: propeditOnly }), { backupDir: join(dir, 'backup') })
     try {
       const outcome = await propeditWriter.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
-      expect(outcome).toEqual({ status: 'Written', reason: '' })
+      expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
       expect(readMissingSeekHeadTargets(video)).toEqual([])
     } finally {
       await propeditWriter.dispose()
@@ -200,7 +201,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
       expectedTitle: fields.title,
       fields,
     })
-    expect(outcome).toEqual({ status: 'Written', reason: '' })
+    expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
     expect(await reader.read(video, ['System.Video.Director', 'System.Media.PromotionUrl'])).toEqual({
       'System.Video.Director': 'Lana Wachowski; Lilly Wachowski',
       'System.Media.PromotionUrl': 'https://www.imdb.com/title/tt0133093/',

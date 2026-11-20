@@ -43,10 +43,10 @@ export function fakeMetadataEnvironment(overrides: Partial<MetadataEnvironment> 
 
 export function fakeMetadataWriter(overrides: Partial<MetadataWriter> = {}): MetadataWriter {
   return {
-    writeMatroskaTags: async () => ({ status: 'Written', reason: '' }),
-    writeMp4Properties: async () => ({ status: 'Written', reason: '' }),
-    writeNfo: async () => ({ status: 'Written', reason: '' }),
-    saveArtwork: async () => ({ status: 'Written', reason: '' }),
+    writeMatroskaTags: async () => ({ status: 'Written', reason: '', backupPath: null }),
+    writeMp4Properties: async () => ({ status: 'Written', reason: '', backupPath: null }),
+    writeNfo: async () => ({ status: 'Written', reason: '', backupPath: null }),
+    saveArtwork: async () => ({ status: 'Written', reason: '', backupPath: null }),
     dispose: async () => undefined,
     ...overrides,
   }

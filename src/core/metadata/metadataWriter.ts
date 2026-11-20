@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
 import { errorMessage } from '../errors.ts'
-import { isFileExistsError } from '../paths.ts'
-import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, PlanStatus } from '../types.ts'
+import { backupPathFor, isFileExistsError, moveFileNoClobber } from '../paths.ts'
+import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, NfoPayload, PlanStatus } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
 import { isPlexorgNfoFile } from './kodiNfo.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
@@ -15,25 +15,33 @@ import { openWindowsPropertySession, type WindowsPropertySession } from './windo
 export interface WriteOutcome {
   status: Extract<PlanStatus, 'Written' | 'Failed' | 'Conflict'>
   reason: string
+  /** Where the replaced file was moved; null when nothing was replaced or the old file is back in place. */
+  backupPath: string | null
 }
 
 export interface MetadataWriter {
   writeMatroskaTags(videoPath: string, payload: MatroskaTagsPayload): Promise<WriteOutcome>
   writeMp4Properties(videoPath: string, payload: Mp4PropertiesPayload): Promise<WriteOutcome>
-  writeNfo(nfoPath: string, content: string): Promise<WriteOutcome>
+  writeNfo(nfoPath: string, payload: NfoPayload): Promise<WriteOutcome>
   saveArtwork(imagePath: string, payload: ArtworkPayload): Promise<WriteOutcome>
   dispose(): Promise<void>
 }
 
 const EXISTING_TARGET_REASON = 'Cieľ vznikol počas behu; nič sa neprepísalo.'
-const FOREIGN_NFO_OUTCOME: WriteOutcome = { status: 'Conflict', reason: 'Cudzí .nfo vznikol počas behu; nič sa neprepísalo.' }
+const FOREIGN_NFO_OUTCOME: WriteOutcome = {
+  status: 'Conflict',
+  reason: 'Cudzí .nfo vznikol počas behu; nič sa neprepísalo.',
+  backupPath: null,
+}
+const EXISTING_TARGET_OUTCOME: WriteOutcome = { status: 'Conflict', reason: EXISTING_TARGET_REASON, backupPath: null }
+const WRITTEN_AFTER_BACKUP_REASON = 'Prepísané; pôvodný súbor je v záloze.'
 
 function written(...warnings: string[]): WriteOutcome {
-  return { status: 'Written', reason: warnings.filter((warning) => warning !== '').join(' ') }
+  return { status: 'Written', reason: warnings.filter((warning) => warning !== '').join(' '), backupPath: null }
 }
 
 function failed(reason: string): WriteOutcome {
-  return { status: 'Failed', reason }
+  return { status: 'Failed', reason, backupPath: null }
 }
 
 // an existing file that cannot be read is treated as foreign
@@ -45,7 +53,7 @@ function readsAsPlexorgNfo(path: string): boolean {
   }
 }
 
-export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
+export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: string }): MetadataWriter {
   const tools = mkvToolNixPaths(config.mkvToolNixPath)
   const downloads = new Map<string, Promise<string>>()
   let workDirectory: Promise<string> | null = null
@@ -112,6 +120,36 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     }
   }
 
+  // The old file is moved aside first; the new one is created without clobbering, so a file that
+  // appears in between survives.
+  async function replaceWithBackup(target: string, create: () => Promise<void>): Promise<WriteOutcome> {
+    const backupPath = backupPathFor(run.backupDir, target)
+    try {
+      await mkdir(dirname(backupPath), { recursive: true })
+      await moveFileNoClobber(target, backupPath)
+    } catch (error) {
+      return failed(errorMessage(error))
+    }
+    try {
+      await create()
+    } catch (error) {
+      if (isFileExistsError(error) || error instanceof ArtworkExistsError) {
+        return { status: 'Conflict', reason: `${EXISTING_TARGET_REASON} Pôvodný súbor je v záloze.`, backupPath }
+      }
+      try {
+        await moveFileNoClobber(backupPath, target)
+      } catch {
+        return {
+          status: 'Failed',
+          reason: `Zápis zlyhal (${errorMessage(error)}); pôvodný súbor ostal v zálohe: ${backupPath}`,
+          backupPath,
+        }
+      }
+      return failed(errorMessage(error))
+    }
+    return { status: 'Written', reason: WRITTEN_AFTER_BACKUP_REASON, backupPath }
+  }
+
   return {
     async writeMatroskaTags(videoPath, payload) {
       const coverWarning = payload.coverUrl === null ? '' : await embedCoverWarning(videoPath, payload.coverUrl)
@@ -136,15 +174,16 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
       return written(await verifyTitle(videoPath, payload.expectedTitle))
     },
 
-    async writeNfo(nfoPath, content) {
+    async writeNfo(nfoPath, payload) {
       try {
         if (!existsSync(nfoPath)) {
-          await writeFile(nfoPath, content, { encoding: 'utf8', flag: 'wx' })
+          await writeFile(nfoPath, payload.content, { encoding: 'utf8', flag: 'wx' })
           return written()
         }
-        if (!readsAsPlexorgNfo(nfoPath)) return FOREIGN_NFO_OUTCOME
-        await writeFile(nfoPath, content, 'utf8')
-        return written()
+        if (!payload.overwrite) return readsAsPlexorgNfo(nfoPath) ? EXISTING_TARGET_OUTCOME : FOREIGN_NFO_OUTCOME
+        return await replaceWithBackup(nfoPath, () =>
+          writeFile(nfoPath, payload.content, { encoding: 'utf8', flag: 'wx' }),
+        )
       } catch (error) {
         if (isFileExistsError(error)) return FOREIGN_NFO_OUTCOME
         return failed(errorMessage(error))
@@ -152,19 +191,22 @@ export function createMetadataWriter(config: ResolvedConfig): MetadataWriter {
     },
 
     async saveArtwork(imagePath, payload) {
-      if (existsSync(imagePath)) return { status: 'Conflict', reason: EXISTING_TARGET_REASON }
+      const exists = existsSync(imagePath)
+      if (exists && !payload.overwrite) return EXISTING_TARGET_OUTCOME
       try {
-        const downloaded = await downloadOnce(payload.url)
-        await saveNewFile(imagePath, new Uint8Array(await readFile(downloaded)))
-        if (!payload.hidden) return written()
+        const bytes = new Uint8Array(await readFile(await downloadOnce(payload.url)))
+        const saved = exists
+          ? await replaceWithBackup(imagePath, () => saveNewFile(imagePath, bytes))
+          : await saveNewFile(imagePath, bytes).then(() => written())
+        if (saved.status !== 'Written' || !payload.hidden) return saved
         try {
           await hideFile(imagePath)
-          return written()
+          return saved
         } catch (error) {
-          return written(`skrytie zlyhalo: ${errorMessage(error)}`)
+          return { ...saved, reason: `${saved.reason} skrytie zlyhalo: ${errorMessage(error)}`.trim() }
         }
       } catch (error) {
-        if (error instanceof ArtworkExistsError) return { status: 'Conflict', reason: EXISTING_TARGET_REASON }
+        if (error instanceof ArtworkExistsError) return EXISTING_TARGET_OUTCOME
         return failed(errorMessage(error))
       }
     },

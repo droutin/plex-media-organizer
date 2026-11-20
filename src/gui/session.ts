@@ -4,6 +4,7 @@ import {
   applyRows,
   finishApplyRun,
   loadPlan,
+  backupDirFor,
   makeRunId,
   runLogName,
   TagNotConfiguredError,
@@ -39,7 +40,7 @@ import {
 export interface GuiSessionOptions {
   configPath: string
   planOptions: Omit<BuildPlanOptions, 'onProgress'>
-  createWriter: (config: ResolvedConfig) => MetadataWriter
+  createWriter: (config: ResolvedConfig, run: { backupDir: string }) => MetadataWriter
   /** Follows apply and undo runs so a run cut short is on record even after the window closes. */
   crashLog: CrashLog
 }
@@ -187,7 +188,7 @@ export class GuiSession {
     }
 
     const rows = skipExcludedSources(plan.rows, new Set(excludedSources))
-    const writer = this.options.createWriter(plan.config)
+    const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
     const running: ApplyingState = { kind: 'applying', stopRequested: false }
     this.setState(running)
     const send = guarded(emit)

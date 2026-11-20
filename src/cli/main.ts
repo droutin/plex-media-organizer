@@ -9,6 +9,7 @@ import {
   assertTagConfigured,
   finishApplyRun,
   loadPlan,
+  backupDirFor,
   makeRunId,
   runLogName,
   usesOnlineLookup,
@@ -52,7 +53,7 @@ async function runApply(
 ): Promise<void> {
   const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
   crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total: rowsToApply.length, logPath: journal.path })
-  const writer = createMetadataWriter(config)
+  const writer = createMetadataWriter(config, { backupDir: backupDirFor(config, runId) })
   const { waitUntilExit, unmount } = render(
     React.createElement(ApplyProgress, {
       rows: rowsToApply,

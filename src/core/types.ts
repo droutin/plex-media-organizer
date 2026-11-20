@@ -77,6 +77,8 @@ export interface NfoPayload {
   kind: 'nfo'
   content: string
   videoPath: string | null
+  /** True when an existing .nfo is replaced; the old one goes to the run's backup folder first. */
+  overwrite: boolean
 }
 
 export interface ArtworkPayload {
@@ -84,6 +86,8 @@ export interface ArtworkPayload {
   url: string
   hidden: boolean
   previewUrl: string
+  /** True when an existing image is replaced; the old one goes to the run's backup folder first. */
+  overwrite: boolean
 }
 
 export type MetadataPayload = MatroskaTagsPayload | Mp4PropertiesPayload | NfoPayload | ArtworkPayload
@@ -100,6 +104,8 @@ export interface PlanRow {
   confidence: 'High' | 'Medium' | 'Low' | ''
   reason: string
   payload?: MetadataPayload
+  /** Where the file this row replaced was moved before the write. */
+  backupPath?: string
   /** Sources of the videos this row belongs to; set by the plan builder, in memory only, never logged. */
   videoSources?: readonly string[]
 }
