@@ -23,14 +23,18 @@ export interface EpisodeNode {
   episodeEnd: number | null
   label: string
   nfo: NfoState
+  /** The `<video base name>.jpg` Plex shows as the episode thumbnail. */
+  thumb: ImageState
 }
 
-/** A season folder's episodes and poster; season 0 is the specials. */
+/** A season folder's episodes and posters; season 0 is the specials. */
 export interface SeasonNode {
   kind: 'season'
   id: string
   season: number
   poster: ImageState
+  /** The `Season{NN}.jpg` inside the season folder; null for the specials, which have none. */
+  plexPoster: ImageState | null
   episodes: EpisodeNode[]
 }
 

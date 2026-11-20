@@ -118,7 +118,7 @@ describe('library trees', () => {
       nfo,
       images: [],
       seasons: [
-        { kind: 'season', id: 's1', season: 1, poster, episodes: [{ kind: 'episode', id: 'e1', videoPath: 'v1', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo }] },
+        { kind: 'season', id: 's1', season: 1, poster, plexPoster: null, episodes: [{ kind: 'episode', id: 'e1', videoPath: 'v1', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo, thumb: poster }] },
       ],
     }
     const [node] = showsTree([show])

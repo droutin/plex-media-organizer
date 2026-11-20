@@ -5,6 +5,7 @@ import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
 import type { PlanItemDetail } from '../core/planDetail.ts'
 import type { PlanItem } from '../core/planItems.ts'
 import type {
+  EpisodeNode,
   ImageState,
   LibraryScanResult,
   MovieNode,
@@ -184,7 +185,8 @@ const episodeNodeSchema = z.object({
   episodeEnd: z.number().nullable(),
   label: z.string(),
   nfo: nfoStateSchema,
-})
+  thumb: imageStateSchema,
+}) satisfies z.ZodType<EpisodeNode>
 
 const showNodeSchema = z.object({
   kind: z.literal('show'),
@@ -200,6 +202,7 @@ const showNodeSchema = z.object({
       id: z.string(),
       season: z.number(),
       poster: imageStateSchema,
+      plexPoster: imageStateSchema.nullable(),
       episodes: z.array(episodeNodeSchema),
     }),
   ),

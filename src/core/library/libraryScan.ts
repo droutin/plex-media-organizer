@@ -1,5 +1,5 @@
-import { join, relative, sep } from 'node:path'
-import { FOLDER_ART_FILES, seasonPosterFileName } from '../metadata/artwork.ts'
+import { dirname, join, relative, sep } from 'node:path'
+import { FOLDER_ART_FILES, plexSeasonPosterFileName, seasonPosterFileName } from '../metadata/artwork.ts'
 import { getYearMatch } from '../naming.ts'
 import { parseMovie } from '../parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from '../parseTvEpisode.ts'
@@ -66,6 +66,7 @@ export async function scanShows(root: string, keepQualityTags: boolean): Promise
       const node: EpisodeNode = {
         kind: 'episode', id: file.fullPath, videoPath: file.fullPath, season, episode, episodeEnd,
         label: titleOf(episodeNfo) ?? episodeTitleFromName(file.baseName), nfo: episodeNfo,
+        thumb: imageState(listing.present, file.directoryName, `${file.baseName}.jpg`),
       }
       bySeason.set(season, [...(bySeason.get(season) ?? []), node])
     }
@@ -162,11 +163,14 @@ function imageState(present: Set<string>, directory: string, fileName: string): 
 }
 
 function seasonNode(present: Set<string>, showDirectory: string, season: number, episodes: EpisodeNode[]): SeasonNode {
+  const [firstEpisode] = episodes
+  const plexFileName = plexSeasonPosterFileName(season)
   return {
     kind: 'season',
     id: `${showDirectory}|${season}`,
     season,
     poster: imageState(present, showDirectory, seasonPosterFileName(season)),
+    plexPoster: plexFileName === null || firstEpisode === undefined ? null : imageState(present, dirname(firstEpisode.videoPath), plexFileName),
     episodes: episodes.sort((a, b) => a.episode - b.episode || a.videoPath.localeCompare(b.videoPath, 'sk')),
   }
 }

@@ -317,6 +317,93 @@ describe('buildMetadataRows regenerating part of a show', () => {
   })
 })
 
+describe('buildMetadataRows Plex artwork', () => {
+  const thumb = `${showFolder}\\Season 01\\Game of Thrones (2011) - S01E01.jpg`
+  const plexPoster = `${showFolder}\\Season 01\\Season01.jpg`
+  const rowAt = (rows: PlanRow[], destination: string) => rows.find((row) => row.destination === destination)
+
+  test('episode thumb planned next to the video', () => {
+    const { rows } = build([episodeVideo(1, 1)])
+    expect(rowAt(rows, thumb)).toMatchObject({
+      action: 'SaveArtwork',
+      status: 'Planned',
+      videoSources: ['C:\\Inbox\\GoT.S01E01.mkv'],
+      payload: { kind: 'artwork', url: 'https://image.tmdb.org/t/p/original/9hGF3WUkBf7cSjMg0cdMDHJkByd.jpg', hidden: false, overwrite: false },
+    })
+  })
+
+  test('no episode thumb when TMDb has no still or artwork download is off', () => {
+    const metadata = thronesEpisodeMetadata(1)
+    const noStill = { ...episodeVideo(1, 1), metadata: { ...metadata, episodes: metadata.episodes.map((details) => ({ ...details, stillPath: null })) } }
+    expect(rowAt(build([noStill]).rows, thumb)).toBeUndefined()
+    expect(rowAt(build([episodeVideo(1, 1)], { config: { downloadArtwork: false } }).rows, thumb)).toBeUndefined()
+  })
+
+  test('fill skips an existing thumb', () => {
+    const { rows } = build([episodeVideo(1, 1)], { overwrite: 'none', existing: [thumb] })
+    expect(rowAt(rows, thumb)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+  })
+
+  test('own mode skips an existing thumb', () => {
+    const { rows } = build([episodeVideo(1, 1)], { overwrite: 'own', existing: [thumb] })
+    expect(rowAt(rows, thumb)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+  })
+
+  test('regenerate overwrites the thumb of the selected episode', () => {
+    const { rows } = build([episodeVideo(1, 1)], {
+      overwrite: 'all',
+      existing: [thumb],
+      wholeNodes: { fullShows: new Set(), fullSeasons: new Set() },
+    })
+    expect(rowAt(rows, thumb)).toMatchObject({ status: 'Planned', reason: 'Prepíše sa (pôvodný ide do zálohy).', payload: { overwrite: true } })
+  })
+
+  test('skips a thumb another row already plans', () => {
+    const { rows } = build([episodeVideo(1, 1)], { planned: [thumb] })
+    expect(rowAt(rows, thumb)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+  })
+
+  test('Season01.jpg planned in the season folder, none for specials', () => {
+    const { rows } = build([episodeVideo(1, 1), episodeVideo(0, 1)])
+    expect(rowAt(rows, plexPoster)).toMatchObject({
+      action: 'SaveArtwork',
+      status: 'Planned',
+      videoSources: ['C:\\Inbox\\GoT.S01E01.mkv'],
+    })
+    const posters = rows.filter((row) => /\\Season\d\d\.jpg$/.test(row.destination))
+    expect(posters.map((row) => row.destination)).toEqual([plexPoster])
+    expect(rowAt(rows, `${showFolder}\\Season 00\\Season00.jpg`)).toBeUndefined()
+  })
+
+  test('Season01.jpg uses the same image as the Kodi season poster', () => {
+    const { rows } = build([episodeVideo(1, 1)])
+    const urlOf = (destination: string) => {
+      const payload = rowAt(rows, destination)?.payload
+      return payload?.kind === 'artwork' ? payload.url : null
+    }
+    expect(urlOf(plexPoster)).not.toBeNull()
+    expect(urlOf(plexPoster)).toBe(urlOf(`${showFolder}\\season01-poster.jpg`))
+  })
+
+  test('single-episode regenerate keeps an existing Season01.jpg Skipped', () => {
+    const { rows } = build([episodeVideo(1, 1)], {
+      overwrite: 'all',
+      existing: [plexPoster],
+      wholeNodes: { fullShows: new Set(), fullSeasons: new Set() },
+    })
+    expect(rowAt(rows, plexPoster)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+  })
+
+  test('a whole season regenerate overwrites Season01.jpg', () => {
+    const { rows } = build([episodeVideo(1, 1)], {
+      overwrite: 'all',
+      existing: [plexPoster],
+      wholeNodes: { fullShows: new Set(), fullSeasons: new Set([`${showFolder}|1`]) },
+    })
+    expect(rowAt(rows, plexPoster)).toMatchObject({ status: 'Planned', payload: { overwrite: true } })
+  })
+})
+
 describe('buildMetadataRows for episodes', () => {
   const { rows } = build([episodeVideo(1, 1), episodeVideo(1, 2), episodeVideo(0, 1)])
 
@@ -330,7 +417,7 @@ describe('buildMetadataRows for episodes', () => {
 
   test('records every episode of the show on its tvshow.nfo and artwork rows', () => {
     const episodes = ['C:\\Inbox\\GoT.S01E01.mkv', 'C:\\Inbox\\GoT.S01E02.mkv', 'C:\\Inbox\\GoT.S00E01.mkv']
-    const showWide = rows.filter((row) => row.destination.endsWith('tvshow.nfo') || row.action === 'SaveArtwork')
+    const showWide = rows.filter((row) => row.destination.endsWith('tvshow.nfo') || (row.action === 'SaveArtwork' && row.source === showFolder))
     expect(showWide).toHaveLength(6)
     expect(showWide.map((row) => row.videoSources)).toEqual(showWide.map(() => episodes))
   })
@@ -344,13 +431,17 @@ describe('buildMetadataRows for episodes', () => {
     expect(rows.filter((row) => row.action === 'WriteNfo' && row.destination.includes('Season'))).toHaveLength(3)
   })
 
-  test('downloads show artwork once, with posters for the seasons present', () => {
+  test('downloads show artwork once, with posters for the seasons present, then Plex posters and thumbs', () => {
     expect(rows.filter((row) => row.action === 'SaveArtwork').map((row) => row.destination)).toEqual([
       `${showFolder}\\poster.jpg`,
       `${showFolder}\\folder.jpg`,
       `${showFolder}\\fanart.jpg`,
       `${showFolder}\\season-specials-poster.jpg`,
       `${showFolder}\\season01-poster.jpg`,
+      `${showFolder}\\Season 01\\Season01.jpg`,
+      `${showFolder}\\Season 01\\Game of Thrones (2011) - S01E01.jpg`,
+      `${showFolder}\\Season 01\\Game of Thrones (2011) - S01E02.jpg`,
+      `${showFolder}\\Season 00\\Game of Thrones (2011) - S00E01.jpg`,
     ])
   })
 
@@ -360,10 +451,12 @@ describe('buildMetadataRows for episodes', () => {
     expect(actions.lastIndexOf('WriteNfo')).toBeLessThan(actions.indexOf('SaveArtwork'))
   })
 
-  test('writes no show-level rows when the show folder is unknown', () => {
+  test('writes only the episode thumb as an image when the show folder is unknown', () => {
     const video = { ...episodeVideo(1, 1), showDirectory: null }
     const destinations = build([video]).rows.map((row) => row.destination)
     expect(destinations.some((destination) => destination.endsWith('tvshow.nfo'))).toBe(false)
-    expect(destinations.some((destination) => destination.endsWith('.jpg'))).toBe(false)
+    expect(destinations.filter((destination) => destination.endsWith('.jpg'))).toEqual([
+      `${showFolder}\\Season 01\\Game of Thrones (2011) - S01E01.jpg`,
+    ])
   })
 })

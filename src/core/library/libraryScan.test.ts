@@ -87,6 +87,31 @@ describe('scanShows', () => {
     expect(node?.seasons[1]?.poster.present).toBe(false)
   })
 
+  test('episode thumb and Plex season poster state', async () => {
+    const show = 'Show (2020)'
+    await touch(show, 'Season 01', `${show} - S01E01 - Pilot.mkv`)
+    await touch(show, 'Season 01', `${show} - S01E01 - Pilot.jpg`)
+    await touch(show, 'Season 01', `${show} - S01E02 - Druha.mkv`)
+    await touch(show, 'Season 01', 'Season01.jpg')
+    await touch(show, 'Season 00', `${show} - S00E01 - Special.mkv`)
+
+    const [node] = okNodes(await scanShows(root, false))
+    const [first, second] = node?.seasons[0]?.episodes ?? []
+
+    expect(first?.thumb).toEqual({
+      fileName: `${show} - S01E01 - Pilot.jpg`,
+      path: join(root, show, 'Season 01', `${show} - S01E01 - Pilot.jpg`),
+      present: true,
+    })
+    expect(second?.thumb.present).toBe(false)
+    expect(node?.seasons[0]?.plexPoster).toEqual({
+      fileName: 'Season01.jpg',
+      path: join(root, show, 'Season 01', 'Season01.jpg'),
+      present: true,
+    })
+    expect(node?.seasons[1]?.plexPoster).toBeNull()
+  })
+
   test('an unparsable episode becomes a warning', async () => {
     await touch('Show (2020)', 'Season 01', 'Show (2020) - S01E01 - Pilot.mkv')
     await touch('Show (2020)', 'bonus-video.mkv')

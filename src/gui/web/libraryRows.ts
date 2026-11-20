@@ -23,8 +23,8 @@ export interface NfoChip {
   reason: string | null
 }
 
-const SEASON_POSTER_PRESENT = '✓'
-const SEASON_POSTER_MISSING = '✗'
+const THUMB_PRESENT = '✓'
+const THUMB_MISSING = '✗'
 
 export function nfoChip(nfo: NfoState): NfoChip {
   switch (nfo.kind) {
@@ -58,12 +58,18 @@ export function showsView(nodes: readonly ShowNode[]): LibraryView {
       infos.set(seasonId(show.id, season.season), {
         title: `${nameWithYear(show)}, séria ${season.season}`,
         nfo: null,
-        imagesText: season.poster.present ? SEASON_POSTER_PRESENT : SEASON_POSTER_MISSING,
+        imagesText: imagesCountText(season.plexPoster === null ? [season.poster] : [season.poster, season.plexPoster]),
         posterPath: null,
         plot: null,
       })
       for (const episode of season.episodes) {
-        infos.set(episode.videoPath, { title: episode.label, nfo: episode.nfo, imagesText: '', posterPath: null, plot: plotOf(episode.nfo) })
+        infos.set(episode.videoPath, {
+          title: episode.label,
+          nfo: episode.nfo,
+          imagesText: episode.thumb.present ? THUMB_PRESENT : THUMB_MISSING,
+          posterPath: null,
+          plot: plotOf(episode.nfo),
+        })
       }
     }
   }

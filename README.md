@@ -73,7 +73,8 @@ TMDb vie, aby si to nemusel hľadať znova:
   údajmi vrátane hercov a ich rolí — číta ho Kodi, Jellyfin, Emby aj Plex
   (PMS 1.43.1+, agent „Plex NFO“),
 - **obrázky** `poster.jpg`, `fanart.jpg`, `seasonXX-poster.jpg` a skrytý
-  `folder.jpg` (náhľad priečinka vo Windows),
+  `folder.jpg` (náhľad priečinka vo Windows); pre Plex aj miniatúra epizódy
+  `<video>.jpg` a plagát série `Season 01\Season01.jpg`,
 - **obal vložený do MKV**.
 
 Zapisuje sa pri `plexorg apply` (po presune) a príkazom `plexorg tag`, ktorý

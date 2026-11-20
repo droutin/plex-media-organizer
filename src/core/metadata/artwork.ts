@@ -47,6 +47,22 @@ export function seasonPosterFileName(season: number): string {
     : `season${String(season).padStart(2, '0')}-poster.jpg`
 }
 
+/** Plex reads a season poster from `Season01.jpg` inside the season folder; null for specials, which Plex reads from the show folder. */
+export function plexSeasonPosterFileName(season: number): string | null {
+  return season === SPECIALS_SEASON ? null : `Season${String(season).padStart(2, '0')}.jpg`
+}
+
+/** Plex reads an episode thumbnail from `<video base name>.jpg` beside the video. */
+export function episodeThumbTarget(stillPath: string, videoBaseName: string): ArtworkTarget {
+  return artworkTarget(`${videoBaseName}.jpg`, stillPath, false)
+}
+
+export function plexSeasonPosterTarget(show: ShowMetadata, season: number): ArtworkTarget | null {
+  const fileName = plexSeasonPosterFileName(season)
+  const path = show.seasonPosterPaths[season]
+  return fileName === null || path === undefined ? null : artworkTarget(fileName, path, false)
+}
+
 export function movieArtworkTargets(movie: MovieMetadata): ArtworkTarget[] {
   return folderArtwork(movie.posterPath, movie.backdropPath)
 }

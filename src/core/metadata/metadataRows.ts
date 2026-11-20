@@ -2,7 +2,15 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
 import type { SourceFile } from '../parseTvEpisode.ts'
 import type { MetadataPayload, NfoPayload, OverwriteMode, PlanRow, RunMode } from '../types.ts'
-import { coverImageUrl, movieArtworkTargets, seasonPosterFileName, showArtworkTargets, type ArtworkTarget } from './artwork.ts'
+import {
+  coverImageUrl,
+  episodeThumbTarget,
+  movieArtworkTargets,
+  plexSeasonPosterTarget,
+  seasonPosterFileName,
+  showArtworkTargets,
+  type ArtworkTarget,
+} from './artwork.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { buildEpisodeNfo, buildMovieNfo, buildTvShowNfo, TVSHOW_NFO_FILE } from './kodiNfo.ts'
 import { buildMatroskaTagsXml } from './matroskaTags.ts'
@@ -229,29 +237,71 @@ function artworkFolders(videos: MetadataVideo[]): ArtworkFolder[] {
 }
 
 function artworkRows(input: MetadataRowsInput): RowDraft[] {
-  return artworkFolders(input.videos).flatMap(({ directory, video, videos, targets, seasons }) =>
-    targets.map((target): RowDraft => {
-      const destination = join(directory, target.fileName)
-      const key = destination.toLowerCase()
-      const base = {
-        action: 'SaveArtwork' as const,
-        mediaType: video.mediaType,
-        source: directory,
-        destination,
-        confidence: video.confidence,
-        videoSources: videos.map((owner) => owner.source.fullPath),
-        payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden, overwrite: false },
-      }
-      if (input.plannedTargets.has(key)) return { ...base, status: 'Skipped', reason: 'Už existuje.' }
-      if (!input.destinationExists(destination)) {
-        input.plannedTargets.add(key)
-        return { ...base, status: 'Planned', reason: `Obrázok z TMDb: ${target.fileName}` }
-      }
-      if (artworkMode(input, video, directory, seasons, target) !== 'all') return { ...base, status: 'Skipped', reason: 'Už existuje.' }
-      input.plannedTargets.add(key)
-      return { ...base, payload: { ...base.payload, overwrite: true }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
-    }),
+  const folders = artworkFolders(input.videos)
+  const folderRows = folders.flatMap(({ directory, video, videos, targets, seasons }) =>
+    targets.map((target) => artworkDraft(input, { directory, target, video, owners: videos, mode: artworkMode(input, video, directory, seasons, target) })),
   )
+  return [...folderRows, ...plexSeasonPosterRows(input, folders), ...episodeThumbRows(input)]
+}
+
+/** `Season{NN}.jpg` inside each season folder, replaced only when its whole season is selected like the Kodi season poster. */
+function plexSeasonPosterRows(input: MetadataRowsInput, folders: ArtworkFolder[]): RowDraft[] {
+  return folders.flatMap(({ directory, video, videos, seasons }) => {
+    const { metadata } = video
+    if (metadata.kind !== 'episode') return []
+    return [...new Set(seasons)]
+      .sort((a, b) => a - b)
+      .flatMap((season) => {
+        const target = plexSeasonPosterTarget(metadata.show, season)
+        const owners = videos.filter((owner) => owner.metadata.kind === 'episode' && owner.metadata.season === season)
+        const [first] = owners
+        if (target === null || first === undefined) return []
+        return [artworkDraft(input, { directory: dirname(first.targetPath), target, video, owners, mode: showWideMode(input, directory, season) })]
+      })
+  })
+}
+
+function episodeThumbRows(input: MetadataRowsInput): RowDraft[] {
+  return input.videos.flatMap((video) => {
+    const { metadata } = video
+    if (metadata.kind !== 'episode') return []
+    const stillPath = metadata.episodes.find((details) => details.stillPath !== null)?.stillPath
+    if (stillPath === undefined || stillPath === null) return []
+    const target = episodeThumbTarget(stillPath, basename(video.targetPath, extname(video.targetPath)))
+    return [artworkDraft(input, { directory: dirname(video.targetPath), target, video, owners: [video], mode: input.overwrite })]
+  })
+}
+
+interface ArtworkRowSpec {
+  /** The folder the file lands in. */
+  directory: string
+  target: ArtworkTarget
+  video: MetadataVideo
+  owners: MetadataVideo[]
+  /** Decides an already existing file: only `all` replaces it. */
+  mode: OverwriteMode
+}
+
+function artworkDraft(input: MetadataRowsInput, { directory, target, video, owners, mode }: ArtworkRowSpec): RowDraft {
+  const destination = join(directory, target.fileName)
+  const key = destination.toLowerCase()
+  const base = {
+    action: 'SaveArtwork' as const,
+    mediaType: video.mediaType,
+    source: directory,
+    destination,
+    confidence: video.confidence,
+    videoSources: owners.map((owner) => owner.source.fullPath),
+    payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden, overwrite: false },
+  }
+  if (input.plannedTargets.has(key)) return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+  if (!input.destinationExists(destination)) {
+    input.plannedTargets.add(key)
+    return { ...base, status: 'Planned', reason: `Obrázok z TMDb: ${target.fileName}` }
+  }
+  if (mode !== 'all') return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+  input.plannedTargets.add(key)
+  return { ...base, payload: { ...base.payload, overwrite: true }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
 }
 
 function artworkMode(

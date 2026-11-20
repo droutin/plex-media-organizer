@@ -37,7 +37,26 @@ describe('showsView', () => {
         id: 's1',
         season: 1,
         poster: { fileName: 'season01-poster.jpg', path: 'C:\\lib\\season01-poster.jpg', present: false },
-        episodes: [{ kind: 'episode', id: 'e1', videoPath: 'C:\\lib\\e1.mkv', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo: read(false, 'Pilot plot') }],
+        plexPoster: image('Season01.jpg', true),
+        episodes: [
+          {
+            kind: 'episode', id: 'e1', videoPath: 'C:\\lib\\e1.mkv', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo: read(false, 'Pilot plot'),
+            thumb: image('e1.jpg', true),
+          },
+        ],
+      },
+      {
+        kind: 'season',
+        id: 's0',
+        season: 0,
+        poster: image('season-specials-poster.jpg', false),
+        plexPoster: null,
+        episodes: [
+          {
+            kind: 'episode', id: 'e0', videoPath: 'C:\\lib\\e0.mkv', season: 0, episode: 1, episodeEnd: null, label: 'Special', nfo: { kind: 'missing' },
+            thumb: image('e0.jpg', false),
+          },
+        ],
       },
     ],
   }
@@ -47,8 +66,17 @@ describe('showsView', () => {
     expect(infos.get('sh')).toEqual({ title: 'Show (2020)', nfo: show.nfo, imagesText: '1/2', posterPath: 'C:\\lib\\poster.jpg', plot: 'Plot of the show' })
   })
 
-  test('a season row has no nfo and shows whether its poster exists', () => {
-    expect(infos.get(seasonId('sh', 1))).toMatchObject({ nfo: null, imagesText: '✗', posterPath: null })
+  test('a season row has no nfo and counts its existing posters over the expected ones', () => {
+    expect(infos.get(seasonId('sh', 1))).toMatchObject({ nfo: null, imagesText: '1/2', posterPath: null })
+  })
+
+  test('the specials expect only the Kodi poster', () => {
+    expect(infos.get(seasonId('sh', 0))).toMatchObject({ imagesText: '0/1' })
+  })
+
+  test('an episode row shows whether its thumb exists', () => {
+    expect(infos.get('C:\\lib\\e1.mkv')).toMatchObject({ imagesText: '✓' })
+    expect(infos.get('C:\\lib\\e0.mkv')).toMatchObject({ imagesText: '✗' })
   })
 
   test('an episode row is keyed by its video path and carries its own nfo plot', () => {
