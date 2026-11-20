@@ -11,7 +11,7 @@ import type { UndoRow } from '../core/undoPlan.ts'
 type AssertComplete<Union, List extends readonly Union[]> = [Exclude<Union, List[number]>] extends [never] ? true : never
 
 const PLAN_STATUSES = [
-  'Planned', 'Skipped', 'NeedsReview', 'AlreadyCorrect', 'Conflict', 'Moved', 'Failed', 'Removed', 'Written',
+  'Planned', 'Skipped', 'NeedsReview', 'AlreadyCorrect', 'Conflict', 'Moved', 'Failed', 'Removed', 'Written', 'Restored',
 ] as const satisfies readonly PlanStatus[]
 const planStatusesComplete: AssertComplete<PlanStatus, typeof PLAN_STATUSES> = true
 const planStatusSchema = z.enum(PLAN_STATUSES)
@@ -34,13 +34,14 @@ const mediaTypesComplete: AssertComplete<PlanRow['mediaType'], typeof MEDIA_TYPE
 const CONFIDENCES = ['High', 'Medium', 'Low', ''] as const satisfies readonly PlanRow['confidence'][]
 const confidencesComplete: AssertComplete<PlanRow['confidence'], typeof CONFIDENCES> = true
 
-const UNDO_KINDS = ['move', 'delete'] as const satisfies readonly UndoRow['kind'][]
+const UNDO_KINDS = ['move', 'delete', 'restore'] as const satisfies readonly UndoRow['kind'][]
 const undoKindsComplete: AssertComplete<UndoRow['kind'], typeof UNDO_KINDS> = true
 
 const UNDO_STATUSES = [
-  'Pending', 'Skipped', 'Conflict', 'Moved', 'Deleted', 'Failed',
+  'Pending', 'Skipped', 'Conflict', 'Moved', 'Deleted', 'Restored', 'Failed',
 ] as const satisfies readonly UndoRow['status'][]
 const undoStatusesComplete: AssertComplete<UndoRow['status'], typeof UNDO_STATUSES> = true
+const undoStatusSchema = z.enum(UNDO_STATUSES)
 
 const CONTENT_TYPES = ['Auto', 'Movies', 'TV'] as const satisfies readonly ConfigDraft['contentType'][]
 const contentTypesComplete: AssertComplete<ConfigDraft['contentType'], typeof CONTENT_TYPES> = true
@@ -71,13 +72,23 @@ const planItemSchema = z.object({
 }) satisfies z.ZodType<PlanItem>
 
 /** One reversible step of an undo run. */
-export const undoRowSchema = z.object({
-  kind: z.enum(UNDO_KINDS),
-  source: z.string(),
-  destination: z.string(),
-  status: z.enum(UNDO_STATUSES),
-  reason: z.string(),
-}) satisfies z.ZodType<UndoRow>
+export const undoRowSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('move'),
+    source: z.string(),
+    destination: z.string(),
+    status: undoStatusSchema,
+    reason: z.string(),
+  }),
+  z.object({ kind: z.literal('delete'), path: z.string(), status: undoStatusSchema, reason: z.string() }),
+  z.object({
+    kind: z.literal('restore'),
+    target: z.string(),
+    backupPath: z.string(),
+    status: undoStatusSchema,
+    reason: z.string(),
+  }),
+]) satisfies z.ZodType<UndoRow>
 
 /** Editable organizer settings as the browser sends and receives them. */
 export const configDraftSchema = z.object({
@@ -182,7 +193,7 @@ export const undoEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: undoRowSchema }),
   z.object({
     type: z.literal('done'),
-    summary: z.object({ moved: z.number(), deleted: z.number(), skipped: z.number(), conflicts: z.number() }),
+    summary: z.object({ moved: z.number(), deleted: z.number(), restored: z.number(), skipped: z.number(), conflicts: z.number() }),
   }),
   errorMessageSchema,
 ])
@@ -193,6 +204,7 @@ export const undoPreviewSchema = z.object({
   rows: z.array(undoRowSchema),
   moves: z.number(),
   deletes: z.number(),
+  restores: z.number(),
   retainedTagWrites: z.number(),
 })
 export type UndoPreview = z.infer<typeof undoPreviewSchema>

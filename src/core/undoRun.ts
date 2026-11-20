@@ -66,12 +66,20 @@ const LOG_MODES: ReadonlyMap<string, RunMode> = new Map([
   ['tag', 'Tag'],
 ])
 
-export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: number } {
-  const moves = rows.filter((row) => row.kind === 'move').length
-  return { moves, deletes: rows.length - moves }
+export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: number; restores: number } {
+  const countOf = (kind: UndoRow['kind']) => rows.filter((row) => row.kind === kind).length
+  return { moves: countOf('move'), deletes: countOf('delete'), restores: countOf('restore') }
 }
 
-export function summarizeUndo(rows: UndoRow[]): { moved: number; deleted: number; skipped: number; conflicts: number } {
+export function summarizeUndo(
+  rows: UndoRow[],
+): { moved: number; deleted: number; restored: number; skipped: number; conflicts: number } {
   const countOf = (status: UndoRow['status']) => rows.filter((row) => row.status === status).length
-  return { moved: countOf('Moved'), deleted: countOf('Deleted'), skipped: countOf('Skipped'), conflicts: countOf('Conflict') }
+  return {
+    moved: countOf('Moved'),
+    deleted: countOf('Deleted'),
+    restored: countOf('Restored'),
+    skipped: countOf('Skipped'),
+    conflicts: countOf('Conflict'),
+  }
 }

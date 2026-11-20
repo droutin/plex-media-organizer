@@ -4,6 +4,7 @@ import SelectInput from 'ink-select-input'
 import { listRunLogs, readRunLog } from '../../core/csvLog.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../../core/undoPlan.ts'
 import type { CrashLog } from '../../core/crashLog.ts'
+import { undoRowPath, undoRowText } from '../../core/undoRowText.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../../core/undoRun.ts'
 import { ConfirmGate } from '../components/ConfirmGate.tsx'
 
@@ -88,19 +89,19 @@ export function UndoPicker({ logsPath, crashLog, onExit }: UndoPickerProps) {
 
   if (stage.kind === 'preview') {
     const reversibleCount = stage.undoRows.length
-    const { moves, deletes } = countUndoKinds(stage.undoRows)
+    const { moves, deletes, restores } = countUndoKinds(stage.undoRows)
     return (
       <Box flexDirection="column">
         <Text bold>Log: {stage.logPath}</Text>
         <Text>
-          Na vrátenie: {moves} presunov, {deletes} vytvorených súborov na zmazanie.
+          Na vrátenie: {moves} presunov, {deletes} vytvorených súborov na zmazanie, {restores} súborov na obnovenie zo zálohy.
         </Text>
         {stage.retainedTagWrites > 0 && (
           <Text color="yellow">{stage.retainedTagWrites} súborov má nové tagy — undo ich nevracia.</Text>
         )}
         {stage.undoRows.slice(0, 15).map((row) => (
-          <Text key={`${row.kind}:${row.source}`}>
-            {row.kind === 'delete' ? `zmazať ${row.source}` : `${row.source} -> ${row.destination}`}
+          <Text key={`${row.kind}:${undoRowPath(row)}`}>
+            {undoRowText(row, '->')}
           </Text>
         ))}
         {reversibleCount === 0 ? (
@@ -123,11 +124,11 @@ export function UndoPicker({ logsPath, crashLog, onExit }: UndoPickerProps) {
     )
   }
 
-  const { moved, deleted, skipped, conflicts } = summarizeUndo(stage.undoRows)
+  const { moved, deleted, restored, skipped, conflicts } = summarizeUndo(stage.undoRows)
   return (
     <Box flexDirection="column">
       <Text color="green">
-        Hotovo. Vrátených: {moved}, zmazaných: {deleted}, preskočených: {skipped}, konfliktov: {conflicts}.
+        Hotovo. Vrátených: {moved}, zmazaných: {deleted}, obnovených: {restored}, preskočených: {skipped}, konfliktov: {conflicts}.
       </Text>
       <Text dimColor>Stlač akúkoľvek klávesu pre návrat.</Text>
     </Box>

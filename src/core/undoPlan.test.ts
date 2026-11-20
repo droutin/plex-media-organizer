@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildMovieNfo } from './metadata/kodiNfo.ts'
@@ -74,6 +74,17 @@ describe('checkUndoRow / applyUndoRow', () => {
 })
 
 describe('buildUndoPlan for metadata rows', () => {
+  test('a written nfo with a backup becomes a restore row, one without stays a delete', () => {
+    const rows = [
+      row({ action: 'WriteNfo', status: 'Written', destination: 'C:\\Library\\a.nfo', backupPath: 'C:\\Backup\\Library\\a.nfo' }),
+      row({ action: 'SaveArtwork', status: 'Written', destination: 'C:\\Library\\poster.jpg' }),
+    ]
+    expect(buildUndoPlan(rows)).toEqual([
+      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '' },
+      { kind: 'restore', target: 'C:\\Library\\a.nfo', backupPath: 'C:\\Backup\\Library\\a.nfo', status: 'Pending', reason: '' },
+    ])
+  })
+
   test('deletes created NFO and artwork files before undoing moves', () => {
     const rows = [
       row({ source: 'C:\\Inbox\\a.mkv', destination: 'C:\\Library\\a.mkv' }),
@@ -83,8 +94,8 @@ describe('buildUndoPlan for metadata rows', () => {
       row({ action: 'SaveArtwork', status: 'Skipped', source: 'C:\\Library', destination: 'C:\\Library\\fanart.jpg' }),
     ]
     expect(buildUndoPlan(rows)).toEqual([
-      { kind: 'delete', source: 'C:\\Library\\poster.jpg', destination: '', status: 'Pending', reason: '' },
-      { kind: 'delete', source: 'C:\\Library\\a.nfo', destination: '', status: 'Pending', reason: '' },
+      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '' },
+      { kind: 'delete', path: 'C:\\Library\\a.nfo', status: 'Pending', reason: '' },
       { kind: 'move', source: 'C:\\Library\\a.mkv', destination: 'C:\\Inbox\\a.mkv', status: 'Pending', reason: '' },
     ])
   })
@@ -110,7 +121,7 @@ describe('undo delete rows', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  const deleteRow = (source: string) => ({ kind: 'delete' as const, source, destination: '', status: 'Pending' as const, reason: '' })
+  const deleteRow = (path: string) => ({ kind: 'delete' as const, path, status: 'Pending' as const, reason: '' })
 
   test('skips a file that is already gone', async () => {
     expect((await checkUndoRow(deleteRow(join(dir, 'gone.jpg')))).status).toBe('Skipped')
@@ -140,5 +151,62 @@ describe('undo delete rows', () => {
     expect((await applyUndoRow(deleteRow(poster))).status).toBe('Deleted')
     await expect(access(nfo)).rejects.toThrow()
     await expect(access(poster)).rejects.toThrow()
+  })
+})
+
+describe('undo restore rows', () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-restore-'))
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  const restoreRow = (target: string, backupPath: string) =>
+    ({ kind: 'restore' as const, target, backupPath, status: 'Pending' as const, reason: '' })
+
+  test('a regenerated nfo is restored from its backup, not deleted', async () => {
+    const target = join(dir, 'movie.nfo')
+    const backup = join(dir, 'backup', 'movie.nfo')
+    await mkdir(join(dir, 'backup'))
+    await writeFile(target, buildMovieNfo(matrixMetadata()))
+    await writeFile(backup, 'old nfo')
+    const [planned] = buildUndoPlan([row({ action: 'WriteNfo', status: 'Written', destination: target, backupPath: backup })])
+    const result = await applyUndoRow(planned!)
+    expect(result.status).toBe('Restored')
+    expect(await readFile(target, 'utf8')).toBe('old nfo')
+    await expect(access(backup)).rejects.toThrow()
+  })
+
+  test('restore is refused when the backup is missing', async () => {
+    const target = join(dir, 'movie.nfo')
+    const backup = join(dir, 'backup', 'movie.nfo')
+    await writeFile(target, 'new')
+    const result = await applyUndoRow(restoreRow(target, backup))
+    expect(result.status).toBe('Conflict')
+    expect(result.reason).toBe(`Záloha chýba: ${backup}`)
+    expect(await readFile(target, 'utf8')).toBe('new')
+  })
+
+  test('a written nfo without backup is still deleted', async () => {
+    const target = join(dir, 'movie.nfo')
+    await writeFile(target, buildMovieNfo(matrixMetadata()))
+    const [planned] = buildUndoPlan([row({ action: 'WriteNfo', status: 'Written', destination: target })])
+    expect(planned?.kind).toBe('delete')
+    expect((await applyUndoRow(planned!)).status).toBe('Deleted')
+    await expect(access(target)).rejects.toThrow()
+  })
+
+  test('a failed move names the backup that still holds the old file', async () => {
+    const target = join(dir, 'missing-folder', 'movie.nfo')
+    const backup = join(dir, 'movie.nfo.bak')
+    await writeFile(backup, 'old nfo')
+    const result = await applyUndoRow(restoreRow(target, backup))
+    expect(result.status).toBe('Failed')
+    expect(result.reason).toContain(`ostal v zálohe ${backup}`)
+    expect(await readFile(backup, 'utf8')).toBe('old nfo')
   })
 })

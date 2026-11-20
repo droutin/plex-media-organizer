@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RunLogEntry, UndoPreview } from '../../protocol.ts'
+import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import { getUndoLogs, previewUndo } from '../api.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { RunProgress } from './RunProgress.tsx'
@@ -94,15 +95,15 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
             Log: <span className="path">{preview.logPath}</span>
           </p>
           <p>
-            Na vrátenie: {preview.moves} presunov, {preview.deletes} vytvorených súborov na zmazanie.
+            Na vrátenie: {preview.moves} presunov, {preview.deletes} vytvorených súborov na zmazanie, {preview.restores} súborov na obnovenie zo zálohy.
           </p>
           {preview.retainedTagWrites > 0 && (
             <p className="notice">Tagy zapísané do súborov ostanú (súbory: {preview.retainedTagWrites}).</p>
           )}
           <ul className="recent">
             {preview.rows.slice(0, PREVIEW_ROW_COUNT).map((row) => (
-              <li key={`${row.kind}:${row.source}`} className="path">
-                {row.kind === 'delete' ? `zmazať ${row.source}` : `${row.source} → ${row.destination}`}
+              <li key={`${row.kind}:${undoRowPath(row)}`} className="path">
+                {undoRowText(row, '→')}
               </li>
             ))}
           </ul>
@@ -131,7 +132,7 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
               onConfirm={() => setStage({ kind: 'running' })}
               onCancel={() => setStage({ kind: 'preview', logs, preview, confirming: false })}
             >
-              <p>Vráti sa {preview.moves} presunov a zmaže {preview.deletes} vytvorených súborov.</p>
+              <p>Vráti sa {preview.moves} presunov, zmaže {preview.deletes} vytvorených súborov a obnoví {preview.restores} súborov zo zálohy.</p>
             </ConfirmModal>
           )}
         </section>

@@ -15,6 +15,7 @@ export const STATUS_LABELS: Record<BadgeStatus, string> = {
   Removed: 'Odstránené',
   Written: 'Zapísané',
   Deleted: 'Zmazané',
+  Restored: 'Obnovené',
   Pending: 'Čaká',
 }
 

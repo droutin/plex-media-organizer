@@ -11,6 +11,7 @@ const STATUS_COLORS: Record<BadgeStatus, string> = {
   Removed: 'green',
   Written: 'green',
   Deleted: 'green',
+  Restored: 'green',
   Pending: 'gray',
 }
 

@@ -25,7 +25,7 @@ const VIDEO_MEDIA_TYPES: ReadonlySet<PlanRow['mediaType']> = new Set<MediaType>(
 
 // Most serious first: the item shows the first status any of its rows has.
 const STATUS_SEVERITY: readonly PlanStatus[] = [
-  'Conflict', 'Failed', 'NeedsReview', 'Planned', 'Moved', 'Written', 'Removed', 'AlreadyCorrect', 'Skipped',
+  'Conflict', 'Failed', 'NeedsReview', 'Planned', 'Moved', 'Written', 'Restored', 'Removed', 'AlreadyCorrect', 'Skipped',
 ]
 
 const NOTE_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Conflict', 'Failed', 'NeedsReview', 'Skipped'])

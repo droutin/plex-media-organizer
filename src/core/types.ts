@@ -52,6 +52,7 @@ export type PlanStatus =
   | 'Failed'
   | 'Removed'
   | 'Written'
+  | 'Restored'
 
 export type RunMode = 'Preview' | 'Apply' | 'Tag'
 

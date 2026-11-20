@@ -536,14 +536,14 @@ describe('undo', () => {
     expect(logs.map((log) => log.path)).toEqual([logPath])
     expect(logs[0]?.label).toMatch(/^\d{1,2}\. \d{1,2}\. \d{4} \d{2}:\d{2}:\d{2} · Usporiadať$/)
     const preview = await target.previewUndo(logPath)
-    expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, retainedTagWrites: 0 })
+    expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 })
     expect(target.stateKind).toBe('undoReview')
 
     const undo = collector<UndoEvent>()
     await target.applyUndo(undo.emit)
 
     expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
-    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, skipped: 0, conflicts: 0 } })
+    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 } })
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
     expect(target.stateKind).toBe('done')
   })
@@ -624,7 +624,7 @@ describe('requestQuit', () => {
     await quit
 
     expect(undoRowsOf(undo.events).map((event) => event.row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
-    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, skipped: 2, conflicts: 0 } })
+    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 } })
     expect(target.stateKind).toBe('done')
   })
 })

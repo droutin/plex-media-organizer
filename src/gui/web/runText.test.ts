@@ -173,6 +173,10 @@ describe('outcomeSentence', () => {
     expect(outcomeSentence([['Moved', 3], ['Written', 11]])).toBe('Hotovo. Presunuté: 3, zapísané: 11.')
   })
 
+  test('counts restored files', () => {
+    expect(outcomeSentence([['Restored', 2], ['Moved', 1]])).toBe('Hotovo. Obnovené: 2, presunuté: 1.')
+  })
+
   test('says only that it is done when nothing ran', () => {
     expect(outcomeSentence([])).toBe('Hotovo.')
   })
@@ -213,7 +217,7 @@ describe('undoHint', () => {
   })
 
   test('names only the files the run creates', () => {
-    expect(undoHint([{ action: 'WriteNfo', count: 2 }])).toBe('Vrátiť beh zmaže vytvorené NFO a obrázky.')
+    expect(undoHint([{ action: 'WriteNfo', count: 2 }])).toBe('Vrátiť beh zmaže vytvorené NFO a obrázky (prepísané vráti zo zálohy).')
   })
 
   test('has nothing to undo for a run that only writes tags', () => {

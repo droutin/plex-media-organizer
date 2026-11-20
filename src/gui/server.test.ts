@@ -369,7 +369,7 @@ describe('undo', () => {
     const events = await collect(await call(handler, '/api/undo/apply', { method: 'POST' }), undoEventSchema)
 
     expect(undoPreviewSchema.parse(await preview.json()).moves).toBe(MOVIES.length)
-    expect(events.at(-1)).toEqual({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, skipped: 0, conflicts: 0 } })
+    expect(events.at(-1)).toEqual({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 } })
     expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
   })
 

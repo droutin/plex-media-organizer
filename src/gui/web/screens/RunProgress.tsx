@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RunMode } from '../../../core/types.ts'
 import type { UndoRow } from '../../../core/undoPlan.ts'
+import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import type { ApplyEvent, PlanRowView, UndoEvent } from '../../protocol.ts'
 import { startApply, startUndo, streamError } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
@@ -116,9 +117,9 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
       {!finished && recentUndoRows.length > 0 && (
         <ul className="recent">
           {recentUndoRows.map((row) => (
-            <li key={`${row.kind}:${row.source}`}>
+            <li key={`${row.kind}:${undoRowPath(row)}`}>
               <StatusBadge status={row.status} />{' '}
-              <span className="path">{row.kind === 'delete' ? `zmazať ${row.source}` : row.source}</span>
+              <span className="path">{undoRowText(row, '→')}</span>
             </li>
           ))}
         </ul>

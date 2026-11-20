@@ -11,6 +11,7 @@ const STATUS_COLORS: Record<PlanStatus, string> = {
   Failed: 'red',
   Removed: 'green',
   Written: 'green',
+  Restored: 'green',
 }
 
 export function StatusBadge({ status }: { status: PlanStatus }) {

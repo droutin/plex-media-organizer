@@ -7,12 +7,14 @@ import {
   planItemDetailSchema,
   readEvents,
   toPlanRowView,
+  undoRowSchema,
   type PlanEvent,
 } from './protocol.ts'
 import { DEFAULT_CONFIG_DRAFT } from '../core/configFields.ts'
 import { matrixFields } from '../core/testing/metadataFakes.ts'
 import { buildPlanItemDetail } from '../core/planDetail.ts'
 import type { PlanRow } from '../core/types.ts'
+import type { UndoRow } from '../core/undoPlan.ts'
 
 function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream({
@@ -114,6 +116,20 @@ describe('request schemas', () => {
 
   test('applyRequestSchema accepts an empty list', () => {
     expect(applyRequestSchema.parse({ excludedSources: [] })).toEqual({ excludedSources: [] })
+  })
+})
+
+describe('undoRowSchema', () => {
+  test('accepts a restore row and rejects one without a backup path', () => {
+    const restore: UndoRow = {
+      kind: 'restore',
+      target: 'C:\\Library\\a.nfo',
+      backupPath: 'C:\\Backup\\a.nfo',
+      status: 'Restored',
+      reason: '',
+    }
+    expect(undoRowSchema.parse(restore)).toEqual(restore)
+    expect(undoRowSchema.safeParse({ ...restore, backupPath: undefined }).success).toBe(false)
   })
 })
 

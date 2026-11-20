@@ -108,7 +108,7 @@ const CREATE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['WriteNfo', '
 /** What Vrátiť beh can take back from the steps this run will do; tags written into files stay. */
 export function undoHint(steps: Steps): string {
   const has = (actions: ReadonlySet<PlanAction>) => steps.some((step) => actions.has(step.action))
-  const undo = [has(MOVE_STEPS) && 'vráti presuny', has(CREATE_STEPS) && 'zmaže vytvorené NFO a obrázky'].filter(Boolean)
+  const undo = [has(MOVE_STEPS) && 'vráti presuny', has(CREATE_STEPS) && 'zmaže vytvorené NFO a obrázky (prepísané vráti zo zálohy)'].filter(Boolean)
   const tags = steps.some((step) => step.action === 'WriteTags')
   if (undo.length === 0) return tags ? 'Tagy zapísané do súborov Vrátiť beh nevráti.' : ''
   return `Vrátiť beh ${undo.join(' a ')}.${tags ? ' Tagy zapísané do súborov ostanú.' : ''}`

@@ -45,7 +45,7 @@ Nástroj je predvolene **dry-run**:
 - `plexorg preview` nič nepresúva, len ukáže plán v TUI,
 - každý beh zapíše CSV log do `logs`,
 - `plexorg apply` vyžaduje potvrdenie v TUI pred reálnym presunom,
-- existujúce súbory nikdy neprepíše,
+- existujúci súbor prepíše len so zálohou, ktorú vie `plexorg undo` vrátiť,
 - posledný aplikovaný beh sa dá vrátiť cez `plexorg undo`.
 
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
@@ -93,10 +93,11 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 
 ### Čo treba vedieť
 
-- `plexorg undo` zmaže vytvorené `.nfo` a obrázky, ale **tagy vo videu
-  nevracia**.
-- Existujúci `.nfo` alebo obrázok, ktorý nevytvoril `plexorg`, sa nikdy
-  neprepíše.
+- `plexorg undo` zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
+  ale **tagy vo videu nevracia**.
+- Existujúci súbor sa prepíše len vtedy, keď to plán ukáže (vlastný `.nfo` pri
+  doplnení metadát, všetko pri pregenerovaní). Pôvodný súbor sa vždy najprv
+  presunie do `<logsPath>\backup\<runId>\`.
 - MP4 s indexom na začiatku súboru (faststart) Windows pri zápise prepíše
   celé — pri veľkých súboroch to chvíľu trvá; náhľad na to upozorní.
 - Viac žánrov (napr. „Action / Science Fiction“) Icaros v Details zobrazí

@@ -17,8 +17,16 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-function undoRow(overrides: Partial<UndoRow>): UndoRow {
-  return { kind: 'delete', source: '', destination: '', status: 'Pending', reason: '', ...overrides }
+function deleteRow(path: string, status: UndoRow['status'] = 'Pending'): UndoRow {
+  return { kind: 'delete', path, status, reason: '' }
+}
+
+function moveRow(status: UndoRow['status'] = 'Pending'): UndoRow {
+  return { kind: 'move', source: '', destination: '', status, reason: '' }
+}
+
+function restoreRow(status: UndoRow['status'] = 'Pending'): UndoRow {
+  return { kind: 'restore', target: '', backupPath: '', status, reason: '' }
 }
 
 describe('describeRunLog', () => {
@@ -42,7 +50,7 @@ describe('isUndoableLog', () => {
 describe('trackedUndo', () => {
   test('records the undo in the crash log from start through each step to its result', async () => {
     const crashLog = fakeCrashLog()
-    const rows = [undoRow({ source: join(dir, 'missing-a.nfo') }), undoRow({ source: join(dir, 'missing-b.nfo') })]
+    const rows = [deleteRow(join(dir, 'missing-a.nfo')), deleteRow(join(dir, 'missing-b.nfo'))]
     const reported: number[] = []
     await trackedUndo('C:\logs\plex-organizer-20260101-120000-apply.csv', rows, crashLog, {
       onRow: (_row, index) => reported.push(index),
@@ -59,7 +67,7 @@ describe('undoRows', () => {
     await writeFile(file, 'x')
     const reported: number[] = []
 
-    const results = await undoRows([undoRow({ source: file })], {
+    const results = await undoRows([deleteRow(file)], {
       onRow: (_row, index) => reported.push(index),
       shouldStop: () => false,
     })
@@ -77,7 +85,7 @@ describe('undoRows', () => {
     const reported: Array<[number, string]> = []
     let stop = false
 
-    const results = await undoRows([undoRow({ source: first }), undoRow({ source: second })], {
+    const results = await undoRows([deleteRow(first), deleteRow(second)], {
       onRow: (row, index) => {
         reported.push([index, row.status])
         stop = true
@@ -94,16 +102,21 @@ describe('undoRows', () => {
 
 describe('undo counts', () => {
   test('countUndoKinds splits moves from deletes', () => {
-    const rows = [undoRow({ kind: 'move' }), undoRow({ kind: 'delete' }), undoRow({ kind: 'delete' })]
-    expect(countUndoKinds(rows)).toEqual({ moves: 1, deletes: 2 })
-    expect(countUndoKinds([])).toEqual({ moves: 0, deletes: 0 })
+    const rows = [moveRow(), deleteRow(''), deleteRow('')]
+    expect(countUndoKinds(rows)).toEqual({ moves: 1, deletes: 2, restores: 0 })
+    expect(countUndoKinds([])).toEqual({ moves: 0, deletes: 0, restores: 0 })
+  })
+
+  test('counts restore rows', () => {
+    const rows = [moveRow(), deleteRow(''), restoreRow(), restoreRow()]
+    expect(countUndoKinds(rows)).toEqual({ moves: 1, deletes: 1, restores: 2 })
   })
 
   test('summarizeUndo counts final statuses', () => {
     const rows = [
-      undoRow({ status: 'Moved' }), undoRow({ status: 'Moved' }), undoRow({ status: 'Deleted' }),
-      undoRow({ status: 'Skipped' }), undoRow({ status: 'Conflict' }), undoRow({ status: 'Failed' }),
+      moveRow('Moved'), moveRow('Moved'), deleteRow('', 'Deleted'), restoreRow('Restored'),
+      moveRow('Skipped'), moveRow('Conflict'), moveRow('Failed'),
     ]
-    expect(summarizeUndo(rows)).toEqual({ moved: 2, deleted: 1, skipped: 1, conflicts: 1 })
+    expect(summarizeUndo(rows)).toEqual({ moved: 2, deleted: 1, restored: 1, skipped: 1, conflicts: 1 })
   })
 })
