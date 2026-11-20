@@ -8,7 +8,7 @@ import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
 import { isExcluded, isSample, VIDEO_EXTENSIONS } from './videoFiles.ts'
-import type { EnrichmentProgress, PlanRow, PlanScope, RunMode, TmdbMatch } from './types.ts'
+import type { EnrichmentProgress, OverwriteMode, PlanRow, PlanScope, RunMode, TmdbMatch } from './types.ts'
 import { matchFilesOnTmdb } from './enrichment.ts'
 import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
 import { openTmdbCache, type TmdbCache } from './tmdbCache.ts'
@@ -91,6 +91,7 @@ export interface ComputePlanInput {
   scope: PlanScope
   tmdbMatches?: Map<string, TmdbMatch>
   metadataEnvironment?: MetadataEnvironment
+  overwrite: OverwriteMode
 }
 
 const METADATA_MISSING_NOTE = 'Metadáta z TMDb nedostupné.'
@@ -107,7 +108,7 @@ function showDirectoryInLibrary(file: SourceFile, libraryRoot: string): string |
 }
 
 export function computePlan(input: ComputePlanInput): PlanRow[] {
-  const { allFiles, config, runId, timestamp, mode, destinationExists, scope, tmdbMatches, metadataEnvironment } = input
+  const { allFiles, config, runId, timestamp, mode, destinationExists, scope, tmdbMatches, metadataEnvironment, overwrite } = input
   const plan: PlanRow[] = []
   const mapping = new Map<string, MappingEntry>()
   const plannedTargets = new Set<string>()
@@ -323,6 +324,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
         environment: metadataEnvironment,
         destinationExists,
         plannedTargets,
+        overwrite,
       }),
     )
   }
@@ -337,13 +339,33 @@ export interface BuildPlanOptions {
   metadataEnvironment?: MetadataEnvironment
 }
 
+/** Videos a tag plan is limited to, keyed by video full path; a TMDb id is the movie's, or the show's for an episode. */
+export interface TagSelection {
+  videos: readonly string[]
+  tmdbIds: ReadonlyMap<string, number>
+}
+
+export type TagPlanOptions = BuildPlanOptions & {
+  overwrite: OverwriteMode
+  refresh: boolean
+  selection?: TagSelection
+}
+
 interface TmdbLookup {
-  match(files: SourceFile[], config: ResolvedConfig): Promise<Map<string, TmdbMatch>>
+  match(
+    files: SourceFile[],
+    config: ResolvedConfig,
+    tmdbIds: ReadonlyMap<string, number> | undefined,
+  ): Promise<Map<string, TmdbMatch>>
   close(): void
   metadataEnvironment: MetadataEnvironment | undefined
 }
 
-async function openTmdbLookup(config: ResolvedConfig, options: BuildPlanOptions): Promise<TmdbLookup | null> {
+async function openTmdbLookup(
+  config: ResolvedConfig,
+  options: BuildPlanOptions,
+  refresh: boolean,
+): Promise<TmdbLookup | null> {
   if (!config.enableOnlineLookup || config.tmdbApiKey === '') return null
   const client = options.client ?? createTmdbClient(config.tmdbApiKey)
   const cache = options.cache ?? openTmdbCache(config.tmdbCachePath)
@@ -351,7 +373,8 @@ async function openTmdbLookup(config: ResolvedConfig, options: BuildPlanOptions)
     ? (options.metadataEnvironment ?? (await detectMetadataEnvironment(config)))
     : undefined
   return {
-    match: (files, passConfig) => matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress),
+    match: (files, passConfig, tmdbIds) =>
+      matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress, { refresh, tmdbIds }),
     close: () => {
       if (options.cache === undefined) cache.close()
     },
@@ -367,10 +390,10 @@ export async function buildPlan(
   options: BuildPlanOptions = {},
 ): Promise<PlanRow[]> {
   const { files: allFiles, warnings } = await scanSourceFiles(config.sourcePath)
-  const lookup = await openTmdbLookup(config, options)
+  const lookup = await openTmdbLookup(config, options, false)
   let tmdbMatches: Map<string, TmdbMatch> | undefined
   try {
-    tmdbMatches = lookup ? await lookup.match(allFiles, config) : undefined
+    tmdbMatches = lookup ? await lookup.match(allFiles, config, undefined) : undefined
   } finally {
     lookup?.close()
   }
@@ -381,6 +404,7 @@ export async function buildPlan(
       scope: 'organize',
       tmdbMatches,
       metadataEnvironment: lookup?.metadataEnvironment,
+      overwrite: 'own',
     }),
     ...warningRows(warnings, runId, timestamp, mode),
   ]
@@ -390,9 +414,10 @@ export async function buildTagPlan(
   config: ResolvedConfig,
   runId: string,
   timestamp: string,
-  options: BuildPlanOptions = {},
+  options: TagPlanOptions,
 ): Promise<PlanRow[]> {
-  const lookup = await openTmdbLookup(config, options)
+  const { overwrite, refresh, selection } = options
+  const lookup = await openTmdbLookup(config, options, refresh)
   const passes: Array<{ sourcePath: string; contentType: ResolvedConfig['contentType'] }> = [
     { sourcePath: config.moviesPath, contentType: 'Movies' },
     { sourcePath: config.tvShowsPath, contentType: 'TV' },
@@ -409,9 +434,11 @@ export async function buildTagPlan(
         continue
       }
       const passConfig: ResolvedConfig = { ...config, ...pass }
-      const { files: allFiles, warnings } = await scanSourceFiles(pass.sourcePath)
+      const scan = await scanSourceFiles(pass.sourcePath)
+      const { warnings } = scan
+      const allFiles = selection === undefined ? scan.files : selectedFiles(scan.files, selection.videos)
       rows.push(...warningRows(warnings, runId, timestamp, 'Tag'))
-      const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig) : undefined
+      const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig, selection?.tmdbIds) : undefined
       rows.push(
         ...computePlan({
           allFiles,
@@ -423,6 +450,7 @@ export async function buildTagPlan(
           scope: 'tagInPlace',
           tmdbMatches,
           metadataEnvironment: lookup?.metadataEnvironment,
+          overwrite,
         }),
       )
     }
@@ -430,4 +458,20 @@ export async function buildTagPlan(
     lookup?.close()
   }
   return rows
+}
+
+function selectedFiles(files: SourceFile[], videos: readonly string[]): SourceFile[] {
+  const selected = new Set(videos.map((path) => path.toLowerCase()))
+  const selectedByDirectory = new Map<string, string[]>()
+  for (const file of files) {
+    if (!selected.has(file.fullPath.toLowerCase())) continue
+    const key = file.directoryName.toLowerCase()
+    selectedByDirectory.set(key, [...(selectedByDirectory.get(key) ?? []), file.baseName.toLowerCase()])
+  }
+  return files.filter((file) => {
+    if (selected.has(file.fullPath.toLowerCase())) return true
+    if (VIDEO_EXTENSIONS.has(file.extension)) return false
+    const baseName = file.baseName.toLowerCase()
+    return (selectedByDirectory.get(file.directoryName.toLowerCase()) ?? []).some((video) => baseName.startsWith(video))
+  })
 }

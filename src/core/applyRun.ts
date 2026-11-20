@@ -67,7 +67,7 @@ export async function loadPlan(
 ): Promise<PlanRow[]> {
   if (mode === 'Tag') {
     assertTagConfigured(config)
-    return buildTagPlan(config, runId, timestamp, options)
+    return buildTagPlan(config, runId, timestamp, { ...options, overwrite: 'own', refresh: false })
   }
   return buildPlan(config, runId, timestamp, mode, options)
 }

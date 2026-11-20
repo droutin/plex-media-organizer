@@ -58,6 +58,9 @@ export type RunMode = 'Preview' | 'Apply' | 'Tag'
 
 export type PlanScope = 'organize' | 'tagInPlace'
 
+/** Which existing .nfo and image files a plan replaces: none, only those plexorg wrote, or all. */
+export type OverwriteMode = 'none' | 'own' | 'all'
+
 export interface MatroskaTagsPayload {
   kind: 'matroskaTags'
   segmentTitle: string

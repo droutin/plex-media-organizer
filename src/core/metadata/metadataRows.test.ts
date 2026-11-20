@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ResolvedConfig } from '../config.ts'
-import type { PlanRow } from '../types.ts'
+import type { OverwriteMode, PlanRow } from '../types.ts'
 import { baseConfig } from '../testing/baseConfig.ts'
 import {
   fakeMetadataEnvironment,
@@ -65,6 +65,7 @@ function build(
     environment?: Partial<MetadataEnvironment>
     existing?: string[]
     planned?: string[]
+    overwrite?: OverwriteMode
   } = {},
 ) {
   const existing = new Set((options.existing ?? []).map((path) => path.toLowerCase()))
@@ -76,6 +77,7 @@ function build(
     environment: fakeMetadataEnvironment(options.environment),
     destinationExists: (path) => existing.has(path.toLowerCase()),
     plannedTargets,
+    overwrite: options.overwrite ?? 'own',
   })
   return { rows, plannedTargets }
 }
@@ -210,6 +212,59 @@ describe('buildMetadataRows NFO and artwork safety', () => {
     const row = build([movieVideo()]).rows.find((entry) => entry.action === 'WriteNfo')
     expect(row?.payload?.kind === 'nfo' && row.payload.videoPath).toBe(`${movieFolder}\\The Matrix (1999).mkv`)
     expect(row?.payload?.kind === 'nfo' && row.payload.content).toContain('<movie>')
+  })
+})
+
+describe('buildMetadataRows overwrite modes', () => {
+  const nfoPath = `${movieFolder}\\The Matrix (1999).nfo`
+  const posterPath = `${movieFolder}\\poster.jpg`
+  const nfoRowOf = (rows: PlanRow[]) => rows.find((entry) => entry.action === 'WriteNfo')
+
+  test('fill skips an existing own nfo', () => {
+    const { rows } = build([movieVideo()], { overwrite: 'none', existing: [nfoPath], environment: { isPlexorgNfo: () => true } })
+    expect(nfoRowOf(rows)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+  })
+
+  test('regenerate plans a foreign nfo for overwrite', () => {
+    const { rows } = build([movieVideo()], { overwrite: 'all', existing: [nfoPath] })
+    expect(nfoRowOf(rows)).toMatchObject({
+      status: 'Planned',
+      reason: 'Prepíše sa (pôvodný ide do zálohy).',
+      payload: { kind: 'nfo', overwrite: true },
+    })
+  })
+
+  test('own mode refreshes an own nfo and skips a foreign one', () => {
+    const own = build([movieVideo()], { overwrite: 'own', existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows
+    const foreign = build([movieVideo()], { overwrite: 'own', existing: [nfoPath] }).rows
+    expect(nfoRowOf(own)).toMatchObject({ status: 'Planned', payload: { overwrite: true } })
+    expect(nfoRowOf(foreign)).toMatchObject({ status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' })
+  })
+
+  test('fill plans tags only for a video without nfo', () => {
+    const tagged = build([movieVideo()], { overwrite: 'none', existing: [nfoPath] }).rows
+    const untagged = build([movieVideo()], { overwrite: 'none' }).rows
+    expect(tagged.map((row) => row.action)).not.toContain('WriteTags')
+    expect(untagged.map((row) => row.action)).toContain('WriteTags')
+    expect(build([movieVideo()], { overwrite: 'own', existing: [nfoPath] }).rows.map((row) => row.action)).toContain('WriteTags')
+  })
+
+  test('regenerate plans an existing image for overwrite', () => {
+    const poster = (overwrite: OverwriteMode) =>
+      build([movieVideo()], { overwrite, existing: [posterPath] }).rows.find((row) => row.destination === posterPath)
+    expect(poster('all')).toMatchObject({
+      status: 'Planned',
+      reason: 'Prepíše sa (pôvodný ide do zálohy).',
+      payload: { kind: 'artwork', overwrite: true },
+    })
+    expect(poster('own')).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+    expect(poster('none')).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+  })
+
+  test('keeps the planned-twice conflict in every mode', () => {
+    const modes: OverwriteMode[] = ['none', 'own', 'all']
+    const statuses = modes.map((overwrite) => nfoRowOf(build([movieVideo()], { overwrite, planned: [nfoPath] }).rows)?.status)
+    expect(statuses).toEqual(['Conflict', 'Conflict', 'Conflict'])
   })
 })
 

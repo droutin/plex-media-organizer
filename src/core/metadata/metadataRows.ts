@@ -1,7 +1,7 @@
 import { basename, dirname, extname, join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
 import type { SourceFile } from '../parseTvEpisode.ts'
-import type { MetadataPayload, NfoPayload, PlanRow, RunMode } from '../types.ts'
+import type { MetadataPayload, NfoPayload, OverwriteMode, PlanRow, RunMode } from '../types.ts'
 import { coverImageUrl, movieArtworkTargets, showArtworkTargets, type ArtworkTarget } from './artwork.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { buildEpisodeNfo, buildMovieNfo, buildTvShowNfo, TVSHOW_NFO_FILE } from './kodiNfo.ts'
@@ -26,6 +26,7 @@ export interface MetadataRowsInput {
   environment: MetadataEnvironment
   destinationExists: (path: string) => boolean
   plannedTargets: Set<string>
+  overwrite: OverwriteMode
 }
 
 type RowDraft = Omit<PlanRow, 'runId' | 'timestamp' | 'mode'> & { payload: MetadataPayload }
@@ -40,6 +41,7 @@ interface ArtworkFolder {
 const MATROSKA_EXTENSIONS: ReadonlySet<string> = new Set(['.mkv'])
 const MP4_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v'])
 const BYTES_PER_GIGABYTE = 1024 ** 3
+const OVERWRITE_ALL_REASON = 'Prepíše sa (pôvodný ide do zálohy).'
 
 function tagRows(video: MetadataVideo, config: ResolvedConfig, environment: MetadataEnvironment): RowDraft[] {
   const extension = extname(video.targetPath).toLowerCase()
@@ -114,19 +116,33 @@ function nfoDraft(
     return { ...base, status: 'Conflict', reason: 'Cieľový .nfo plánuje iný riadok (napr. .nfo z release); nič sa neprepíše.' }
   }
   const exists = input.destinationExists(nfoPath)
-  if (exists && !input.environment.isPlexorgNfo(nfoPath)) {
-    return { ...base, status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' }
+  if (!exists) {
+    input.plannedTargets.add(key)
+    return { ...base, status: 'Planned', reason: 'Kodi/Plex NFO.' }
   }
-  input.plannedTargets.add(key)
-  return { ...base, payload: { ...payload, overwrite: exists }, status: 'Planned', reason: exists ? 'Obnoví .nfo od plexorg.' : 'Kodi/Plex NFO.' }
+  const isOwn = input.environment.isPlexorgNfo(nfoPath)
+  switch (input.overwrite) {
+    case 'none':
+      return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+    case 'own':
+      if (!isOwn) return { ...base, status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' }
+      input.plannedTargets.add(key)
+      return { ...base, payload: { ...payload, overwrite: true }, status: 'Planned', reason: 'Obnoví .nfo od plexorg.' }
+    case 'all':
+      input.plannedTargets.add(key)
+      return { ...base, payload: { ...payload, overwrite: true }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
+  }
+}
+
+function videoNfoPath(video: MetadataVideo): string {
+  return join(dirname(video.targetPath), `${basename(video.targetPath, extname(video.targetPath))}.nfo`)
 }
 
 function nfoRows(input: MetadataRowsInput): RowDraft[] {
   const videoDrafts: RowDraft[] = []
   const shows = new Map<string, { directory: string; video: MetadataVideo; videos: MetadataVideo[]; show: ShowMetadata }>()
   for (const video of input.videos) {
-    const extension = extname(video.targetPath)
-    const nfoPath = join(dirname(video.targetPath), `${basename(video.targetPath, extension)}.nfo`)
+    const nfoPath = videoNfoPath(video)
     const content = video.metadata.kind === 'movie' ? buildMovieNfo(video.metadata) : buildEpisodeNfo(video.metadata)
     videoDrafts.push(
       nfoDraft(input, video, [video], video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath, overwrite: false }),
@@ -191,19 +207,23 @@ function artworkRows(input: MetadataRowsInput): RowDraft[] {
         videoSources: videos.map((owner) => owner.source.fullPath),
         payload: { kind: 'artwork' as const, url: target.url, previewUrl: target.previewUrl, hidden: target.hidden, overwrite: false },
       }
-      if (input.plannedTargets.has(key) || input.destinationExists(destination)) {
-        return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+      if (input.plannedTargets.has(key)) return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+      if (!input.destinationExists(destination)) {
+        input.plannedTargets.add(key)
+        return { ...base, status: 'Planned', reason: `Obrázok z TMDb: ${target.fileName}` }
       }
+      if (input.overwrite !== 'all') return { ...base, status: 'Skipped', reason: 'Už existuje.' }
       input.plannedTargets.add(key)
-      return { ...base, status: 'Planned', reason: `Obrázok z TMDb: ${target.fileName}` }
+      return { ...base, payload: { ...base.payload, overwrite: true }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
     }),
   )
 }
 
 export function buildMetadataRows(input: MetadataRowsInput): PlanRow[] {
   const { videos, config, context, environment } = input
+  const taggable = input.overwrite === 'none' ? videos.filter((video) => !input.destinationExists(videoNfoPath(video))) : videos
   const drafts: RowDraft[] = [
-    ...(config.writeFileTags ? videos.flatMap((video) => tagRows(video, config, environment)) : []),
+    ...(config.writeFileTags ? taggable.flatMap((video) => tagRows(video, config, environment)) : []),
     ...(config.writeNfo ? nfoRows(input) : []),
     ...(config.downloadArtwork ? artworkRows(input) : []),
   ]

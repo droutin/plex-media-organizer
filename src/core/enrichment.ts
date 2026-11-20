@@ -1,11 +1,11 @@
 import type { ResolvedConfig } from './config.ts'
 import { metadataOutputsEnabled } from './config.ts'
-import { episodeMetadataFromTmdb, movieMetadataFromTmdb, showMetadataFromTmdb } from './metadata/mediaMetadata.ts'
+import { episodeMetadataFromTmdb, movieMetadataFromTmdb, showMetadataFromTmdb, yearFromDate } from './metadata/mediaMetadata.ts'
 import { guessMovieTitle, parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { TmdbNetworkError, type TmdbClient, type TmdbMovieResult, type TmdbTvResult } from './tmdbClient.ts'
 import type { TmdbCache } from './tmdbCache.ts'
-import { realEpisodeName, type TmdbSeason } from './tmdbSchemas.ts'
+import { realEpisodeName, type TmdbMovieDetails, type TmdbSeason, type TmdbTvDetails } from './tmdbSchemas.ts'
 import type { EnrichmentProgress, TmdbMatch } from './types.ts'
 import { selectCandidateVideoFiles } from './videoFiles.ts'
 
@@ -98,8 +98,15 @@ async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) 
 interface MovieGroup {
   title: string
   year: number | null
+  tmdbId: number | null
   fileKeys: string[]
 }
+/** How a lookup treats the cache and which files already have a known TMDb id (movie id, or show id for an episode). */
+export interface TmdbLookupOptions {
+  refresh: boolean
+  tmdbIds?: ReadonlyMap<string, number>
+}
+
 interface EpisodeNeed {
   season: number
   episode: number
@@ -109,6 +116,7 @@ interface EpisodeNeed {
 interface TvGroup {
   title: string
   year: number | null
+  tmdbId: number | null
   fileKeys: string[]
   episodes: Map<string, EpisodeNeed>
 }
@@ -118,33 +126,35 @@ export async function matchFilesOnTmdb(
   config: ResolvedConfig,
   client: TmdbClient,
   cache: TmdbCache,
-  onProgress?: (progress: EnrichmentProgress) => void,
+  onProgress: ((progress: EnrichmentProgress) => void) | undefined,
+  lookup: TmdbLookupOptions,
 ): Promise<Map<string, TmdbMatch>> {
   const candidateFiles = selectCandidateVideoFiles(files, config)
+  const knownIds = new Map([...(lookup.tmdbIds ?? [])].map(([path, id]) => [path.toLowerCase(), id]))
 
-  const fileSeeds: Array<{ fileKey: string; seed: Seed }> = []
+  const fileSeeds: Array<{ fileKey: string; seed: Seed; tmdbId: number | null }> = []
   for (const file of candidateFiles) {
     const seed = computeSeed(file, config)
-    if (seed) fileSeeds.push({ fileKey: fileKeyOf(file), seed })
+    if (seed) fileSeeds.push({ fileKey: fileKeyOf(file), seed, tmdbId: knownIds.get(file.fullPath.toLowerCase()) ?? null })
   }
 
   const movieGroups = new Map<string, MovieGroup>()
   const tvGroups = new Map<string, TvGroup>()
 
-  for (const { fileKey, seed } of fileSeeds) {
+  for (const { fileKey, seed, tmdbId } of fileSeeds) {
     if (seed.kind === 'movie') {
-      const groupKey = `${seed.title.toLowerCase()}|${seed.year ?? ''}`
+      const groupKey = tmdbId === null ? `${seed.title.toLowerCase()}|${seed.year ?? ''}` : `id|${tmdbId}`
       let group = movieGroups.get(groupKey)
       if (!group) {
-        group = { title: seed.title, year: seed.year, fileKeys: [] }
+        group = { title: seed.title, year: seed.year, tmdbId, fileKeys: [] }
         movieGroups.set(groupKey, group)
       }
       group.fileKeys.push(fileKey)
     } else {
-      const showKey = seed.title.toLowerCase()
+      const showKey = tmdbId === null ? seed.title.toLowerCase() : `id|${tmdbId}`
       let show = tvGroups.get(showKey)
       if (!show) {
-        show = { title: seed.title, year: seed.year, fileKeys: [], episodes: new Map() }
+        show = { title: seed.title, year: seed.year, tmdbId, fileKeys: [], episodes: new Map() }
         tvGroups.set(showKey, show)
       }
       show.fileKeys.push(fileKey)
@@ -182,26 +192,40 @@ export async function matchFilesOnTmdb(
   const wantMetadata = metadataOutputsEnabled(config)
 
   async function cachedLookup<T>(key: string, fetchFn: () => Promise<T>): Promise<T | undefined> {
-    const cached = cache.get(key) as T | undefined
+    const cached = lookup.refresh ? undefined : (cache.get(key) as T | undefined)
     if (cached !== undefined) return cached
     const fetched = await withCircuitBreaker(fetchFn)
     if (fetched !== undefined) cache.set(key, fetched)
     return fetched
   }
 
-  await runWithConcurrency([...movieGroups.values()], 4, async (group) => {
+  async function findMovie(
+    group: MovieGroup,
+  ): Promise<{ title: string; year: number; details: TmdbMovieDetails | null | undefined } | undefined> {
+    if (group.tmdbId !== null) {
+      const id = group.tmdbId
+      const details = await cachedLookup(`movieDetails|${id}`, () => client.getMovieDetails(id))
+      const year = details ? yearFromDate(details.release_date) : null
+      return details && year !== null ? { title: details.title, year, details } : undefined
+    }
     const results =
       (await cachedLookup(`movie|${group.title.toLowerCase()}|${group.year ?? ''}`, () =>
         client.searchMovie(group.title, group.year),
       )) ?? []
     const match = pickMovieMatch(results, group.year)
-    if (match && match.releaseYear !== null) {
-      const details = wantMetadata
-        ? await cachedLookup(`movieDetails|${match.id}`, () => client.getMovieDetails(match.id))
-        : undefined
-      const metadata = details ? movieMetadataFromTmdb(details) : null
+    if (!match || match.releaseYear === null) return undefined
+    const details = wantMetadata
+      ? await cachedLookup(`movieDetails|${match.id}`, () => client.getMovieDetails(match.id))
+      : undefined
+    return { title: match.title, year: match.releaseYear, details }
+  }
+
+  await runWithConcurrency([...movieGroups.values()], 4, async (group) => {
+    const found = await findMovie(group)
+    if (found) {
+      const metadata = wantMetadata && found.details ? movieMetadataFromTmdb(found.details) : null
       for (const fileKey of group.fileKeys) {
-        matches.set(fileKey, { kind: 'movie', title: match.title, year: match.releaseYear, metadata })
+        matches.set(fileKey, { kind: 'movie', title: found.title, year: found.year, metadata })
       }
     }
 
@@ -209,28 +233,41 @@ export async function matchFilesOnTmdb(
     onProgress?.({ done, total })
   })
 
-  await runWithConcurrency([...tvGroups.values()], 4, async (show) => {
+  async function findShow(
+    show: TvGroup,
+  ): Promise<{ id: number; title: string; year: number | null; details: TmdbTvDetails | null | undefined } | undefined> {
+    if (show.tmdbId !== null) {
+      const id = show.tmdbId
+      const details = await cachedLookup(`tvDetails|${id}`, () => client.getTvDetails(id))
+      return details ? { id, title: details.name, year: yearFromDate(details.first_air_date), details } : undefined
+    }
     // tvSearch, not tv: entries cached before originalName existed lack it and would never match a file title.
     const results =
       (await cachedLookup(`tvSearch|${show.title.toLowerCase()}`, () => client.searchTv(show.title))) ?? []
     const match = pickTvMatch(results, show.title, show.year)
-    if (!match) {
+    if (!match) return undefined
+    const details = wantMetadata
+      ? await cachedLookup(`tvDetails|${match.id}`, () => client.getTvDetails(match.id))
+      : undefined
+    return { id: match.id, title: showFolderTitle(match, show.title), year: match.firstAirYear, details }
+  }
+
+  await runWithConcurrency([...tvGroups.values()], 4, async (show) => {
+    const found = await findShow(show)
+    if (!found) {
       done += show.fileKeys.length
       onProgress?.({ done, total })
       return
     }
 
-    const showDetails = wantMetadata
-      ? await cachedLookup(`tvDetails|${match.id}`, () => client.getTvDetails(match.id))
-      : undefined
-    const showTitle = showFolderTitle(match, show.title)
-    const showMetadata = showDetails ? { ...showMetadataFromTmdb(showDetails), title: showTitle } : null
+    const { id: showId, title: showTitle, details: showDetails } = found
+    const showMetadata = wantMetadata && showDetails ? { ...showMetadataFromTmdb(showDetails), title: showTitle } : null
 
     const seasons = new Map<number, TmdbSeason | null>()
     for (const need of show.episodes.values()) {
       if (seasons.has(need.season)) continue
-      const season = await cachedLookup(`seasonDetails|${match.id}|${need.season}`, () =>
-        client.getSeason(match.id, need.season),
+      const season = await cachedLookup(`seasonDetails|${showId}|${need.season}`, () =>
+        client.getSeason(showId, need.season),
       )
       seasons.set(need.season, season ?? null)
     }
@@ -245,7 +282,7 @@ export async function matchFilesOnTmdb(
         matches.set(fileKey, {
           kind: 'tv',
           title: showTitle,
-          year: match.firstAirYear,
+          year: found.year,
           episodeTitle,
           metadata,
         })

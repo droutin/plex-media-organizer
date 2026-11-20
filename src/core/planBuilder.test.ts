@@ -30,6 +30,7 @@ function run(input: Partial<ComputePlanInput> & { allFiles: SourceFile[] }) {
     mode: 'Preview',
     destinationExists: () => false,
     scope: 'organize',
+    overwrite: 'own',
     ...input,
   })
 }
@@ -556,6 +557,8 @@ describe('buildTagPlan', () => {
       client,
       cache: fakeTmdbCache(),
       metadataEnvironment: fakeMetadataEnvironment(),
+      overwrite: 'own',
+      refresh: false,
     })
     expect(rows.every((row) => row.mode === 'Tag')).toBe(true)
     expect(rows.some((row) => row.action === 'Move')).toBe(false)
@@ -565,6 +568,71 @@ describe('buildTagPlan', () => {
       join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01', 'Game of Thrones (2011) - S01E01 - Winter Is Coming.nfo'),
       join(dir, 'TV Shows', 'Game of Thrones (2011)', 'tvshow.nfo'),
     ])
+  })
+
+  describe('selection', () => {
+    const tmdbDetails = {
+      getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
+      getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
+      getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
+    }
+    const libraryConfig = () =>
+      baseConfig({
+        moviesPath: join(dir, 'Movies'),
+        tvShowsPath: join(dir, 'TV Shows'),
+        enableOnlineLookup: true,
+        tmdbApiKey: 'key',
+        writeNfo: true,
+        minimumVideoSizeMB: 0,
+      })
+    const episodePath = () =>
+      join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01', 'Game of Thrones (2011) - S01E01 - Winter Is Coming.mkv')
+
+    test('tag plan for selected videos uses the nfo tmdb id without a search', async () => {
+      await writeFile(join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01', 'Game of Thrones (2011) - S01E02 - The Kingsroad.mkv'), '')
+      const client = fakeTmdbClient({
+        ...tmdbDetails,
+        searchMovie: async () => {
+          throw new Error('searchMovie must not be called')
+        },
+        searchTv: async () => {
+          throw new Error('searchTv must not be called')
+        },
+      })
+      const rows = await buildTagPlan(libraryConfig(), 'r1', 't1', {
+        client,
+        cache: fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+        overwrite: 'none',
+        refresh: false,
+        selection: { videos: [episodePath().toUpperCase()], tmdbIds: new Map([[episodePath(), 1399]]) },
+      })
+      expect(rows.filter((row) => row.action === 'WriteNfo').map((row) => row.destination)).toEqual([
+        episodePath().replace('.mkv', '.nfo'),
+        join(dir, 'TV Shows', 'Game of Thrones (2011)', 'tvshow.nfo'),
+      ])
+      expect(rows.filter((row) => row.action === 'None').map((row) => row.source)).toEqual([episodePath()])
+      expect(rows.some((row) => row.source.includes('Matrix') || row.source.includes('S01E02'))).toBe(false)
+    })
+
+    test('tag plan without selection plans the whole library as before', async () => {
+      const client = fakeTmdbClient({
+        ...tmdbDetails,
+        searchMovie: async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }],
+        searchTv: async () => [{ id: 1399, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }],
+      })
+      const rows = await buildTagPlan(libraryConfig(), 'r1', 't1', {
+        client,
+        cache: fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+        overwrite: 'own',
+        refresh: false,
+      })
+      expect(rows.filter((row) => row.action === 'None').map((row) => row.source)).toEqual([
+        join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999).mkv'),
+        episodePath(),
+      ])
+    })
   })
 
   test('reports a library folder that does not exist', async () => {
@@ -580,6 +648,8 @@ describe('buildTagPlan', () => {
       client: fakeTmdbClient(),
       cache: fakeTmdbCache(),
       metadataEnvironment: fakeMetadataEnvironment(),
+      overwrite: 'own',
+      refresh: false,
     })
     const missingRoot = join(dir, 'Missing')
     expect(rows.filter((row) => row.source.startsWith(missingRoot))).toEqual([

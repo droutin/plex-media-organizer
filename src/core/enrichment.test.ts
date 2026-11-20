@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ResolvedConfig } from './config.ts'
-import { matchFilesOnTmdb } from './enrichment.ts'
+import { matchFilesOnTmdb, type TmdbLookupOptions } from './enrichment.ts'
 import { loadJsonFixture } from './metadata/fixtures/fixtures.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
 import { baseConfig as sharedBaseConfig } from './testing/baseConfig.ts'
@@ -23,11 +23,13 @@ function sourceFile(overrides: Partial<SourceFile>): SourceFile {
   }
 }
 
+const fresh: TmdbLookupOptions = { refresh: false }
+
 describe('matchFilesOnTmdb', () => {
   test('finds a movie without a year and matches title and year', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Kral Lev.mkv', baseName: 'Kral Lev' })
     const client = fakeClient({ searchMovie: async () => [{ id: 1, title: 'The Lion King', releaseYear: 1994 }] })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(matches.get('c:\\inbox|kral lev')).toEqual({ kind: 'movie', title: 'The Lion King', year: 1994, metadata: null })
   })
 
@@ -39,13 +41,13 @@ describe('matchFilesOnTmdb', () => {
         { id: 2, title: 'Right Movie', releaseYear: 1999 },
       ],
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(matches.get('c:\\inbox|movie.1999')).toEqual({ kind: 'movie', title: 'Right Movie', year: 1999, metadata: null })
   })
 
   test('does not override when TMDb finds no results', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Movie.1999.mkv', baseName: 'Movie.1999' })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), fakeClient(), fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), fakeClient(), fakeCache(), undefined, fresh)
     expect(matches.size).toBe(0)
   })
 
@@ -55,7 +57,7 @@ describe('matchFilesOnTmdb', () => {
       searchTv: async () => [{ id: 99, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }],
       getSeason: async () => seasonWithEpisodeNames(1, { 1: 'Winter Is Coming' }),
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(matches.get('c:\\inbox|hra o truny s01e01')).toEqual({
       kind: 'tv',
       title: 'Game of Thrones',
@@ -71,7 +73,7 @@ describe('matchFilesOnTmdb', () => {
       searchTv: async () => [{ id: 99, name: 'Game of Thrones', originalName: 'Game of Thrones', firstAirYear: 2011 }],
       getSeason: async () => seasonWithEpisodeNames(1, {}),
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     const match = matches.get('c:\\inbox|hra o truny s01e01')
     expect(match?.kind === 'tv' ? match.episodeTitle : undefined).toBeUndefined()
   })
@@ -91,7 +93,7 @@ describe('matchFilesOnTmdb', () => {
         return seasonWithEpisodeNames(1, { 1: 'First Episode', 2: 'Second Episode' })
       },
     })
-    const matches = await matchFilesOnTmdb([fileA, fileB], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([fileA, fileB], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(searchCalls).toBe(1)
     expect(seasonCalls).toBe(1)
     const matchOne = matches.get('c:\\inbox|show s01e01')
@@ -110,8 +112,8 @@ describe('matchFilesOnTmdb', () => {
       },
     })
     const cache = fakeCache()
-    await matchFilesOnTmdb([file], baseConfig(), client, cache)
-    await matchFilesOnTmdb([file], baseConfig(), client, cache)
+    await matchFilesOnTmdb([file], baseConfig(), client, cache, undefined, fresh)
+    await matchFilesOnTmdb([file], baseConfig(), client, cache, undefined, fresh)
     expect(searchCalls).toBe(1)
   })
 
@@ -126,7 +128,7 @@ describe('matchFilesOnTmdb', () => {
         throw new TmdbNetworkError('offline')
       },
     })
-    const matches = await matchFilesOnTmdb(files, baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb(files, baseConfig(), client, fakeCache(), undefined, fresh)
     expect(matches.size).toBe(0)
     expect(searchCalls).toBeLessThan(5)
   })
@@ -134,7 +136,7 @@ describe('matchFilesOnTmdb', () => {
   test('reports progress as files are processed', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Movie.1999.mkv', baseName: 'Movie.1999' })
     const progressUpdates: Array<{ done: number; total: number }> = []
-    await matchFilesOnTmdb([file], baseConfig(), fakeClient(), fakeCache(), (progress) => progressUpdates.push(progress))
+    await matchFilesOnTmdb([file], baseConfig(), fakeClient(), fakeCache(), (progress) => progressUpdates.push(progress), fresh)
     expect(progressUpdates[0]).toEqual({ done: 0, total: 1 })
     expect(progressUpdates[progressUpdates.length - 1]).toEqual({ done: 1, total: 1 })
   })
@@ -145,7 +147,7 @@ describe('matchFilesOnTmdb', () => {
       searchTv: async () => [{ id: 1, name: 'Show', originalName: 'Show', firstAirYear: 2011 }],
       getSeason: async () => seasonWithEpisodeNames(1, { 3: 'Episode 3' }),
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     const match = matches.get('c:\\inbox|show s01e03')
     expect(match?.kind === 'tv' ? match.episodeTitle : undefined).toBeUndefined()
   })
@@ -159,7 +161,7 @@ describe('matchFilesOnTmdb', () => {
         return []
       },
     })
-    await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(searchCalls).toBe(0)
   })
 
@@ -168,7 +170,7 @@ describe('matchFilesOnTmdb', () => {
     const client = fakeClient({
       searchTv: async () => [{ id: 271587, name: 'Traitors', originalName: 'Zrádci', firstAirYear: 2024 }],
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     const match = matches.get('c:\\inbox|zradci.s03e01')
     expect(match?.kind === 'tv' ? match.title : undefined).toBe('Zrádci')
   })
@@ -178,7 +180,7 @@ describe('matchFilesOnTmdb', () => {
     const client = fakeClient({
       searchTv: async () => [{ id: 71446, name: 'Money Heist', originalName: 'La casa de papel', firstAirYear: 2017 }],
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     const match = matches.get('c:\\inbox|papirovy dum s01e01')
     expect(match?.kind === 'tv' ? match.title : undefined).toBe('Money Heist')
   })
@@ -191,7 +193,7 @@ describe('matchFilesOnTmdb', () => {
         { id: 231478, name: 'Forraeder', originalName: 'Forræder', firstAirYear: 2023 },
       ],
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(matches.get('c:\\inbox|forraeder s01e01')).toMatchObject({ title: 'Forræder', year: 2023 })
   })
 
@@ -204,7 +206,7 @@ describe('matchFilesOnTmdb', () => {
         { id: 3, name: 'SuperStar', originalName: 'SuperStar', firstAirYear: 2004 },
       ],
     })
-    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(matches.get('c:\\inbox|superstar (2004) s01e01')).toMatchObject({ title: 'SuperStar', year: 2004 })
   })
 })
@@ -228,7 +230,7 @@ describe('matchFilesOnTmdb metadata', () => {
         return movieDetails
       },
     })
-    const matches = await matchFilesOnTmdb([matrixFile], withMetadata(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([matrixFile], withMetadata(), client, fakeCache(), undefined, fresh)
     const metadata = matches.get('c:\\inbox|the.matrix.1999')?.metadata
     expect(requested).toEqual([603])
     expect(metadata?.kind === 'movie' ? metadata.directors : null).toEqual(['Lana Wachowski', 'Lilly Wachowski'])
@@ -240,7 +242,7 @@ describe('matchFilesOnTmdb metadata', () => {
       getTvDetails: async () => tvDetails,
       getSeason: async () => season,
     })
-    const matches = await matchFilesOnTmdb([thronesFile('Hra o truny S01E01')], withMetadata(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([thronesFile('Hra o truny S01E01')], withMetadata(), client, fakeCache(), undefined, fresh)
     const metadata = matches.get('c:\\inbox|hra o truny s01e01')?.metadata
     expect(metadata?.kind === 'episode' ? metadata.show.title : null).toBe('Hra o trůny')
   })
@@ -254,14 +256,14 @@ describe('matchFilesOnTmdb metadata', () => {
         return movieDetails
       },
     })
-    const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, fakeCache(), undefined, fresh)
     expect(detailCalls).toBe(0)
     expect(matches.get('c:\\inbox|the.matrix.1999')?.metadata).toBeNull()
   })
 
   test('keeps the title match with null metadata when details are missing', async () => {
     const client = fakeClient({ searchMovie: matrixSearch, getMovieDetails: async () => null })
-    const matches = await matchFilesOnTmdb([matrixFile], withMetadata(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([matrixFile], withMetadata(), client, fakeCache(), undefined, fresh)
     expect(matches.get('c:\\inbox|the.matrix.1999')).toEqual({
       kind: 'movie',
       title: 'The Matrix',
@@ -280,8 +282,8 @@ describe('matchFilesOnTmdb metadata', () => {
       },
     })
     const cache = fakeCache()
-    await matchFilesOnTmdb([matrixFile], withMetadata(), client, cache)
-    await matchFilesOnTmdb([matrixFile], withMetadata(), client, cache)
+    await matchFilesOnTmdb([matrixFile], withMetadata(), client, cache, undefined, fresh)
+    await matchFilesOnTmdb([matrixFile], withMetadata(), client, cache, undefined, fresh)
     expect(detailCalls).toBe(1)
   })
 
@@ -296,7 +298,7 @@ describe('matchFilesOnTmdb metadata', () => {
       getSeason: async () => season,
     })
     const files = [thronesFile('Game.of.Thrones.S01E01E02'), thronesFile('Game.of.Thrones.S01E01')]
-    const matches = await matchFilesOnTmdb(files, withMetadata(), client, fakeCache())
+    const matches = await matchFilesOnTmdb(files, withMetadata(), client, fakeCache(), undefined, fresh)
     const double = matches.get('c:\\inbox|game.of.thrones.s01e01e02')?.metadata
     const single = matches.get('c:\\inbox|game.of.thrones.s01e01')?.metadata
     expect(showCalls).toBe(1)
@@ -310,9 +312,56 @@ describe('matchFilesOnTmdb metadata', () => {
       getTvDetails: async () => tvDetails,
       getSeason: async () => season,
     })
-    const matches = await matchFilesOnTmdb([thronesFile('Game.of.Thrones.S01E09')], withMetadata(), client, fakeCache())
+    const matches = await matchFilesOnTmdb([thronesFile('Game.of.Thrones.S01E09')], withMetadata(), client, fakeCache(), undefined, fresh)
     const match = matches.get('c:\\inbox|game.of.thrones.s01e09')
     expect(match?.title).toBe('Game of Thrones')
     expect(match?.metadata).toBeNull()
+  })
+
+  test('refresh ignores a cached entry and stores the fresh one', async () => {
+    let searchCalls = 0
+    const client = fakeClient({
+      searchMovie: async () => {
+        searchCalls += 1
+        return [{ id: 603, title: searchCalls === 1 ? 'Old Title' : 'The Matrix', releaseYear: 1999 }]
+      },
+    })
+    const cache = fakeCache()
+    await matchFilesOnTmdb([matrixFile], baseConfig(), client, cache, undefined, fresh)
+    const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, cache, undefined, { refresh: true })
+    expect(searchCalls).toBe(2)
+    expect(matches.get('c:\\inbox|the.matrix.1999')?.title).toBe('The Matrix')
+    expect(cache.get('movie|the matrix|1999')).toEqual([{ id: 603, title: 'The Matrix', releaseYear: 1999 }])
+  })
+
+  test('a known movie id skips the search and takes title and year from the details', async () => {
+    const requested: number[] = []
+    const client = fakeClient({
+      searchMovie: async () => {
+        throw new Error('searchMovie must not be called')
+      },
+      getMovieDetails: async (movieId) => {
+        requested.push(movieId)
+        return movieDetails
+      },
+    })
+    const tmdbIds = new Map([[matrixFile.fullPath.toUpperCase(), 603]])
+    const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, fakeCache(), undefined, { refresh: false, tmdbIds })
+    expect(requested).toEqual([603])
+    expect(matches.get('c:\\inbox|the.matrix.1999')).toMatchObject({ kind: 'movie', title: 'The Matrix', year: 1999 })
+  })
+
+  test('a known show id skips the search and takes the show name from the details', async () => {
+    const client = fakeClient({
+      searchTv: async () => {
+        throw new Error('searchTv must not be called')
+      },
+      getTvDetails: async () => tvDetails,
+      getSeason: async () => season,
+    })
+    const file = thronesFile('Game.of.Thrones.S01E01')
+    const tmdbIds = new Map([[file.fullPath, 1399]])
+    const matches = await matchFilesOnTmdb([file], withMetadata(), client, fakeCache(), undefined, { refresh: false, tmdbIds })
+    expect(matches.get('c:\\inbox|game.of.thrones.s01e01')).toMatchObject({ kind: 'tv', title: 'Game of Thrones', year: 2011 })
   })
 })
