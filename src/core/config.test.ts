@@ -72,13 +72,19 @@ describe('loadConfig', () => {
     const config = await loadConfig(configPath)
     expect(config.enableOnlineLookup).toBe(true)
     expect(config.tmdbApiKey).toBe('')
-    expect(config.tmdbCachePath).toBe(join(dir, 'tmdb-cache.json'))
+    expect(config.tmdbCachePath).toBe(join(dir, 'tmdb-cache.sqlite'))
   })
 
   test('resolves a relative tmdbCachePath against the config directory', async () => {
-    const configPath = await writeConfig({ tmdbCachePath: '.\\cache\\tmdb.json' })
+    const configPath = await writeConfig({ tmdbCachePath: '.\\cache\\tmdb.sqlite' })
     const config = await loadConfig(configPath)
-    expect(config.tmdbCachePath).toBe(join(dir, 'cache', 'tmdb.json'))
+    expect(config.tmdbCachePath).toBe(join(dir, 'cache', 'tmdb.sqlite'))
+  })
+
+  test('a .json cache path resolves to .sqlite', async () => {
+    const configPath = await writeConfig({ tmdbCachePath: '.\\cache\\TMDB.JSON' })
+    const config = await loadConfig(configPath)
+    expect(config.tmdbCachePath).toBe(join(dir, 'cache', 'TMDB.sqlite'))
   })
 
   test('applies metadata output defaults when omitted', async () => {

@@ -163,8 +163,9 @@ vždy použi náhľad.
   (anglický názov, rok, názov epizódy)
 - `tmdbApiKey`: TMDb v3 API kľúč, zadarmo na https://www.themoviedb.org/settings/api;
   prázdny kľúč = žiadne online vyhľadávanie bez ohľadu na `enableOnlineLookup`
-- `tmdbCachePath`: kam sa ukladajú výsledky vyhľadávania (30-dňová platnosť),
-  predvolene `.\tmdb-cache.json`
+- `tmdbCachePath`: kam sa ukladajú výsledky vyhľadávania (SQLite databáza, 30-dňová platnosť),
+  predvolene `.\tmdb-cache.sqlite`; cesta končiaca na `.json` sa berie ako `.sqlite`,
+  starý súbor `tmdb-cache.json` sa už nepoužíva a nemaže sa
 
 ## GUI
 

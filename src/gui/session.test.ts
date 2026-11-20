@@ -48,7 +48,7 @@ function draft(overrides: Partial<ConfigDraft> = {}): ConfigDraft {
     tvShowsPath: join(dir, 'TV Shows'),
     unmatchedPath: '',
     logsPath: join(dir, 'logs'),
-    tmdbCachePath: join(dir, 'tmdb-cache.json'),
+    tmdbCachePath: join(dir, 'tmdb-cache.sqlite'),
     minimumVideoSizeMB: 0,
     enableOnlineLookup: true,
     tmdbApiKey: 'key',

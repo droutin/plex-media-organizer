@@ -20,7 +20,10 @@ export function fakeTmdbCache(): TmdbCache {
     set: (key, value) => {
       store.set(key, value)
     },
-    save: async () => {},
+    clear: () => {
+      store.clear()
+    },
+    close: () => {},
   }
 }
 

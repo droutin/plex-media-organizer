@@ -17,7 +17,7 @@ export function baseConfig(overrides: Partial<ResolvedConfig> = {}): ResolvedCon
     removeEmptyFolders: false,
     enableOnlineLookup: false,
     tmdbApiKey: '',
-    tmdbCachePath: 'C:\\Inbox\\tmdb-cache.json',
+    tmdbCachePath: 'C:\\Inbox\\tmdb-cache.sqlite',
     writeFileTags: false,
     writeNfo: false,
     downloadArtwork: false,

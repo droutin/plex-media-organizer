@@ -10,7 +10,7 @@ import { isExcluded, isSample, VIDEO_EXTENSIONS } from './videoFiles.ts'
 import type { EnrichmentProgress, PlanRow, PlanScope, RunMode, TmdbMatch } from './types.ts'
 import { matchFilesOnTmdb } from './enrichment.ts'
 import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
-import { loadTmdbCache, type TmdbCache } from './tmdbCache.ts'
+import { openTmdbCache, type TmdbCache } from './tmdbCache.ts'
 import { buildMetadataRows, type MetadataVideo } from './metadata/metadataRows.ts'
 import { detectMetadataEnvironment, type MetadataEnvironment } from './metadata/metadataEnvironment.ts'
 import type { MediaMetadata } from './metadata/mediaMetadata.ts'
@@ -319,20 +319,22 @@ export interface BuildPlanOptions {
 
 interface TmdbLookup {
   match(files: SourceFile[], config: ResolvedConfig): Promise<Map<string, TmdbMatch>>
-  finish(): Promise<void>
+  close(): void
   metadataEnvironment: MetadataEnvironment | undefined
 }
 
 async function openTmdbLookup(config: ResolvedConfig, options: BuildPlanOptions): Promise<TmdbLookup | null> {
   if (!config.enableOnlineLookup || config.tmdbApiKey === '') return null
   const client = options.client ?? createTmdbClient(config.tmdbApiKey)
-  const cache = options.cache ?? (await loadTmdbCache(config.tmdbCachePath))
+  const cache = options.cache ?? openTmdbCache(config.tmdbCachePath)
   const metadataEnvironment = metadataOutputsEnabled(config)
     ? (options.metadataEnvironment ?? (await detectMetadataEnvironment(config)))
     : undefined
   return {
     match: (files, passConfig) => matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress),
-    finish: () => cache.save(),
+    close: () => {
+      if (options.cache === undefined) cache.close()
+    },
     metadataEnvironment,
   }
 }
@@ -346,8 +348,12 @@ export async function buildPlan(
 ): Promise<PlanRow[]> {
   const allFiles = await scanSourceFiles(config.sourcePath)
   const lookup = await openTmdbLookup(config, options)
-  const tmdbMatches = lookup ? await lookup.match(allFiles, config) : undefined
-  await lookup?.finish()
+  let tmdbMatches: Map<string, TmdbMatch> | undefined
+  try {
+    tmdbMatches = lookup ? await lookup.match(allFiles, config) : undefined
+  } finally {
+    lookup?.close()
+  }
   return computePlan({
     allFiles, config, runId, timestamp, mode,
     destinationExists: existsSync,
@@ -369,32 +375,35 @@ export async function buildTagPlan(
     { sourcePath: config.tvShowsPath, contentType: 'TV' },
   ]
   const rows: PlanRow[] = []
-  for (const pass of passes) {
-    if (!existsSync(pass.sourcePath)) {
-      rows.push({
-        runId, timestamp, mode: 'Tag', action: 'Review', mediaType: 'Directory',
-        source: pass.sourcePath, destination: '', status: 'NeedsReview', confidence: '',
-        reason: 'Priečinok knižnice neexistuje; preskočený.',
-      })
-      continue
+  try {
+    for (const pass of passes) {
+      if (!existsSync(pass.sourcePath)) {
+        rows.push({
+          runId, timestamp, mode: 'Tag', action: 'Review', mediaType: 'Directory',
+          source: pass.sourcePath, destination: '', status: 'NeedsReview', confidence: '',
+          reason: 'Priečinok knižnice neexistuje; preskočený.',
+        })
+        continue
+      }
+      const passConfig: ResolvedConfig = { ...config, ...pass }
+      const allFiles = await scanSourceFiles(pass.sourcePath)
+      const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig) : undefined
+      rows.push(
+        ...computePlan({
+          allFiles,
+          config: passConfig,
+          runId,
+          timestamp,
+          mode: 'Tag',
+          destinationExists: existsSync,
+          scope: 'tagInPlace',
+          tmdbMatches,
+          metadataEnvironment: lookup?.metadataEnvironment,
+        }),
+      )
     }
-    const passConfig: ResolvedConfig = { ...config, ...pass }
-    const allFiles = await scanSourceFiles(pass.sourcePath)
-    const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig) : undefined
-    rows.push(
-      ...computePlan({
-        allFiles,
-        config: passConfig,
-        runId,
-        timestamp,
-        mode: 'Tag',
-        destinationExists: existsSync,
-        scope: 'tagInPlace',
-        tmdbMatches,
-        metadataEnvironment: lookup?.metadataEnvironment,
-      }),
-    )
+  } finally {
+    lookup?.close()
   }
-  await lookup?.finish()
   return rows
 }

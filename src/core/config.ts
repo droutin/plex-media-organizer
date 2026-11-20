@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
+import { DEFAULT_TMDB_CACHE_PATH } from './configFields.ts'
 
 const ConfigSchema = z.object({
   sourcePath: z.string(),
@@ -18,7 +19,7 @@ const ConfigSchema = z.object({
   removeEmptyFolders: z.boolean().optional().default(false),
   enableOnlineLookup: z.boolean().optional().default(true),
   tmdbApiKey: z.string().optional().default(''),
-  tmdbCachePath: z.string().optional().default('.\\tmdb-cache.json'),
+  tmdbCachePath: z.string().optional().default(DEFAULT_TMDB_CACHE_PATH),
   writeFileTags: z.boolean().optional().default(true),
   writeNfo: z.boolean().optional().default(true),
   downloadArtwork: z.boolean().optional().default(true),
@@ -64,6 +65,11 @@ function resolveConfiguredPath(pathValue: string, baseDirectory: string): string
   return resolve(join(baseDirectory, expanded))
 }
 
+// The cache was a JSON file before it became a SQLite database; the old file is never read.
+function resolveCachePath(pathValue: string, baseDirectory: string): string {
+  return resolveConfiguredPath(pathValue, baseDirectory).replace(/\.json$/i, '.sqlite')
+}
+
 export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
   let configStat
   try {
@@ -102,7 +108,7 @@ export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
     removeEmptyFolders: parsed.removeEmptyFolders,
     enableOnlineLookup: parsed.enableOnlineLookup,
     tmdbApiKey: parsed.tmdbApiKey,
-    tmdbCachePath: resolveConfiguredPath(parsed.tmdbCachePath, configDirectory),
+    tmdbCachePath: resolveCachePath(parsed.tmdbCachePath, configDirectory),
     writeFileTags: parsed.writeFileTags,
     writeNfo: parsed.writeNfo,
     downloadArtwork: parsed.downloadArtwork,

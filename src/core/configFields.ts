@@ -58,6 +58,9 @@ export function fieldPrompt(field: ConfigField): { prompt: string; hint: string 
   return { prompt: `${field.label}${field.kind === 'boolean' ? '?' : ':'}`, hint: field.hint ?? null }
 }
 
+/** Where the TMDb cache lives when the config does not say. */
+export const DEFAULT_TMDB_CACHE_PATH = '.\\tmdb-cache.sqlite'
+
 /** Values a fresh config starts from before any file is loaded. */
 export const DEFAULT_CONFIG_DRAFT: ConfigDraft = {
   sourcePath: '.\\inbox',
@@ -75,7 +78,7 @@ export const DEFAULT_CONFIG_DRAFT: ConfigDraft = {
   removeEmptyFolders: false,
   enableOnlineLookup: true,
   tmdbApiKey: '',
-  tmdbCachePath: '.\\tmdb-cache.json',
+  tmdbCachePath: DEFAULT_TMDB_CACHE_PATH,
   writeFileTags: true,
   writeNfo: true,
   downloadArtwork: true,

@@ -1,46 +1,59 @@
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { Database } from 'bun:sqlite'
+import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-
-interface CacheEntry {
-  value: unknown
-  savedAt: number
-}
 
 export interface TmdbCache {
   get(key: string): unknown | undefined
   set(key: string, value: unknown): void
-  save(): Promise<void>
+  clear(): void
+  close(): void
 }
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000
 
-export async function loadTmdbCache(cachePath: string): Promise<TmdbCache> {
-  const entries = new Map<string, CacheEntry>()
+interface EntryRow {
+  value: string
+  saved_at: number
+}
 
-  try {
-    const raw = JSON.parse(await readFile(cachePath, 'utf8')) as Record<string, CacheEntry>
-    const now = Date.now()
-    for (const [key, entry] of Object.entries(raw)) {
-      if (now - entry.savedAt < TTL_MS) entries.set(key, entry)
-    }
-  } catch {
-    // no cache file yet, or unreadable: start empty
-  }
+export function openTmdbCache(cachePath: string, now: () => number = Date.now): TmdbCache {
+  const db = openDatabase(cachePath, now)
+  const select = db.query<EntryRow, [string]>('SELECT value, saved_at FROM entries WHERE key = ?')
+  const upsert = db.query<unknown, [string, string, number]>(
+    'INSERT OR REPLACE INTO entries (key, value, saved_at) VALUES (?, ?, ?)',
+  )
 
   return {
     get(key) {
-      return entries.get(key)?.value
+      const row = select.get(key)
+      if (row === null || now() - row.saved_at >= TTL_MS) return undefined
+      const value: unknown = JSON.parse(row.value)
+      return value
     },
     set(key, value) {
-      entries.set(key, { value, savedAt: Date.now() })
+      upsert.run(key, JSON.stringify(value), now())
     },
-    async save() {
-      const cacheDir = dirname(cachePath)
-      if (!existsSync(cacheDir)) await mkdir(cacheDir, { recursive: true })
-      const raw: Record<string, CacheEntry> = {}
-      for (const [key, entry] of entries) raw[key] = entry
-      await writeFile(cachePath, JSON.stringify(raw), 'utf8')
+    clear() {
+      db.run('DELETE FROM entries')
     },
+    close() {
+      db.close()
+    },
+  }
+}
+
+function openDatabase(cachePath: string, now: () => number): Database {
+  let db: Database | undefined
+  try {
+    mkdirSync(dirname(cachePath), { recursive: true })
+    db = new Database(cachePath, { create: true })
+    db.run('PRAGMA journal_mode = WAL')
+    db.run('CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, value TEXT NOT NULL, saved_at INTEGER NOT NULL)')
+    db.run('DELETE FROM entries WHERE saved_at <= ?', [now() - TTL_MS])
+    return db
+  } catch (error) {
+    db?.close()
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason})`, { cause: error })
   }
 }

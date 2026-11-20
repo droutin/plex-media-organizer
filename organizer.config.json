@@ -15,5 +15,5 @@
   "removeEmptyFolders": false,
   "enableOnlineLookup": true,
   "tmdbApiKey": "",
-  "tmdbCachePath": ".\\tmdb-cache.json"
+  "tmdbCachePath": ".\\tmdb-cache.sqlite"
 }
