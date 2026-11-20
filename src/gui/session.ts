@@ -116,8 +116,9 @@ export class GuiSession {
     return { errorsLogPath: this.options.crashLog.path(), unfinishedRun: this.startupUnfinishedRun }
   }
 
-  configState(): ConfigState {
-    return { exists: configFileExists(this.options.configPath), draft: loadConfigDraft(this.options.configPath) }
+  async configState(): Promise<ConfigState> {
+    const exists = configFileExists(this.options.configPath)
+    return { exists, draft: loadConfigDraft(this.options.configPath), tmdbCacheFile: exists ? await this.resolvedCacheFile() : null }
   }
 
   async saveConfig(draft: ConfigDraft): Promise<void> {
@@ -320,6 +321,15 @@ export class GuiSession {
       cache.clear()
     } finally {
       cache.close()
+    }
+  }
+
+  /** The cache file the saved config resolves to; null while the saved config does not load. */
+  private async resolvedCacheFile(): Promise<string | null> {
+    try {
+      return (await loadConfig(this.options.configPath)).tmdbCachePath
+    } catch {
+      return null
     }
   }
 

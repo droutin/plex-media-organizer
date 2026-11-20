@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { CONFIG_FIELDS, CONFIG_SECTIONS, type ConfigDraft, type ConfigField } from '../../../core/configFields.ts'
-import { getConfig, saveConfig } from '../api.ts'
+import { clearTmdbCache, getConfig, saveConfig } from '../api.ts'
+import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface SettingsFormProps {
   firstRun: boolean
@@ -11,13 +12,16 @@ export interface SettingsFormProps {
 
 export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFormProps) {
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
+  const [tmdbCacheFile, setTmdbCacheFile] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     getConfig().then(
       (state) => {
-        if (!cancelled) setDraft(state.draft)
+        if (cancelled) return
+        setDraft(state.draft)
+        setTmdbCacheFile(state.tmdbCacheFile)
       },
       (error: unknown) => {
         if (!cancelled) onError(error)
@@ -51,7 +55,10 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
         <fieldset key={section}>
           <legend>{section}</legend>
           {CONFIG_FIELDS.filter((field) => field.section === section).map((field) => (
-            <FieldInput key={field.key} field={field} draft={draft} onChange={setDraft} />
+            <Fragment key={field.key}>
+              <FieldInput field={field} draft={draft} onChange={setDraft} />
+              {field.key === 'tmdbCachePath' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
+            </Fragment>
           ))}
         </fieldset>
       ))}
@@ -64,6 +71,46 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
         </button>
       </div>
     </form>
+  )
+}
+
+/** The cache file the saved settings use and the button that empties it. */
+function TmdbCacheControls({ file, onError }: { file: string | null; onError: (error: unknown) => void }) {
+  const [confirming, setConfirming] = useState(false)
+  const [cleared, setCleared] = useState(false)
+
+  async function clear() {
+    setConfirming(false)
+    try {
+      await clearTmdbCache()
+      setCleared(true)
+    } catch (error) {
+      setCleared(false)
+      onError(error)
+    }
+  }
+
+  return (
+    <div className="field">
+      <span className="field-hint">
+        {file === null ? 'Súbor cache sa určí po uložení nastavení.' : <>Používaný súbor: <span className="path">{file}</span></>}
+      </span>
+      <div>
+        <button type="button" disabled={file === null} onClick={() => setConfirming(true)}>
+          Vymazať TMDb cache
+        </button>
+      </div>
+      {cleared && (
+        <span role="status" className="success">
+          TMDb cache je vymazaná.
+        </span>
+      )}
+      {confirming && (
+        <ConfirmModal title="Vymazať TMDb cache?" confirmLabel="Vymazať" onConfirm={() => void clear()} onCancel={() => setConfirming(false)}>
+          <p>Nasledujúci plán znova vyhľadá všetky názvy na TMDb.</p>
+        </ConfirmModal>
+      )}
+    </div>
   )
 }
 

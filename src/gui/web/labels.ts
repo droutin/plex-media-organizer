@@ -1,3 +1,4 @@
+import type { Tab } from './flow.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { UndoRow } from '../../core/undoPlan.ts'
 
@@ -32,4 +33,11 @@ export const STEP_LABELS: Record<PlanAction, string> = {
   Skip: 'Preskočiť',
   Review: 'Na kontrolu',
   None: 'Bez zmeny',
+}
+
+export const TAB_LABELS: Record<Tab, string> = {
+  inbox: 'Not Sorted',
+  movies: 'Filmy',
+  shows: 'Seriály',
+  unmatched: 'Unmatched',
 }

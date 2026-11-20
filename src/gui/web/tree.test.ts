@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { MovieNode, ShowNode } from '../../core/library/libraryTypes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import { excludedFromSelection, expandedDefault, inboxTree, moviesTree, nodeState, showsTree, toggleNode } from './tree.ts'
+import { excludedFromSelection, expandedDefault, inboxTree, moviesTree, nodeState, seasonId, showsTree, toggleNode, visibleRows } from './tree.ts'
 
 function item(overrides: Partial<PlanItem>): PlanItem {
   return {
@@ -78,6 +78,21 @@ describe('selection', () => {
     ]
     expect(excludedFromSelection(items, new Set(['b'])).toSorted()).toEqual(['a', 'a.nfo'])
     expect(excludedFromSelection(items, new Set(['a', 'b']))).toEqual([])
+  })
+})
+
+describe('visibleRows', () => {
+  test('lists open nodes depth first with their depth and hides the children of closed ones', () => {
+    const tree = inboxTree([episodeItem('s1e1', 1, 1), episodeItem('s2e1', 2, 1)])
+    const ids = (expanded: string[]) => visibleRows(tree, new Set(expanded)).map(({ node, depth }) => `${depth}:${node.id}`)
+    expect(ids([])).toEqual(['0:show:Show'])
+    expect(ids(['show:Show'])).toEqual(['0:show:Show', `1:${seasonId('Show', 1)}`, `1:${seasonId('Show', 2)}`])
+    expect(ids(['show:Show', seasonId('Show', 2)])).toEqual([
+      '0:show:Show',
+      `1:${seasonId('Show', 1)}`,
+      `1:${seasonId('Show', 2)}`,
+      '2:s2e1',
+    ])
   })
 })
 

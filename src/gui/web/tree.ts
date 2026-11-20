@@ -58,6 +58,19 @@ export function moviesTree(nodes: readonly MovieNode[]): TreeNode[] {
   })
 }
 
+/** The id of a season row under a show row; the library view reads season info through it. */
+export function seasonId(showId: string, season: number): string {
+  return `${showId}/season:${season}`
+}
+
+/** The rows shown for the open nodes, depth first, each with its depth. */
+export function visibleRows(nodes: readonly TreeNode[], expanded: ReadonlySet<string>, depth = 0): Array<{ node: TreeNode; depth: number }> {
+  return nodes.flatMap((node) => [
+    { node, depth },
+    ...(expanded.has(node.id) ? visibleRows(node.children, expanded, depth + 1) : []),
+  ])
+}
+
 export function nodeState(node: TreeNode, selected: ReadonlySet<string>): SelectionState {
   const chosen = node.leafKeys.filter((key) => selected.has(key)).length
   if (chosen === 0) return 'none'
@@ -108,7 +121,7 @@ function seasonsOf(showId: string, leaves: ReadonlyArray<{ season: number; episo
       .filter((entry) => entry.season === season)
       .sort((a, b) => a.episode - b.episode)
       .map((entry) => entry.leaf)
-    return parent(`${showId}/season:${season}`, season === SPECIALS_SEASON ? 'Špeciálne' : `Séria ${season}`, null, children)
+    return parent(seasonId(showId, season), season === SPECIALS_SEASON ? 'Špeciálne' : `Séria ${season}`, null, children)
   })
 }
 

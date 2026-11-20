@@ -94,7 +94,7 @@ export function createGuiFetchHandler(
       case 'GET /api/status':
         return Response.json(session.status())
       case 'GET /api/config':
-        return Response.json(session.configState())
+        return Response.json(await session.configState())
       case 'PUT /api/config':
         await session.saveConfig(await parseBody(request, configDraftSchema))
         return new Response(null, { status: 204 })

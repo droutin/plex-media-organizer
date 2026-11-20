@@ -58,6 +58,12 @@ body {
   padding: 16px 20px 48px;
 }
 
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .app-header {
   display: flex;
   align-items: center;
@@ -168,10 +174,6 @@ button:disabled {
   white-space: nowrap;
 }
 
-.plan-table .col-include {
-  width: 40px;
-}
-
 button.item-name {
   min-height: 0;
   padding: 0;
@@ -223,11 +225,6 @@ tbody tr:hover td {
   font-weight: 600;
 }
 
-.menu-description {
-  color: var(--muted);
-  font-size: 0.9em;
-}
-
 .field {
   display: grid;
   gap: 4px;
@@ -262,20 +259,6 @@ input[type='checkbox'] {
   width: 18px;
   height: 18px;
   accent-color: var(--accent);
-}
-
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.segment[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-  font-weight: 600;
 }
 
 .table-wrap {
@@ -520,4 +503,137 @@ legend {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 16px;
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+}
+
+.tab[aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tab-error .count {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.tree-cell {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.tree-expander {
+  min-height: 24px;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.tree-expander-spacer {
+  display: inline-block;
+  width: 24px;
+  flex: none;
+}
+
+.tree-label {
+  display: flex;
+  flex-direction: column;
+}
+
+tr.active td {
+  background: var(--bg);
+}
+
+.nfo-chip {
+  font-weight: 500;
+}
+
+.thumb {
+  display: inline-block;
+  width: 40px;
+  height: 60px;
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.thumb img {
+  width: 40px;
+  height: 60px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.action-bar .muted {
+  margin-right: auto;
+}
+
+.library-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+.info-box {
+  position: sticky;
+  top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.info-box h3 {
+  margin-top: 0;
+}
+
+.scan-warnings {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+}
+
+.scan-warnings summary {
+  color: var(--amber);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scan-warnings ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 800px) {
+  .library-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

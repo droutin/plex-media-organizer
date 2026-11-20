@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanStatus } from '../../../core/types.ts'
+import type { PlanSlot } from '../../protocol.ts'
 import { fetchImageBlobUrl, fetchPlanDetail } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { lineDiff, type DiffLine } from '../lineDiff.ts'
 import { fileName } from '../runText.ts'
 
 export interface PlanDetailPanelProps {
+  slot: PlanSlot
   source: string
   /** Whether the clicked plan item is left out of the run; the detail's own video row may belong to another item. */
   itemExcluded: boolean
@@ -15,7 +17,7 @@ export interface PlanDetailPanelProps {
   onError: (error: unknown) => void
 }
 
-export function PlanDetailPanel({ source, itemExcluded, excludedSources, onClose, onError }: PlanDetailPanelProps) {
+export function PlanDetailPanel({ slot, source, itemExcluded, excludedSources, onClose, onError }: PlanDetailPanelProps) {
   const [detail, setDetail] = useState<PlanItemDetail | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const latest = useRef({ onClose, onError })
@@ -33,7 +35,7 @@ export function PlanDetailPanel({ source, itemExcluded, excludedSources, onClose
   useEffect(() => {
     let ignore = false
     setDetail(null)
-    fetchPlanDetail('inbox', source).then(
+    fetchPlanDetail(slot, source).then(
       (loaded) => {
         if (!ignore) setDetail(loaded)
       },
@@ -46,7 +48,7 @@ export function PlanDetailPanel({ source, itemExcluded, excludedSources, onClose
     return () => {
       ignore = true
     }
-  }, [source])
+  }, [slot, source])
 
   return (
     <aside className="detail-panel" role="dialog" aria-modal="false" aria-labelledby="detail-title">

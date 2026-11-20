@@ -6,13 +6,13 @@ import {
   countExcludedItems,
   countPlannedSteps,
   emptyPlanText,
+  fileCountLabel,
+  overwriteSentence,
   itemCountLabel,
   undoHint,
   unfinishedRunText,
   failedRows,
   isItemExcluded,
-  selectionState,
-  toggleAllShown,
   withItemsExcluded,
   outcomeSentence,
   planningProgress,
@@ -76,46 +76,6 @@ describe('countExcludedItems', () => {
   test('counts left-out items that would have run something', () => {
     const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b'], steps: [] })]
     expect(countExcludedItems(items, new Set(['a', 'b']))).toBe(1)
-  })
-})
-
-describe('selectionState', () => {
-  const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b', 'b.srt'] }), item({ key: 'c', sources: ['c'], steps: [] })]
-
-  test('is all when every item that can run is included, ignoring items with nothing to run', () => {
-    expect(selectionState(items, new Set(['c']))).toBe('all')
-  })
-
-  test('is some when part of the items is left out', () => {
-    expect(selectionState(items, new Set(['a']))).toBe('some')
-  })
-
-  test('is none when every item that can run is left out', () => {
-    expect(selectionState(items, new Set(['a', 'b', 'b.srt']))).toBe('none')
-  })
-
-  test('counts an item with only some of its sources left out as included', () => {
-    expect(selectionState(items, new Set(['b.srt']))).toBe('all')
-  })
-
-  test('is all for a list with nothing to run', () => {
-    expect(selectionState([item({ steps: [] })], new Set())).toBe('all')
-  })
-})
-
-describe('toggleAllShown', () => {
-  const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b'] }), item({ key: 'c', sources: ['c'], steps: [] })]
-
-  test('leaves out every item that can run when all are included', () => {
-    expect([...toggleAllShown(items, new Set())].sort()).toEqual(['a', 'b'])
-  })
-
-  test('includes every item from a partial selection', () => {
-    expect([...toggleAllShown(items, new Set(['a']))]).toEqual([])
-  })
-
-  test('includes every item when none is included', () => {
-    expect([...toggleAllShown(items, new Set(['a', 'b', 'z']))]).toEqual(['z'])
   })
 })
 
@@ -244,19 +204,29 @@ describe('unfinishedRunText', () => {
 })
 
 describe('emptyPlanText', () => {
-  const folders = { sourcePath: 'D:\\Inbox', moviesPath: 'D:\\Movies', tvShowsPath: 'D:\\Series' }
-
-  test('names the source folder for a run that moves files', () => {
-    expect(emptyPlanText('Apply', folders)).toBe('V priečinku D:\\Inbox sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
-  })
-
-  test('names the library folders for a metadata run', () => {
-    expect(emptyPlanText('Tag', folders)).toBe(
-      'V priečinkoch D:\\Movies a D:\\Series sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.',
-    )
+  test('names the source folder', () => {
+    expect(emptyPlanText({ sourcePath: 'D:\Inbox' })).toBe('V priečinku D:\Inbox sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
   })
 
   test('speaks of the source folder in general until the settings arrive', () => {
-    expect(emptyPlanText('Preview', null)).toBe('V zdrojovom priečinku sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
+    expect(emptyPlanText(null)).toBe('V zdrojovom priečinku sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.')
+  })
+})
+
+describe('fileCountLabel', () => {
+  test('uses the Slovak plural for one, a few and many files', () => {
+    expect([1, 3, 5].map(fileCountLabel)).toEqual(['1 súbor', '3 súbory', '5 súborov'])
+  })
+})
+
+describe('overwriteSentence', () => {
+  test('counts the nfo and image files the run writes and promises a backup', () => {
+    expect(overwriteSentence([{ action: 'WriteNfo', count: 2 }, { action: 'SaveArtwork', count: 3 }, { action: 'WriteTags', count: 9 }])).toBe(
+      'Zapíše sa 5 súborov (NFO a obrázky). Už existujúce súbory sa prepíšu, pôvodné sa najprv uložia do zálohy.',
+    )
+  })
+
+  test('is empty for a run that writes no nfo or image', () => {
+    expect(overwriteSentence([{ action: 'WriteTags', count: 2 }])).toBe('')
   })
 })

@@ -6,6 +6,7 @@ import { ConfirmModal } from './ConfirmModal.tsx'
 import { RunProgress } from './RunProgress.tsx'
 
 export interface UndoPickerProps {
+  onFinished: () => void
   onExit: () => void
   onError: (error: unknown) => void
 }
@@ -20,7 +21,7 @@ type Stage =
 
 const PREVIEW_ROW_COUNT = 15
 
-export function UndoPicker({ onExit, onError }: UndoPickerProps) {
+export function UndoPicker({ onFinished, onExit, onError }: UndoPickerProps) {
   const [stage, setStage] = useState<Stage>({ kind: 'loading' })
 
   useEffect(() => {
@@ -139,6 +140,6 @@ export function UndoPicker({ onExit, onError }: UndoPickerProps) {
       )
     }
     case 'running':
-      return <RunProgress run={{ kind: 'undo' }} onExit={onExit} onError={onError} />
+      return <RunProgress run={{ kind: 'undo' }} onFinished={onFinished} onExit={onExit} onError={onError} />
   }
 }

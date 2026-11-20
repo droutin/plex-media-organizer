@@ -345,7 +345,8 @@ export const statusSchema = z.object({
 })
 export type Status = z.infer<typeof statusSchema>
 
-export const configStateSchema = z.object({ exists: z.boolean(), draft: configDraftSchema })
+/** `tmdbCacheFile` is the resolved cache path of the saved config, null when that config does not load. */
+export const configStateSchema = z.object({ exists: z.boolean(), draft: configDraftSchema, tmdbCacheFile: z.string().nullable() })
 export type ConfigState = z.infer<typeof configStateSchema>
 
 export function toPlanRowView(row: PlanRow): PlanRowView {

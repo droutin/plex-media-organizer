@@ -438,7 +438,7 @@ describe('leaving a plan under review', () => {
 
     expect(await savedPlanLogs()).toHaveLength(1)
     expect(() => target.planItems('inbox')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
-    expect(target.configState().draft.minimumVideoSizeMB).toBe(7)
+    expect((await target.configState()).draft.minimumVideoSizeMB).toBe(7)
   })
 })
 
@@ -527,7 +527,7 @@ describe('undo', () => {
     const logPath = await applyDoneLog(target)
     await target.previewUndo(logPath)
 
-    await target.saveConfig(target.configState().draft)
+    await target.saveConfig((await target.configState()).draft)
     await target.buildInboxPlan({ refresh: false }, () => undefined)
 
     expect(() => target.planItems('inbox')).not.toThrow()
@@ -600,14 +600,28 @@ describe('requestQuit', () => {
 })
 
 describe('config', () => {
-  test('configState reports a missing file with the default draft', () => {
-    expect(newSession().configState()).toEqual({ exists: false, draft: DEFAULT_CONFIG_DRAFT })
+  test('configState reports a missing file with the default draft and no cache file', async () => {
+    expect(await newSession().configState()).toEqual({ exists: false, draft: DEFAULT_CONFIG_DRAFT, tmdbCacheFile: null })
   })
 
-  test('saveConfig writes the draft that configState then returns', async () => {
+  test('saveConfig writes the draft that configState then returns with the resolved cache file', async () => {
     const target = newSession()
     await target.saveConfig(draft({ minimumVideoSizeMB: 7 }))
-    expect(target.configState()).toEqual({ exists: true, draft: draft({ minimumVideoSizeMB: 7 }) })
+    expect(await target.configState()).toEqual({
+      exists: true,
+      draft: draft({ minimumVideoSizeMB: 7 }),
+      tmdbCacheFile: join(dir, 'tmdb-cache.sqlite'),
+    })
+  })
+
+  test('configState shows the sqlite file a .json cache path resolves to', async () => {
+    const target = await session({ tmdbCachePath: join(dir, 'old-cache.json') })
+    expect((await target.configState()).tmdbCacheFile).toBe(join(dir, 'old-cache.sqlite'))
+  })
+
+  test('configState has no cache file while the saved config does not load', async () => {
+    const target = await session({ sourcePath: join(dir, 'missing-inbox') })
+    expect(await target.configState()).toMatchObject({ exists: true, tmdbCacheFile: null })
   })
 
   test('saveConfig is busy while a plan is being built', async () => {

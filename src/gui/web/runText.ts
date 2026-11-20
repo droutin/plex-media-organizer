@@ -1,7 +1,7 @@
 import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import type { PlanAction, PlanStatus, RunMode } from '../../core/types.ts'
+import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { PlanRowView } from '../protocol.ts'
 import { STATUS_LABELS, STEP_LABELS } from './labels.ts'
 
@@ -15,14 +15,6 @@ export function isItemExcluded(item: PlanItem, excludedSources: ReadonlySet<stri
 /** An item with no planned step runs nothing, so there is nothing to leave out. */
 export function canExclude(item: PlanItem): boolean {
   return item.steps.length > 0
-}
-
-/** Whether the items that can run are all included, all left out, or some of each; items with nothing to run do not count. */
-export function selectionState(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): 'all' | 'some' | 'none' {
-  const runnable = items.filter(canExclude)
-  const excluded = runnable.filter((item) => isItemExcluded(item, excludedSources)).length
-  if (excluded === 0) return 'all'
-  return excluded === runnable.length ? 'none' : 'some'
 }
 
 /** A copy of `excludedSources` with every source of `items` left out (`exclude`) or included again. */
@@ -39,14 +31,6 @@ export function withItemsExcluded(
     }
   }
   return next
-}
-
-/**
- * The header checkbox click over the shown items: from a partial selection it includes everything, as
- * in Finder and Mail; only a full selection clears. Items with nothing to run are left alone.
- */
-export function toggleAllShown(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): Set<string> {
-  return withItemsExcluded(excludedSources, items.filter(canExclude), selectionState(items, excludedSources) === 'all')
 }
 
 export function countExcludedItems(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): number {
@@ -102,6 +86,19 @@ export function itemCountLabel(count: number): string {
   return `${count} položiek`
 }
 
+export function fileCountLabel(count: number): string {
+  if (count === 1) return '1 súbor'
+  if (count >= 2 && count <= 4) return `${count} súbory`
+  return `${count} súborov`
+}
+
+/** What a regenerate run warns about: the NFO and image files it writes replace existing ones, after a backup. */
+export function overwriteSentence(steps: Steps): string {
+  const files = steps.filter((step) => step.action === 'WriteNfo' || step.action === 'SaveArtwork').reduce((sum, step) => sum + step.count, 0)
+  if (files === 0) return ''
+  return `Zapíše sa ${fileCountLabel(files)} (NFO a obrázky). Už existujúce súbory sa prepíšu, pôvodné sa najprv uložia do zálohy.`
+}
+
 const MOVE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'MoveSidecar', 'MoveUnmatched'])
 const CREATE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['WriteNfo', 'SaveArtwork'])
 
@@ -126,15 +123,8 @@ export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): st
   return `${what} Podrobnosti sú v ${errorsLogPath}.`
 }
 
-/** Says where the plan looked; `folders` is null until the settings arrive. */
-export function emptyPlanText(
-  mode: RunMode,
-  folders: Pick<ConfigDraft, 'sourcePath' | 'moviesPath' | 'tvShowsPath'> | null,
-): string {
-  if (mode === 'Tag') {
-    const where = folders === null ? 'V knižnici' : `V priečinkoch ${folders.moviesPath} a ${folders.tvShowsPath}`
-    return `${where} sa nenašlo žiadne video. Skontroluj priečinky filmov a seriálov v nastaveniach.`
-  }
+/** Says where the Not Sorted plan looked; `folders` is null until the settings arrive. */
+export function emptyPlanText(folders: Pick<ConfigDraft, 'sourcePath'> | null): string {
   const where = folders === null ? 'V zdrojovom priečinku' : `V priečinku ${folders.sourcePath}`
   return `${where} sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.`
 }

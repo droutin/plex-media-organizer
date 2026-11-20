@@ -1,32 +1,34 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
-import type { RunMode } from '../../core/types.ts'
-import type { PlanItem } from '../../core/planItems.ts'
-import { getConfig, getStatus, quit, startInboxPlan, streamError } from './api.ts'
+import { getConfig, getStatus, quit } from './api.ts'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
-import { MainMenu, type MainMenuChoice } from './screens/MainMenu.tsx'
-import { PlanReview } from './screens/PlanReview.tsx'
-import { RunProgress } from './screens/RunProgress.tsx'
+import { tabStatusText, type Tab } from './flow.ts'
+import { TAB_LABELS } from './labels.ts'
+import { unfinishedRunText } from './runText.ts'
+import { InboxTab } from './screens/InboxTab.tsx'
+import { LibraryTab } from './screens/LibraryTab.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
 import { UndoPicker } from './screens/UndoPicker.tsx'
-import { MODE_LABELS } from './labels.ts'
-import { planningProgress, unfinishedRunText } from './runText.ts'
+import { UnmatchedTab } from './screens/UnmatchedTab.tsx'
+import { tabStatusOf, useWorkspace } from './useWorkspace.ts'
 
 type Screen =
-  | { kind: 'menu' }
-  | { kind: 'settings'; then?: RunMode }
-  | { kind: 'planning'; mode: RunMode }
-  | { kind: 'review'; mode: RunMode; items: PlanItem[] }
-  | { kind: 'applying'; mode: RunMode; excludedSources: string[] }
+  | { kind: 'tabs' }
+  | { kind: 'settings'; firstRun: boolean }
   | { kind: 'undo' }
   | { kind: 'quitting' }
   | { kind: 'closed' }
 
+const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
+
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ kind: 'menu' })
+  const [screen, setScreen] = useState<Screen>({ kind: 'tabs' })
+  const [activeTab, setActiveTab] = useState<Tab>('inbox')
   const [bannerMessage, setBannerMessage] = useState<string | null>(null)
-  const [checkingConfig, setCheckingConfig] = useState(false)
   const [startupNotice, setStartupNotice] = useState<string | null>(null)
+  const showError = useCallback((error: unknown) => setBannerMessage(errorMessage(error)), [])
+  const workspace = useWorkspace(showError)
+  const { start } = workspace
 
   useEffect(() => {
     let cancelled = false
@@ -38,41 +40,20 @@ export function App() {
         if (!cancelled) showError(error)
       },
     )
+    getConfig().then(
+      ({ exists }) => {
+        if (cancelled) return
+        if (exists) start()
+        else setScreen({ kind: 'settings', firstRun: true })
+      },
+      (error: unknown) => {
+        if (!cancelled) showError(error)
+      },
+    )
     return () => {
       cancelled = true
     }
   }, [])
-
-  function showError(error: unknown) {
-    setBannerMessage(errorMessage(error))
-  }
-
-  function backToMenuWithError(error: unknown) {
-    showError(error)
-    setScreen({ kind: 'menu' })
-  }
-
-  async function select(choice: MainMenuChoice) {
-    switch (choice) {
-      case 'Apply':
-        setCheckingConfig(true)
-        try {
-          const { exists } = await getConfig()
-          setScreen(exists ? { kind: 'planning', mode: choice } : { kind: 'settings', then: choice })
-        } catch (error) {
-          showError(error)
-        } finally {
-          setCheckingConfig(false)
-        }
-        return
-      case 'undo':
-        setScreen({ kind: 'undo' })
-        return
-      case 'config':
-        setScreen({ kind: 'settings' })
-        return
-    }
-  }
 
   async function requestQuit() {
     setScreen({ kind: 'quitting' })
@@ -80,11 +61,12 @@ export function App() {
       await quit()
       setScreen({ kind: 'closed' })
     } catch (error) {
-      backToMenuWithError(error)
+      showError(error)
+      setScreen({ kind: 'tabs' })
     }
   }
 
-  const exitToMenu = () => setScreen({ kind: 'menu' })
+  const exitToTabs = () => setScreen({ kind: 'tabs' })
   const canQuit = screen.kind !== 'quitting' && screen.kind !== 'closed'
 
   return (
@@ -92,120 +74,115 @@ export function App() {
       <header className="app-header">
         <h1>Plex Media Organizer</h1>
         {canQuit && (
-          <button type="button" onClick={() => void requestQuit()}>
-            Ukončiť
-          </button>
+          <div className="header-actions">
+            <button type="button" onClick={() => setScreen({ kind: 'undo' })}>
+              Vrátiť beh
+            </button>
+            <button type="button" onClick={() => setScreen({ kind: 'settings', firstRun: false })}>
+              Nastavenia
+            </button>
+            <button type="button" onClick={() => void requestQuit()}>
+              Ukončiť
+            </button>
+          </div>
         )}
       </header>
       {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
-      <main>{renderScreen()}</main>
+      {startupNotice !== null && (
+        <div className="notice notice-row" role="status">
+          <span>{startupNotice}</span>
+          <button type="button" onClick={() => setStartupNotice(null)}>
+            Zavrieť
+          </button>
+        </div>
+      )}
+      <main>
+        {renderScreen()}
+        <div hidden={screen.kind !== 'tabs'}>
+          <div className="tab-bar" role="tablist" aria-label="Zdroje">
+            {TABS.map((tab) => {
+              const status = tabStatusOf(tab, workspace)
+              const reason = status.kind === 'error' ? status.reason : undefined
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  id={`tab-${tab}`}
+                  aria-selected={tab === activeTab}
+                  aria-controls={`panel-${tab}`}
+                  className={`tab${status.kind === 'error' ? ' tab-error' : ''}`}
+                  title={reason}
+                  onClick={() => setActiveTab(tab)}
+                >
+                  {TAB_LABELS[tab]} <span className="count">{tabStatusText(status)}</span>
+                  {reason !== undefined && <span className="visually-hidden">: {reason}</span>}
+                </button>
+              )
+            })}
+          </div>
+          {TABS.map((tab) => (
+            <div key={tab} role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} hidden={tab !== activeTab}>
+              {renderTab(tab)}
+            </div>
+          ))}
+        </div>
+      </main>
     </div>
   )
 
+  function renderTab(tab: Tab) {
+    switch (tab) {
+      case 'inbox':
+        return (
+          <InboxTab
+            state={workspace.inbox}
+            onPlan={workspace.planInbox}
+            onRunFinished={() => workspace.refreshAfter({ kind: 'inboxApply' })}
+            onError={showError}
+          />
+        )
+      case 'movies':
+      case 'shows':
+        return (
+          <LibraryTab
+            tab={tab}
+            scan={workspace[tab]}
+            libraryPlan={workspace.libraryPlan}
+            onPlan={(request) => workspace.planLibrary(tab, request)}
+            onCancelPlan={() => void workspace.cancelLibraryPlan()}
+            onRescan={workspace.rescan[tab]}
+            onRunFinished={() => workspace.refreshAfter({ kind: 'libraryApply', tab })}
+            onError={showError}
+          />
+        )
+      case 'unmatched':
+        return <UnmatchedTab scan={workspace.unmatched} onRescan={workspace.rescan.unmatched} />
+    }
+  }
+
   function renderScreen() {
     switch (screen.kind) {
-      case 'menu':
-        return (
-          <MainMenu
-            disabled={checkingConfig}
-            notice={startupNotice}
-            onDismissNotice={() => setStartupNotice(null)}
-            onSelect={(choice) => void select(choice)}
-          />
-        )
-      case 'settings': {
-        const next = screen.then
+      case 'tabs':
+        return null
+      case 'settings':
         return (
           <SettingsForm
-            firstRun={next !== undefined}
-            onSaved={() => setScreen(next === undefined ? { kind: 'menu' } : { kind: 'planning', mode: next })}
-            onBack={exitToMenu}
+            firstRun={screen.firstRun}
+            onSaved={() => {
+              workspace.start()
+              exitToTabs()
+            }}
+            onBack={exitToTabs}
             onError={showError}
-          />
-        )
-      }
-      case 'planning':
-        return (
-          <Planning
-            mode={screen.mode}
-            onPlan={(items) => setScreen({ kind: 'review', mode: screen.mode, items })}
-            onError={backToMenuWithError}
-          />
-        )
-      case 'review':
-        return (
-          <PlanReview
-            mode={screen.mode}
-            items={screen.items}
-            onApply={(excludedSources) => setScreen({ kind: 'applying', mode: screen.mode, excludedSources })}
-            onExit={exitToMenu}
-            onOpenSettings={() => setScreen({ kind: 'settings' })}
-            onError={showError}
-          />
-        )
-      case 'applying':
-        return (
-          <RunProgress
-            run={{ kind: 'apply', mode: screen.mode, excludedSources: screen.excludedSources }}
-            onExit={exitToMenu}
-            onError={backToMenuWithError}
           />
         )
       case 'undo':
-        return <UndoPicker onExit={exitToMenu} onError={backToMenuWithError} />
+        return <UndoPicker onFinished={() => workspace.refreshAfter({ kind: 'undo' })} onExit={exitToTabs} onError={showError} />
       case 'quitting':
         return <p className="muted">Ukončujem program…</p>
       case 'closed':
         return <p className="notice">Program je ukončený. Okno môžeš zavrieť.</p>
     }
   }
-}
-
-function Planning({
-  mode,
-  onPlan,
-  onError,
-}: {
-  mode: RunMode
-  onPlan: (items: PlanItem[]) => void
-  onError: (error: unknown) => void
-}) {
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    startInboxPlan(false, (event) => {
-      if (cancelled) return
-      switch (event.type) {
-        case 'progress':
-          setProgress({ done: event.done, total: event.total })
-          break
-        case 'plan':
-          onPlan(event.items)
-          break
-        case 'error':
-          throw streamError(event)
-      }
-    }).catch((error: unknown) => {
-      if (!cancelled) onError(error)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const { label, value, max } = planningProgress(progress)
-  return (
-    <section className="card">
-      <h2>{MODE_LABELS[mode]}: príprava plánu</h2>
-      {value === null || max === null ? (
-        <progress aria-label={label} />
-      ) : (
-        <progress value={value} max={Math.max(max, 1)} aria-label={label} />
-      )}
-      <p role="status" className="muted">
-        {label}
-      </p>
-    </section>
-  )
 }

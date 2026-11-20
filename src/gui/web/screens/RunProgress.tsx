@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RunMode } from '../../../core/types.ts'
 import type { UndoRow } from '../../../core/undoPlan.ts'
 import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
-import type { ApplyEvent, PlanRowView, UndoEvent } from '../../protocol.ts'
+import type { ApplyEvent, PlanRowView, PlanSlot, UndoEvent } from '../../protocol.ts'
 import { startApply, startUndo, streamError } from '../api.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { MODE_LABELS } from '../labels.ts'
 import { failedRows, fileName, outcomeSentence, stepText } from '../runText.ts'
 
-export type RunSpec = { kind: 'apply'; mode: RunMode; excludedSources: string[] } | { kind: 'undo' }
+export type RunSpec = { kind: 'apply'; slot: PlanSlot; mode: RunMode; excludedSources: string[] } | { kind: 'undo' }
 
 export interface RunProgressProps {
   run: RunSpec
+  /** Called when the run's stream has ended, before the user closes the result. */
+  onFinished: () => void
   onExit: () => void
   onError: (error: unknown) => void
 }
@@ -31,7 +33,9 @@ interface Progress {
 
 const RECENT_ROW_COUNT = 8
 
-export function RunProgress({ run, onExit, onError }: RunProgressProps) {
+export function RunProgress({ run, onFinished, onExit, onError }: RunProgressProps) {
+  const latestFinished = useRef(onFinished)
+  latestFinished.current = onFinished
   const [progress, setProgress] = useState<Progress>({
     index: 0,
     total: 0,
@@ -49,7 +53,7 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
 
     const finished =
       run.kind === 'apply'
-        ? startApply('inbox', run.excludedSources, (event) => {
+        ? startApply(run.slot, run.excludedSources, (event) => {
             switch (event.type) {
               case 'row':
                 update((current) => ({
@@ -87,9 +91,13 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
                 throw streamError(event)
             }
           })
-    finished.catch((error: unknown) => {
-      if (!cancelled) onError(error)
-    })
+    // The session is idle again only when the stream has ended, so the caller's next request waits for that.
+    finished.then(
+      () => latestFinished.current(),
+      (error: unknown) => {
+        if (!cancelled) onError(error)
+      },
+    )
 
     return () => {
       cancelled = true
@@ -165,10 +173,10 @@ function OutcomeDetails({ outcome }: { outcome: Outcome }) {
         </>
       )
     case 'undo': {
-      const { moved, deleted, skipped, conflicts } = outcome.summary
+      const { moved, deleted, restored, skipped, conflicts } = outcome.summary
       return (
         <p className={conflicts > 0 ? 'error-text' : 'success'}>
-          Hotovo. Vrátené presuny: {moved}, zmazané súbory: {deleted}, preskočené: {skipped}, konflikty: {conflicts}.
+          Hotovo. Vrátené presuny: {moved}, zmazané súbory: {deleted}, obnovené zo zálohy: {restored}, preskočené: {skipped}, konflikty: {conflicts}.
         </p>
       )
     }
