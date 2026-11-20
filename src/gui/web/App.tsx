@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import type { RunMode } from '../../core/types.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import { getConfig, getStatus, quit, startPlan, streamError } from './api.ts'
+import { getConfig, getStatus, quit, startInboxPlan, streamError } from './api.ts'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { MainMenu, type MainMenuChoice } from './screens/MainMenu.tsx'
 import { PlanReview } from './screens/PlanReview.tsx'
@@ -54,9 +54,7 @@ export function App() {
 
   async function select(choice: MainMenuChoice) {
     switch (choice) {
-      case 'Preview':
       case 'Apply':
-      case 'Tag':
         setCheckingConfig(true)
         try {
           const { exists } = await getConfig()
@@ -176,7 +174,7 @@ function Planning({
 
   useEffect(() => {
     let cancelled = false
-    startPlan(mode, (event) => {
+    startInboxPlan(false, (event) => {
       if (cancelled) return
       switch (event.type) {
         case 'progress':

@@ -7,12 +7,15 @@ import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
+import type { TmdbCache } from '../core/tmdbCache.ts'
 import type { TmdbClient } from '../core/tmdbClient.ts'
 import {
   applyEventSchema,
   errorMessageSchema,
+  libraryScanSchemas,
   planEventSchema,
   planItemDetailSchema,
+  planItemsSchema,
   readEvents,
   runLogEntrySchema,
   undoEventSchema,
@@ -60,10 +63,10 @@ function draft(overrides: Partial<ConfigDraft> = {}): ConfigDraft {
   }
 }
 
-function newSession(client: TmdbClient = fakeTmdbClient()): GuiSession {
+function newSession(client: TmdbClient = fakeTmdbClient(), cache: TmdbCache = fakeTmdbCache()): GuiSession {
   return new GuiSession({
     configPath: configPath(),
-    planOptions: { client, cache: fakeTmdbCache() },
+    planOptions: { client, cache },
     createWriter: () => fakeMetadataWriter(),
     crashLog: fakeCrashLog(),
   })
@@ -108,8 +111,8 @@ async function errorOf(response: Response) {
   return errorMessageSchema.parse(await response.json())
 }
 
-async function planThroughApi(handler: (request: Request) => Promise<Response>, mode: 'Preview' | 'Apply') {
-  const response = await call(handler, '/api/plan', post('/api/plan', { mode }))
+async function planThroughApi(handler: (request: Request) => Promise<Response>) {
+  const response = await call(handler, '/api/plan', post('/api/plan', { refresh: false }))
   await collect(response, planEventSchema)
 }
 
@@ -130,15 +133,15 @@ describe('guard', () => {
   test('rejects a foreign Host before reading the body or touching the session', async () => {
     const session = await configuredSession()
     const handler = handlerFor(session)
-    await planThroughApi(handler, 'Apply')
+    await planThroughApi(handler)
 
     const response = await call(handler, '/api/apply', {
-      ...post('/api/apply', { excludedSources: [] }),
+      ...post('/api/apply', { slot: 'inbox', excludedSources: [] }),
       host: `evil.example:${PORT}`,
     })
 
     expect(response.status).toBe(403)
-    expect(session.stateKind).toBe('reviewing')
+    expect(() => session.planItems('inbox')).not.toThrow()
     expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
   })
 
@@ -183,7 +186,7 @@ describe('config', () => {
   })
 
   test('rejects a body that fails the schema with bad-request', async () => {
-    const response = await call(handlerFor(await configuredSession()), '/api/plan', post('/api/plan', { mode: 'X' }))
+    const response = await call(handlerFor(await configuredSession()), '/api/plan', post('/api/plan', { refresh: 'x' }))
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'bad-request' })
   })
@@ -191,7 +194,7 @@ describe('config', () => {
 
 describe('plan', () => {
   test('streams progress events, then the plan', async () => {
-    const response = await call(handlerFor(await configuredSession()), '/api/plan', post('/api/plan', { mode: 'Preview' }))
+    const response = await call(handlerFor(await configuredSession()), '/api/plan', post('/api/plan', { refresh: false }))
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/x-ndjson')
@@ -211,10 +214,10 @@ describe('plan', () => {
       },
     })
     const handler = handlerFor(await configuredSession(client))
-    const first = call(handler, '/api/plan', post('/api/plan', { mode: 'Preview' }))
+    const first = call(handler, '/api/plan', post('/api/plan', { refresh: false }))
     await entered.promise
 
-    const second = await call(handler, '/api/plan', post('/api/plan', { mode: 'Preview' }))
+    const second = await call(handler, '/api/plan', post('/api/plan', { refresh: false }))
     gate.resolve()
 
     expect(second.status).toBe(409)
@@ -223,36 +226,44 @@ describe('plan', () => {
   })
 
   test('answers config-missing with a plain error, not a stream', async () => {
-    const response = await call(handlerFor(newSession()), '/api/plan', post('/api/plan', { mode: 'Preview' }))
+    const response = await call(handlerFor(newSession()), '/api/plan', post('/api/plan', { refresh: false }))
 
     expect(response.status).toBe(409)
     expect(response.headers.get('content-type')).not.toBe('application/x-ndjson')
     expect(await errorOf(response)).toMatchObject({ code: 'config-missing' })
   })
 
-  test('answers tag-not-configured for Tag mode without metadata output', async () => {
-    const response = await call(handlerFor(await configuredSession()), '/api/plan', post('/api/plan', { mode: 'Tag' }))
-    expect(response.status).toBe(400)
-    expect(await errorOf(response)).toMatchObject({ code: 'tag-not-configured' })
-  })
-
-  test('close saves the reviewed plan', async () => {
+  test('close saves the reviewed plan of the slot', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Preview')
+    await planThroughApi(handler)
 
-    const response = await call(handler, '/api/plan/close', { method: 'POST' })
+    const response = await call(handler, '/api/plan/close', post('/api/plan/close', { slot: 'inbox' }))
 
     expect(await response.json()).toEqual({ result: 'saved' })
+  })
+
+  test('items answers the plan of a slot and wrong-state for an empty one', async () => {
+    const handler = handlerFor(await configuredSession())
+    await planThroughApi(handler)
+
+    const items = planItemsSchema.parse(await (await call(handler, '/api/plan/inbox/items')).json())
+    const empty = await call(handler, '/api/plan/library/items')
+
+    expect(items.mode).toBe('Apply')
+    expect(items.items).toHaveLength(MOVIES.length)
+    expect(empty.status).toBe(409)
+    expect(await errorOf(empty)).toMatchObject({ code: 'wrong-state' })
+    expect((await call(handler, '/api/plan/nowhere/items')).status).toBe(400)
   })
 })
 
 describe('plan detail', () => {
   test('answers the detail of a planned source, parsed by the schema', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Apply')
+    await planThroughApi(handler)
     const source = join(dir, 'inbox', MOVIES[0] ?? '')
 
-    const response = await call(handler, '/api/plan/detail', post('/api/plan/detail', { source }))
+    const response = await call(handler, '/api/plan/detail', post('/api/plan/detail', { slot: 'inbox', source }))
 
     expect(response.status).toBe(200)
     expect(planItemDetailSchema.parse(await response.json()).row.source).toBe(source)
@@ -260,7 +271,7 @@ describe('plan detail', () => {
 
   test('rejects a request without the token', async () => {
     const response = await call(handlerFor(await configuredSession()), '/api/plan/detail', {
-      ...post('/api/plan/detail', { source: 'a.mkv' }),
+      ...post('/api/plan/detail', { slot: 'inbox', source: 'a.mkv' }),
       token: null,
     })
     expect(response.status).toBe(403)
@@ -270,7 +281,7 @@ describe('plan detail', () => {
     const response = await call(
       handlerFor(await configuredSession()),
       '/api/plan/detail',
-      post('/api/plan/detail', { source: 'a.mkv' }),
+      post('/api/plan/detail', { slot: 'inbox', source: 'a.mkv' }),
     )
     expect(response.status).toBe(409)
     expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
@@ -278,9 +289,9 @@ describe('plan detail', () => {
 
   test('answers unknown-source for a source outside the plan', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Apply')
+    await planThroughApi(handler)
 
-    const response = await call(handler, '/api/plan/detail', post('/api/plan/detail', { source: 'nowhere.mkv' }))
+    const response = await call(handler, '/api/plan/detail', post('/api/plan/detail', { slot: 'inbox', source: 'nowhere.mkv' }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
@@ -288,11 +299,11 @@ describe('plan detail', () => {
 })
 
 describe('apply', () => {
-  test('answers wrong-state after a Preview plan', async () => {
+  test('answers wrong-state while the slot holds no plan', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Preview')
+    await planThroughApi(handler)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { excludedSources: [] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'library', excludedSources: [] }))
 
     expect(response.status).toBe(409)
     expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
@@ -300,9 +311,9 @@ describe('apply', () => {
 
   test('answers unknown-source for an excluded source outside the plan', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Apply')
+    await planThroughApi(handler)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { excludedSources: ['nowhere.mkv'] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: ['nowhere.mkv'] }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
@@ -310,9 +321,9 @@ describe('apply', () => {
 
   test('streams one row event per file, then done', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Apply')
+    await planThroughApi(handler)
 
-    const events = await collect(await call(handler, '/api/apply', post('/api/apply', { excludedSources: [] })), applyEventSchema)
+    const events = await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] })), applyEventSchema)
 
     expect(events.filter((event) => event.type === 'row')).toHaveLength(MOVIES.length)
     expect(events.at(-1)?.type).toBe('done')
@@ -321,17 +332,17 @@ describe('apply', () => {
   test('keeps running and writes its log after the client cancels the stream', async () => {
     const session = await configuredSession()
     const handler = handlerFor(session)
-    await planThroughApi(handler, 'Apply')
+    await planThroughApi(handler)
     const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { excludedSources: [] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] }))
     if (response.body === null) throw new Error('response has no body')
     const reader = response.body.getReader()
     await reader.read()
     await reader.cancel()
     await session.whenIdle()
 
-    expect(session.stateKind).toBe('done')
+    expect(() => session.planItems('inbox')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
     expect((await readdir(join(dir, 'logs'))).some((name) => name.endsWith('-apply.csv'))).toBe(true)
     expect(warned).toHaveBeenCalled()
     warned.mockRestore()
@@ -359,8 +370,8 @@ describe('undo', () => {
 
   test('lists, previews and applies an undo of an apply log', async () => {
     const handler = handlerFor(await configuredSession())
-    await planThroughApi(handler, 'Apply')
-    await collect(await call(handler, '/api/apply', post('/api/apply', { excludedSources: [] })), applyEventSchema)
+    await planThroughApi(handler)
+    await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] })), applyEventSchema)
 
     const logs = runLogEntrySchema.array().parse(await (await call(handler, '/api/undo/logs')).json())
     const [log] = logs
@@ -378,6 +389,116 @@ describe('undo', () => {
     const response = await call(handler, '/api/undo/preview', post('/api/undo/preview', { logPath: join(dir, 'x.csv') }))
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'unknown-log' })
+  })
+})
+
+describe('library', () => {
+  const movieFolder = () => join(dir, 'Movies', 'The Matrix (1999)')
+  const video = () => join(movieFolder(), 'The Matrix (1999).mkv')
+  const poster = () => join(movieFolder(), 'poster.jpg')
+  const stray = () => join(movieFolder(), 'stray.jpg')
+  const imageUrl = (path: string) => `/api/library/image?path=${encodeURIComponent(path)}`
+
+  async function handlerWithMovie(cache?: TmdbCache): Promise<(request: Request) => Promise<Response>> {
+    await mkdir(movieFolder(), { recursive: true })
+    await writeFile(video(), '')
+    await writeFile(poster(), 'poster-bytes')
+    await writeFile(stray(), 'stray-bytes')
+    await saveConfigDraft(configPath(), draft())
+    return handlerFor(newSession(undefined, cache))
+  }
+
+  test('GET /api/library/:tab answers the scan, parsed by the tab schema', async () => {
+    const handler = await handlerWithMovie()
+
+    const scan = libraryScanSchemas.movies.parse(await (await call(handler, '/api/library/movies')).json())
+
+    expect(scan).toMatchObject({ kind: 'ok', nodes: [{ name: 'The Matrix (1999)', videos: [{ path: video() }] }] })
+    expect((await call(handler, '/api/library/bogus')).status).toBe(400)
+  })
+
+  test('image not returned by a scan is refused', async () => {
+    const handler = await handlerWithMovie()
+
+    expect((await call(handler, imageUrl(poster()))).status).toBe(403)
+    await call(handler, '/api/library/movies')
+    expect((await call(handler, imageUrl(stray()))).status).toBe(403)
+    expect((await call(handler, imageUrl(join(dir, 'organizer.config.json')))).status).toBe(403)
+  })
+
+  test('an image the scan expects but did not find is refused', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+
+    expect((await call(handler, imageUrl(join(movieFolder(), 'fanart.jpg')))).status).toBe(403)
+  })
+
+  test('image from a scan is served with its content type', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+
+    const response = await call(handler, imageUrl(poster().toUpperCase()))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('image/jpeg')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.text()).toBe('poster-bytes')
+  })
+
+  test('GET /api/library/image is not read as a tab', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+
+    const response = await call(handler, imageUrl(stray()))
+
+    expect(response.status).toBe(403)
+    expect((await call(handler, '/api/library/image')).status).toBe(400)
+  })
+
+  test('library plan with a path outside the scan is 400', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+    const request = { videos: [join(dir, 'inbox', MOVIES[0] ?? '')], overwrite: 'none', refresh: false }
+
+    const response = await call(handler, '/api/library/plan', post('/api/library/plan', request))
+
+    expect(response.status).toBe(400)
+    expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
+  })
+
+  test('library plan refuses the own overwrite mode, which only the terminal UI uses', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+
+    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { videos: [video()], overwrite: 'own', refresh: false }))
+
+    expect(response.status).toBe(400)
+    expect(await errorOf(response)).toMatchObject({ code: 'bad-request' })
+  })
+
+  test('library plan streams the plan of a scanned video and answers tag-not-configured without metadata output', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+    const request = { videos: [video()], overwrite: 'none', refresh: false }
+
+    const refused = await call(handler, '/api/library/plan', post('/api/library/plan', request))
+    await saveConfigDraft(configPath(), draft({ writeNfo: true }))
+    const events = await collect(await call(handler, '/api/library/plan', post('/api/library/plan', request)), planEventSchema)
+
+    expect(refused.status).toBe(400)
+    expect(await errorOf(refused)).toMatchObject({ code: 'tag-not-configured' })
+    expect(events.at(-1)).toMatchObject({ type: 'plan', mode: 'Tag' })
+  })
+
+  test('DELETE /api/tmdb-cache clears the cache', async () => {
+    const cache = fakeTmdbCache()
+    cache.set('kept', 1)
+    await saveConfigDraft(configPath(), draft())
+
+    const response = await call(handlerFor(newSession(undefined, cache)), '/api/tmdb-cache', { method: 'DELETE' })
+
+    expect(response.status).toBe(204)
+    expect(cache.get('kept')).toBeUndefined()
   })
 })
 
@@ -407,7 +528,7 @@ describe('startGuiServer', () => {
       const token = url.searchParams.get('t') ?? ''
       const headers = { 'x-plexorg-token': token }
       const api = (path: string, method = 'GET', withToken = true) =>
-        fetch(`${url.origin}${path}`, { method, headers: withToken ? headers : {}, body: method === 'POST' && path.endsWith('plan') ? JSON.stringify({ mode: 'Apply' }) : undefined })
+        fetch(`${url.origin}${path}`, { method, headers: withToken ? headers : {}, body: method === 'POST' && path.endsWith('plan') ? JSON.stringify({ refresh: false }) : undefined })
 
       expect(url.hostname).toBe('127.0.0.1')
       expect(token).toMatch(/^[0-9a-f]{64}$/)

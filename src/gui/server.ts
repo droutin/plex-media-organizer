@@ -7,8 +7,12 @@ import {
   applyRequestSchema,
   configDraftSchema,
   encodeEvent,
+  libraryPlanRequestSchema,
+  libraryTabSchema,
+  planCloseRequestSchema,
   planDetailRequestSchema,
   planRequestSchema,
+  planSlotSchema,
   undoPreviewRequestSchema,
   type ApplyEvent,
   type ErrorCode,
@@ -84,7 +88,8 @@ export function createGuiFetchHandler(
     return host !== null && allowedHosts.includes(host) && token !== null && tokensEqual(token, guard.token)
   }
 
-  async function route(request: Request, pathname: string): Promise<Response> {
+  async function route(request: Request, url: URL): Promise<Response> {
+    const { pathname } = url
     switch (`${request.method} ${pathname}`) {
       case 'GET /api/status':
         return Response.json(session.status())
@@ -94,19 +99,30 @@ export function createGuiFetchHandler(
         await session.saveConfig(await parseBody(request, configDraftSchema))
         return new Response(null, { status: 204 })
       case 'POST /api/plan': {
-        const { mode } = await parseBody(request, planRequestSchema)
-        return streamRun<PlanEvent>((emit) => session.buildPlan(mode, emit))
+        const plan = await parseBody(request, planRequestSchema)
+        return streamRun<PlanEvent>((emit) => session.buildInboxPlan(plan, emit))
       }
-      case 'POST /api/plan/close':
-        return Response.json({ result: await session.closePlan() })
+      case 'POST /api/library/plan': {
+        const plan = await parseBody(request, libraryPlanRequestSchema)
+        return streamRun<PlanEvent>((emit) => session.buildLibraryPlan(plan, emit))
+      }
+      case 'POST /api/plan/close': {
+        const { slot } = await parseBody(request, planCloseRequestSchema)
+        return Response.json({ result: await session.closePlan(slot) })
+      }
       case 'POST /api/plan/detail': {
-        const { source } = await parseBody(request, planDetailRequestSchema)
-        return Response.json(session.planDetail(source))
+        const { slot, source } = await parseBody(request, planDetailRequestSchema)
+        return Response.json(session.planDetail(slot, source))
       }
       case 'POST /api/apply': {
-        const { excludedSources } = await parseBody(request, applyRequestSchema)
-        return streamRun<ApplyEvent>((emit) => session.apply(excludedSources, emit))
+        const { slot, excludedSources } = await parseBody(request, applyRequestSchema)
+        return streamRun<ApplyEvent>((emit) => session.apply(slot, excludedSources, emit))
       }
+      case 'GET /api/library/image':
+        return imageResponse(session, url.searchParams.get('path'))
+      case 'DELETE /api/tmdb-cache':
+        await session.clearTmdbCache()
+        return new Response(null, { status: 204 })
       case 'GET /api/undo/logs':
         return Response.json(await session.undoLogs())
       case 'POST /api/undo/preview': {
@@ -119,16 +135,28 @@ export function createGuiFetchHandler(
         session.requestQuit().catch((error: unknown) => console.error(error))
         return new Response(null, { status: 202 })
       default:
-        return new Response('Not found', { status: 404 })
+        return routeWithParameter(request, pathname)
     }
   }
 
+  async function routeWithParameter(request: Request, pathname: string): Promise<Response> {
+    const planItems = /^\/api\/plan\/([^/]+)\/items$/.exec(pathname)
+    if (request.method === 'GET' && planItems !== null) {
+      return Response.json(session.planItems(parseParameter(planSlotSchema, planItems[1])))
+    }
+    const library = /^\/api\/library\/([^/]+)$/.exec(pathname)
+    if (request.method === 'GET' && library !== null) {
+      return Response.json(await session.scanLibrary(parseParameter(libraryTabSchema, library[1])))
+    }
+    return new Response('Not found', { status: 404 })
+  }
+
   return async (request) => {
-    const { pathname } = new URL(request.url)
-    if (!pathname.startsWith('/api/')) return new Response('Not found', { status: 404 })
+    const url = new URL(request.url)
+    if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 })
     if (!isAllowed(request)) return new Response('Forbidden', { status: 403 })
     try {
-      return await route(request, pathname)
+      return await route(request, url)
     } catch (error) {
       return errorResponse(error)
     }
@@ -139,6 +167,27 @@ function tokensEqual(received: string, expected: string): boolean {
   const receivedBytes = Buffer.from(received)
   const expectedBytes = Buffer.from(expected)
   return receivedBytes.length === expectedBytes.length && timingSafeEqual(receivedBytes, expectedBytes)
+}
+
+function parseParameter<T>(schema: z.ZodType<T>, value: string | undefined): T {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success) throw new SessionError('bad-request', z.prettifyError(parsed.error), { cause: parsed.error })
+  return parsed.data
+}
+
+/** Serves a scanned image; a path the session did not scan is a 403, not a lookup into the file system. */
+async function imageResponse(session: GuiSession, path: string | null): Promise<Response> {
+  if (path === null) throw new SessionError('bad-request', 'Chýba parameter path.')
+  let image: ReturnType<GuiSession['imageFile']>
+  try {
+    image = session.imageFile(path)
+  } catch (error) {
+    if (error instanceof SessionError && error.code === 'unknown-source') return new Response('Forbidden', { status: 403 })
+    throw error
+  }
+  const file = Bun.file(image.path)
+  if (!(await file.exists())) return new Response('Not found', { status: 404 })
+  return new Response(file, { headers: { 'content-type': image.contentType, 'cache-control': 'no-store' } })
 }
 
 async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {

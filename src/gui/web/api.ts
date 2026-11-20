@@ -1,13 +1,15 @@
 import type { z } from 'zod'
 import type { ConfigDraft } from '../../core/configFields.ts'
 import type { PlanItemDetail } from '../../core/planDetail.ts'
-import type { RunMode } from '../../core/types.ts'
+import type { LibraryScanResult, MovieNode, ShowNode, UnmatchedNode } from '../../core/library/libraryTypes.ts'
 import {
   applyEventSchema,
   configStateSchema,
   errorMessageSchema,
+  libraryScanSchemas,
   planEventSchema,
   planItemDetailSchema,
+  planItemsSchema,
   readEvents,
   runLogEntrySchema,
   statusSchema,
@@ -17,7 +19,12 @@ import {
   type ConfigState,
   type ErrorCode,
   type ErrorMessage,
+  type LibraryPlanRequest,
+  type LibraryScan,
+  type LibraryTab,
   type PlanEvent,
+  type PlanItems,
+  type PlanSlot,
   type RunLogEntry,
   type Status,
   type UndoEvent,
@@ -56,20 +63,49 @@ export async function saveConfig(draft: ConfigDraft): Promise<void> {
   await request('PUT', '/api/config', draft)
 }
 
-export async function startPlan(mode: RunMode, onEvent: (event: PlanEvent) => void): Promise<void> {
-  await stream('/api/plan', { mode }, planEventSchema, onEvent)
+export async function startInboxPlan(refresh: boolean, onEvent: (event: PlanEvent) => void): Promise<void> {
+  await stream('/api/plan', { refresh }, planEventSchema, onEvent)
 }
 
-export async function closePlan(): Promise<void> {
-  await request('POST', '/api/plan/close')
+export async function startLibraryPlan(plan: LibraryPlanRequest, onEvent: (event: PlanEvent) => void): Promise<void> {
+  await stream('/api/library/plan', plan, planEventSchema, onEvent)
 }
 
-export async function startApply(excludedSources: string[], onEvent: (event: ApplyEvent) => void): Promise<void> {
-  await stream('/api/apply', { excludedSources }, applyEventSchema, onEvent)
+export async function fetchPlanItems(slot: PlanSlot): Promise<PlanItems> {
+  return planItemsSchema.parse(await (await request('GET', `/api/plan/${slot}/items`)).json())
 }
 
-export async function fetchPlanDetail(source: string): Promise<PlanItemDetail> {
-  return planItemDetailSchema.parse(await (await request('POST', '/api/plan/detail', { source })).json())
+export async function closePlan(slot: PlanSlot): Promise<void> {
+  await request('POST', '/api/plan/close', { slot })
+}
+
+export async function startApply(
+  slot: PlanSlot,
+  excludedSources: string[],
+  onEvent: (event: ApplyEvent) => void,
+): Promise<void> {
+  await stream('/api/apply', { slot, excludedSources }, applyEventSchema, onEvent)
+}
+
+export async function fetchPlanDetail(slot: PlanSlot, source: string): Promise<PlanItemDetail> {
+  return planItemDetailSchema.parse(await (await request('POST', '/api/plan/detail', { slot, source })).json())
+}
+
+export async function scanLibrary(tab: 'movies'): Promise<LibraryScanResult<MovieNode>>
+export async function scanLibrary(tab: 'shows'): Promise<LibraryScanResult<ShowNode>>
+export async function scanLibrary(tab: 'unmatched'): Promise<LibraryScanResult<UnmatchedNode>>
+export async function scanLibrary(tab: LibraryTab): Promise<LibraryScan> {
+  return libraryScanSchemas[tab].parse(await (await request('GET', `/api/library/${tab}`)).json())
+}
+
+/** The browser cannot send the token header from an img tag, so the image comes through fetch as a blob URL. */
+export async function fetchImageBlobUrl(path: string): Promise<string> {
+  const response = await request('GET', `/api/library/image?path=${encodeURIComponent(path)}`)
+  return URL.createObjectURL(await response.blob())
+}
+
+export async function clearTmdbCache(): Promise<void> {
+  await request('DELETE', '/api/tmdb-cache')
 }
 
 export async function getUndoLogs(): Promise<RunLogEntry[]> {

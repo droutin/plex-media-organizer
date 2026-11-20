@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { RUN_STOPPED_REASON } from '../core/applyRun.ts'
 import { saveConfigDraft } from '../core/configDraft.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
@@ -13,8 +13,10 @@ import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
 import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
-import { TmdbMovieDetailsSchema } from '../core/tmdbSchemas.ts'
-import type { ApplyEvent, PlanEvent, UndoEvent } from './protocol.ts'
+import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
+import type { TmdbClient } from '../core/tmdbClient.ts'
+import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../core/tmdbSchemas.ts'
+import type { ApplyEvent, LibraryPlanRequest, PlanEvent, UndoEvent } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 
 let dir: string
@@ -83,9 +85,9 @@ const applyRowsOf = (events: ApplyEvent[]) => events.flatMap((event) => (event.t
 const undoRowsOf = (events: UndoEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
 
 async function planAndApply(target: GuiSession, excluded: string[] = []): Promise<ApplyEvent[]> {
-  await target.buildPlan('Apply', () => undefined)
+  await target.buildInboxPlan({ refresh: false }, () => undefined)
   const apply = collector<ApplyEvent>()
-  await target.apply(excluded, apply.emit)
+  await target.apply('inbox', excluded, apply.emit)
   return apply.events
 }
 
@@ -98,60 +100,50 @@ async function applyDoneLog(target: GuiSession): Promise<string> {
 const exists = (path: string) => access(path).then(() => true, () => false)
 const logFiles = () => readdir(join(dir, 'logs'))
 
-describe('buildPlan', () => {
-  test('emits progress with totals, then the plan, and moves to reviewing', async () => {
+describe('buildInboxPlan', () => {
+  test('emits progress with totals, then the plan of the inbox slot', async () => {
     const target = await session()
     const plan = collector<PlanEvent>()
 
-    await target.buildPlan('Preview', plan.emit)
+    await target.buildInboxPlan({ refresh: false }, plan.emit)
 
     const progress = plan.events.filter((event) => event.type === 'progress')
     expect(progress.length).toBeGreaterThan(0)
     expect(progress.at(-1)).toEqual({ type: 'progress', done: MOVIES.length, total: MOVIES.length })
     expect(plan.events.at(-1)?.type).toBe('plan')
     const [event] = planned(plan.events)
-    expect(event?.mode).toBe('Preview')
+    expect(event?.mode).toBe('Apply')
     expect(event?.items).toHaveLength(MOVIES.length)
     expect(event?.items.every((item) => item.kind === 'video' && item.status === 'Planned')).toBe(true)
     expect(event?.items.every((item) => !('payload' in item))).toBe(true)
-    expect(target.stateKind).toBe('reviewing')
+    expect(target.planItems('inbox').items).toEqual(event?.items ?? [])
   })
 
   test('is busy while a plan is being built', async () => {
     const target = await session()
-    const first = target.buildPlan('Preview', () => undefined)
+    const first = target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    expect(target.stateKind).toBe('planning')
-    await expect(target.buildPlan('Preview', () => undefined)).rejects.toMatchObject({ code: 'busy' })
+    await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toMatchObject({ code: 'busy' })
     await first
   })
 
-  test('rejects with config-missing when there is no config file and stays idle', async () => {
+  test('rejects with config-missing when there is no config file', async () => {
     const target = newSession()
-    await expect(target.buildPlan('Preview', () => undefined)).rejects.toMatchObject({ code: 'config-missing' })
-    expect(target.stateKind).toBe('idle')
+    await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toMatchObject({ code: 'config-missing' })
   })
 
-  test('rejects Tag with tag-not-configured when no metadata output is enabled and stays idle', async () => {
-    const target = await session()
-    const rejection = target.buildPlan('Tag', () => undefined)
-    await expect(rejection).rejects.toBeInstanceOf(SessionError)
-    await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
-    expect(target.stateKind).toBe('idle')
-  })
-
-  test('reports a plan that fails to load as an internal error and returns to idle', async () => {
+  test('reports a plan that fails to load as an internal error and leaves the session idle', async () => {
     const target = await session({ sourcePath: 'CHANGE_ME' })
     const plan = collector<PlanEvent>()
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
-    await target.buildPlan('Preview', plan.emit)
+    await target.buildInboxPlan({ refresh: false }, plan.emit)
 
     expect(plan.events).toHaveLength(1)
     expect(plan.events[0]).toMatchObject({ type: 'error', code: 'internal' })
     expect(logged).toHaveBeenCalledTimes(1)
     expect(logged.mock.calls[0]?.[0]).toBeInstanceOf(Error)
-    expect(target.stateKind).toBe('idle')
+    expect(await target.closePlan('inbox')).toBe('nothing-to-save')
     logged.mockRestore()
   })
 })
@@ -159,9 +151,9 @@ describe('buildPlan', () => {
 describe('apply', () => {
   test('writes each finished row to the run log while the run goes on and records the run in the crash log', async () => {
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
     const logLinesSeen: number[] = []
-    await target.apply([], (event) => {
+    await target.apply('inbox', [], (event) => {
       if (event.type !== 'row') return
       const [logName] = readdirSync(join(dir, 'logs')).filter((name) => name.endsWith('-apply.csv'))
       logLinesSeen.push(readFileSync(join(dir, 'logs', logName!), 'utf8').trimEnd().split('\r\n').length)
@@ -179,23 +171,16 @@ describe('apply', () => {
 
   test('is rejected with wrong-state before any plan exists', async () => {
     const target = await session()
-    await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
-  })
-
-  test('is rejected with wrong-state for a Preview plan', async () => {
-    const target = await session()
-    await target.buildPlan('Preview', () => undefined)
-    await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
-    expect(target.stateKind).toBe('reviewing')
+    await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
   })
 
   test('emits rows in order, moves files, skips the excluded source in the log and refuses a second apply', async () => {
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
     const excluded = join(dir, 'inbox', 'Heat.1995.mkv')
     const apply = collector<ApplyEvent>()
 
-    await target.apply([excluded], apply.emit)
+    await target.apply('inbox', [excluded], apply.emit)
 
     const rows = applyRowsOf(apply.events)
     expect(rows.map((event) => event.index)).toEqual([0, 1, 2])
@@ -208,32 +193,31 @@ describe('apply', () => {
     expect(done.logPath.endsWith('-apply.csv')).toBe(true)
     const log = await readRunLog(done.logPath)
     expect(log.find((row) => row.source === excluded)?.status).toBe('Skipped')
-    expect(target.stateKind).toBe('done')
-    await expect(target.apply([], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
   })
 
   test('rejects an excluded source missing from the plan and changes nothing', async () => {
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    const rejection = target.apply(['C:\\nowhere\\ghost.mkv'], () => undefined)
+    const rejection = target.apply('inbox', ['C:\\nowhere\\ghost.mkv'], () => undefined)
 
     await expect(rejection).rejects.toMatchObject({ code: 'unknown-source' })
     await expect(rejection).rejects.toThrow('ghost.mkv')
     expect(await exists(join(dir, 'inbox', 'Alien.1979.mkv'))).toBe(true)
-    expect(target.stateKind).toBe('reviewing')
+    expect(() => target.planItems('inbox')).not.toThrow()
   })
 
   test('allows planning again after an apply', async () => {
     const target = await session()
     await planAndApply(target)
 
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    expect(target.stateKind).toBe('reviewing')
+    expect(() => target.planItems('inbox')).not.toThrow()
   })
 
-  test('reports a log that cannot be saved as an internal error, disposes the writer and ends in done', async () => {
+  test('reports a log that cannot be saved as an internal error, disposes the writer and consumes the plan', async () => {
     await writeFile(join(dir, 'logs-file'), '')
     const target = await session({ logsPath: join(dir, 'logs-file') })
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
@@ -245,18 +229,17 @@ describe('apply', () => {
     expect(last?.type === 'error' && last.message !== '').toBe(true)
     expect(logged).toHaveBeenCalledTimes(1)
     expect(disposed).toBe(1)
-    expect(target.stateKind).toBe('done')
     logged.mockRestore()
   })
 
   test('puts the inner messages of an aggregated finish failure into the error event', async () => {
     const target = await session({}, { dispose: async () => { throw new Error('rm failed') } })
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
     let logPath = ''
     const apply = collector<ApplyEvent>()
 
-    await target.apply([], (event) => {
+    await target.apply('inbox', [], (event) => {
       // A run log that turns read-only mid-run makes the final save fail as well as the writer cleanup.
       if (event.type === 'row' && logPath === '') {
         const [name] = readdirSync(join(dir, 'logs')).filter((file) => file.endsWith('-apply.csv'))
@@ -282,7 +265,6 @@ describe('apply', () => {
     expect(events.map((event) => event.type)).toEqual(['error'])
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
     expect(crashLog.events.some((event) => event.startsWith('started'))).toBe(false)
-    expect(target.stateKind).toBe('done')
     logged.mockRestore()
   })
 
@@ -295,21 +277,19 @@ describe('apply', () => {
     if (done?.type !== 'done') throw new Error('expected a done event')
     expect(await exists(done.logPath)).toBe(true)
     expect(warned).toHaveBeenCalledTimes(1)
-    expect(target.stateKind).toBe('done')
     warned.mockRestore()
   })
 
   test('keeps running when the emit callback throws and warns once', async () => {
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
     const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
 
-    await target.apply([], () => { throw new Error('client gone') })
+    await target.apply('inbox', [], () => { throw new Error('client gone') })
 
     expect(warned).toHaveBeenCalledTimes(1)
     expect(await exists(join(dir, 'Movies', 'Inception (2010)', 'Inception (2010).mkv'))).toBe(true)
     expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
-    expect(target.stateKind).toBe('done')
     warned.mockRestore()
   })
 })
@@ -339,9 +319,9 @@ describe('planDetail', () => {
 
   test('returns the tags of a video in the plan under review', async () => {
     const { target, source } = await matrixSession()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    const detail = target.planDetail(source)
+    const detail = target.planDetail('inbox', source)
 
     expect(detail.name).toEqual({ from: 'The.Matrix.1999.mkv', to: 'The Matrix (1999).mkv' })
     expect(detail.tags?.container).toBe('MKV')
@@ -350,117 +330,114 @@ describe('planDetail', () => {
 
   test('rejects with wrong-state when no plan is under review', async () => {
     const { target, source } = await matrixSession()
-    expect(() => target.planDetail(source)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+    expect(() => target.planDetail('inbox', source)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
   })
 
   test('rejects with unknown-source for a source outside the plan', async () => {
     const { target } = await matrixSession()
-    await target.buildPlan('Apply', () => undefined)
-    expect(() => target.planDetail('nowhere.mkv')).toThrow(expect.objectContaining({ code: 'unknown-source' }))
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+    expect(() => target.planDetail('inbox', 'nowhere.mkv')).toThrow(expect.objectContaining({ code: 'unknown-source' }))
   })
 })
 
 describe('closePlan', () => {
-  test('saves the preview log once and then has nothing to save', async () => {
+  test('saves the plan log once and then has nothing to save', async () => {
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    expect(await target.closePlan()).toBe('saved')
+    expect(await target.closePlan('inbox')).toBe('saved')
 
-    expect((await logFiles()).some((name) => name.endsWith('-preview.csv'))).toBe(true)
-    expect(target.stateKind).toBe('done')
-    expect(await target.closePlan()).toBe('nothing-to-save')
+    expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
+    expect(await target.closePlan('inbox')).toBe('nothing-to-save')
   })
 
   test('rejects an apply started while the log is still being saved', async () => {
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    const closing = target.closePlan()
+    const closing = target.closePlan('inbox')
     const apply = collector<ApplyEvent>()
 
-    await expect(target.apply([], apply.emit)).rejects.toMatchObject({ code: 'busy' })
+    await expect(target.apply('inbox', [], apply.emit)).rejects.toMatchObject({ code: 'busy' })
     expect(await closing).toBe('saved')
-    expect(target.stateKind).toBe('done')
   })
 
   test('rejects a second close while the first is still saving', async () => {
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    const first = target.closePlan()
+    const first = target.closePlan('inbox')
 
-    await expect(target.closePlan()).rejects.toMatchObject({ code: 'busy' })
+    await expect(target.closePlan('inbox')).rejects.toMatchObject({ code: 'busy' })
     expect(await first).toBe('saved')
   })
 
   test('keeps the plan under review when the log cannot be saved, so a retry works', async () => {
     await writeFile(join(dir, 'logs'), '')
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    await expect(target.closePlan()).rejects.toThrow()
+    await expect(target.closePlan('inbox')).rejects.toThrow()
 
-    expect(target.stateKind).toBe('reviewing')
     await rm(join(dir, 'logs'))
     const apply = collector<ApplyEvent>()
-    await target.apply([], apply.emit)
+    await target.apply('inbox', [], apply.emit)
     expect(apply.events.at(-1)?.type).toBe('done')
   })
 
   test('whenIdle resolves only after the log is written', async () => {
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    const closing = target.closePlan()
+    const closing = target.closePlan('inbox')
     const logsAtIdle = target.whenIdle().then(logFiles)
     await closing
 
-    expect((await logsAtIdle).some((name) => name.endsWith('-preview.csv'))).toBe(true)
+    expect((await logsAtIdle).some((name) => name.endsWith('-apply.csv'))).toBe(true)
   })
 })
 
 describe('leaving a plan under review', () => {
-  const previewLogs = async () => (await logFiles()).filter((name) => name.endsWith('-preview.csv'))
+  const savedPlanLogs = async () => (await logFiles()).filter((name) => name.endsWith('-apply.csv'))
 
   test('buildPlan saves the unapplied plan log and plans again', async () => {
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    expect(await previewLogs()).toHaveLength(1)
-    expect(target.stateKind).toBe('reviewing')
+    expect(await savedPlanLogs()).toHaveLength(1)
   })
 
   test('buildPlan rejects and keeps the plan under review when its log cannot be saved', async () => {
     await writeFile(join(dir, 'logs'), '')
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    await expect(target.buildPlan('Apply', () => undefined)).rejects.toThrow()
+    await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toThrow()
 
-    expect(target.stateKind).toBe('reviewing')
+    expect(() => target.planItems('inbox')).not.toThrow()
   })
 
-  test('previewUndo saves the unapplied plan log and previews', async () => {
+  test('previewUndo leaves an open plan in place and does not save its log', async () => {
     const target = await session()
     const logPath = await applyDoneLog(target)
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
     await target.previewUndo(logPath)
 
-    expect(await previewLogs()).toHaveLength(1)
-    expect(target.stateKind).toBe('undoReview')
+    expect(await savedPlanLogs()).toEqual([basename(logPath)])
+    expect(() => target.planItems('inbox')).not.toThrow()
   })
 
   test('saveConfig saves the unapplied plan log and writes the config', async () => {
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
     await target.saveConfig(draft({ minimumVideoSizeMB: 7 }))
 
-    expect(await previewLogs()).toHaveLength(1)
+    expect(await savedPlanLogs()).toHaveLength(1)
+    expect(() => target.planItems('inbox')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
     expect(target.configState().draft.minimumVideoSizeMB).toBe(7)
   })
 })
@@ -521,7 +498,6 @@ describe('undo', () => {
     const target = await session()
     await applyDoneLog(target)
     await expect(target.previewUndo(join(dir, 'logs', 'other.csv'))).rejects.toMatchObject({ code: 'unknown-log' })
-    expect(target.stateKind).toBe('done')
   })
 
   test('undoLogs requires a config file', async () => {
@@ -537,7 +513,6 @@ describe('undo', () => {
     expect(logs[0]?.label).toMatch(/^\d{1,2}\. \d{1,2}\. \d{4} \d{2}:\d{2}:\d{2} · Usporiadať$/)
     const preview = await target.previewUndo(logPath)
     expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 })
-    expect(target.stateKind).toBe('undoReview')
 
     const undo = collector<UndoEvent>()
     await target.applyUndo(undo.emit)
@@ -545,7 +520,6 @@ describe('undo', () => {
     expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
     expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 } })
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
-    expect(target.stateKind).toBe('done')
   })
 
   test('lets the user leave an undo preview for a new plan or a settings save', async () => {
@@ -554,9 +528,9 @@ describe('undo', () => {
     await target.previewUndo(logPath)
 
     await target.saveConfig(target.configState().draft)
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    expect(target.stateKind).toBe('reviewing')
+    expect(() => target.planItems('inbox')).not.toThrow()
   })
 
   test('applyUndo is rejected outside undo review', async () => {
@@ -568,12 +542,12 @@ describe('undo', () => {
 describe('requestQuit', () => {
   test('stops an apply after the current row, saves the log and disposes before it resolves', async () => {
     const target = await session()
-    await target.buildPlan('Apply', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
     let quit: Promise<void> | null = null
     let disposedWhenQuitResolved = -1
     const apply = collector<ApplyEvent>()
 
-    await target.apply([], (event) => {
+    await target.apply('inbox', [], (event) => {
       apply.emit(event)
       if (event.type === 'row' && event.index === 0) {
         quit = target.requestQuit().then(() => { disposedWhenQuitResolved = disposed })
@@ -589,26 +563,23 @@ describe('requestQuit', () => {
     expect(log.slice(1).every((row) => row.reason === RUN_STOPPED_REASON)).toBe(true)
   })
 
-  test('saves the preview log when quitting while reviewing', async () => {
+  test('saves the plan log when quitting while reviewing', async () => {
     const target = await session()
-    await target.buildPlan('Preview', () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
 
     await target.requestQuit()
 
-    expect((await logFiles()).some((name) => name.endsWith('-preview.csv'))).toBe(true)
-    expect(target.stateKind).toBe('done')
+    expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
   })
 
-  test('saves the preview log of a plan that was still building when quit came in', async () => {
+  test('saves the plan log of a plan that was still building when quit came in', async () => {
     const target = await session()
-    const building = target.buildPlan('Preview', () => undefined)
-    expect(target.stateKind).toBe('planning')
+    const building = target.buildInboxPlan({ refresh: false }, () => undefined)
 
     await target.requestQuit()
     await building
 
-    expect((await logFiles()).some((name) => name.endsWith('-preview.csv'))).toBe(true)
-    expect(target.stateKind).toBe('done')
+    expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
   })
 
   test('stops an undo between rows', async () => {
@@ -625,7 +596,6 @@ describe('requestQuit', () => {
 
     expect(undoRowsOf(undo.events).map((event) => event.row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
     expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 } })
-    expect(target.stateKind).toBe('done')
   })
 })
 
@@ -642,8 +612,237 @@ describe('config', () => {
 
   test('saveConfig is busy while a plan is being built', async () => {
     const target = await session()
-    const running = target.buildPlan('Preview', () => undefined)
+    const running = target.buildInboxPlan({ refresh: false }, () => undefined)
     await expect(target.saveConfig(draft())).rejects.toMatchObject({ code: 'busy' })
     await running
+  })
+})
+
+describe('library flow', () => {
+  const MATRIX_VIDEO = () => join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999).mkv')
+  const NO_REFRESH = { refresh: false }
+  const nothing = () => undefined
+
+  const libraryPlan = (videos: string[]): LibraryPlanRequest => ({ videos, overwrite: 'none', refresh: false })
+
+  function matrixClient(overrides: Partial<TmdbClient> = {}): TmdbClient {
+    return fakeTmdbClient({
+      searchMovie: async (query) => (query.toLowerCase().includes('matrix') ? [{ id: 603, title: 'The Matrix', releaseYear: 1999 }] : []),
+      getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
+      ...overrides,
+    })
+  }
+
+  async function librarySession(
+    options: { client?: TmdbClient; cache?: TmdbCache; config?: Partial<ConfigDraft> } = {},
+  ): Promise<GuiSession> {
+    await mkdir(dirname(MATRIX_VIDEO()), { recursive: true })
+    await writeFile(MATRIX_VIDEO(), '')
+    await saveConfigDraft(configPath(), draft({ writeNfo: true, ...options.config }))
+    return new GuiSession({
+      configPath: configPath(),
+      planOptions: {
+        client: options.client ?? matrixClient(),
+        cache: options.cache ?? fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+      },
+      createWriter: () => fakeMetadataWriter({ dispose: async () => { disposed += 1 } }),
+      crashLog,
+    })
+  }
+
+  async function sessionWithBothPlans(): Promise<GuiSession> {
+    const target = await librarySession()
+    await target.buildInboxPlan(NO_REFRESH, nothing)
+    await target.scanLibrary('movies')
+    await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), nothing)
+    return target
+  }
+
+  test('a library plan does not close the inbox plan', async () => {
+    const target = await librarySession()
+    await target.buildInboxPlan(NO_REFRESH, nothing)
+    await target.scanLibrary('movies')
+    const library = collector<PlanEvent>()
+
+    await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), library.emit)
+
+    expect(planned(library.events)[0]?.mode).toBe('Tag')
+    expect(target.planItems('inbox').items).toHaveLength(MOVIES.length)
+    expect(target.planItems('library').items.some((item) => item.key === MATRIX_VIDEO())).toBe(true)
+    expect(await exists(join(dir, 'logs'))).toBe(false)
+
+    await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), nothing)
+
+    expect(await logFiles()).toHaveLength(1)
+    expect((await logFiles())[0]).toEndWith('-tag.csv')
+    expect(target.planItems('inbox').items).toHaveLength(MOVIES.length)
+  })
+
+  test('apply is refused while another run is active', async () => {
+    const target = await sessionWithBothPlans()
+
+    const running = target.apply('library', [], nothing)
+
+    await expect(target.apply('inbox', [], nothing)).rejects.toMatchObject({ code: 'busy' })
+    await running
+  })
+
+  test('inbox plan rows are revalidated after a library run', async () => {
+    const target = await sessionWithBothPlans()
+    const heat = join(dir, 'inbox', 'Heat.1995.mkv')
+    await rm(heat)
+
+    await target.apply('library', [], nothing)
+
+    expect(target.planDetail('inbox', heat).row.status).toBe('Conflict')
+    expect(target.planDetail('inbox', join(dir, 'inbox', 'Alien.1979.mkv')).row.status).toBe('Planned')
+  })
+
+  test('library plan rows are revalidated after an undo', async () => {
+    const target = await librarySession()
+    const logPath = await applyDoneLog(target)
+    await target.scanLibrary('movies')
+    await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), nothing)
+    await target.previewUndo(logPath)
+    const nfo = MATRIX_VIDEO().replace('.mkv', '.nfo')
+
+    await target.applyUndo((event) => {
+      if (event.type === 'row' && event.index === 0) writeFileSync(nfo, '<movie/>')
+    })
+
+    expect(target.planDetail('library', MATRIX_VIDEO()).nfos[0]).toMatchObject({ destination: nfo, status: 'Conflict' })
+  })
+
+  test('library plan rejects a video not in the last scan', async () => {
+    const target = await librarySession()
+    await target.buildInboxPlan(NO_REFRESH, nothing)
+
+    await expect(target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), nothing)).rejects.toMatchObject({ code: 'unknown-source' })
+    await target.scanLibrary('movies')
+    const stranger = join(dir, 'Movies', 'Other (2001)', 'Other (2001).mkv')
+    await expect(target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO(), stranger]), nothing)).rejects.toThrow(stranger)
+    await expect(target.buildLibraryPlan(libraryPlan([]), nothing)).rejects.toMatchObject({ code: 'unknown-source' })
+
+    expect(() => target.planItems('library')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+    expect(await exists(join(dir, 'logs'))).toBe(false)
+    await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO().toUpperCase()]), nothing)
+    expect(target.planItems('library').items.some((item) => item.key === MATRIX_VIDEO())).toBe(true)
+  })
+
+  test('library plan takes the show tmdb id from tvshow.nfo, not the episode nfo', async () => {
+    const show = join(dir, 'TV Shows', 'Game of Thrones (2011)')
+    const episode = join(show, 'Season 01', 'Game of Thrones (2011) - S01E01 - Winter Is Coming.mkv')
+    await mkdir(dirname(episode), { recursive: true })
+    await writeFile(episode, '')
+    await writeFile(join(show, 'tvshow.nfo'), '<tvshow><title>Game of Thrones</title><uniqueid type="tmdb" default="true">1399</uniqueid></tvshow>')
+    await writeFile(episode.replace('.mkv', '.nfo'), '<episodedetails><title>Winter Is Coming</title><uniqueid type="tmdb">63056</uniqueid></episodedetails>')
+    const requested: number[] = []
+    let searched = false
+    const target = await librarySession({
+      client: fakeTmdbClient({
+        searchTv: async () => {
+          searched = true
+          return []
+        },
+        getTvDetails: async (id) => {
+          requested.push(id)
+          return TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json'))
+        },
+        getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
+      }),
+    })
+    await target.scanLibrary('shows')
+
+    await target.buildLibraryPlan(libraryPlan([episode]), nothing)
+
+    expect(requested).toEqual([1399])
+    expect(searched).toBe(false)
+  })
+
+  test('library plan is rejected with tag-not-configured when no metadata output is enabled', async () => {
+    const target = await librarySession({ config: { writeNfo: false } })
+    await target.scanLibrary('movies')
+
+    const rejection = target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), nothing)
+
+    await expect(rejection).rejects.toBeInstanceOf(SessionError)
+    await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
+  })
+
+  test('saveConfig closes both plans', async () => {
+    const target = await sessionWithBothPlans()
+
+    await target.saveConfig(draft({ writeNfo: true, minimumVideoSizeMB: 7 }))
+
+    expect(() => target.planItems('inbox')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+    expect(() => target.planItems('library')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+    const names = await logFiles()
+    expect(names.some((name) => name.endsWith('-apply.csv'))).toBe(true)
+    expect(names.some((name) => name.endsWith('-tag.csv'))).toBe(true)
+  })
+
+  describe('while a plan is being built', () => {
+    async function gatedSession(cache?: TmdbCache) {
+      const entered = Promise.withResolvers<void>()
+      const gate = Promise.withResolvers<void>()
+      const target = await librarySession({
+        cache,
+        client: matrixClient({
+          searchMovie: async () => {
+            entered.resolve()
+            await gate.promise
+            return []
+          },
+        }),
+      })
+      const building = target.buildInboxPlan(NO_REFRESH, nothing)
+      await entered.promise
+      return { target, building, release: () => gate.resolve() }
+    }
+
+    test('library scan answers while a plan is running', async () => {
+      const { target, building, release } = await gatedSession()
+
+      const scan = await target.scanLibrary('movies')
+      release()
+      await building
+
+      expect(scan).toMatchObject({ kind: 'ok', nodes: [{ name: 'The Matrix (1999)', year: 1999 }] })
+    })
+
+    test('clearing the tmdb cache is refused during a run', async () => {
+      const cache = fakeTmdbCache()
+      cache.set('kept', 1)
+      const { target, building, release } = await gatedSession(cache)
+
+      await expect(target.clearTmdbCache()).rejects.toMatchObject({ code: 'busy' })
+      expect(cache.get('kept')).toBe(1)
+      release()
+      await building
+      await target.clearTmdbCache()
+
+      expect(cache.get('kept')).toBeUndefined()
+    })
+  })
+
+  test('clearing the tmdb cache empties the cache file of the config', async () => {
+    await saveConfigDraft(configPath(), draft())
+    const path = join(dir, 'tmdb-cache.sqlite')
+    const cache = openTmdbCache(path)
+    cache.set('kept', 1)
+    cache.close()
+
+    await new GuiSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog }).clearTmdbCache()
+
+    const reopened = openTmdbCache(path)
+    expect(reopened.get('kept')).toBeUndefined()
+    reopened.close()
+  })
+
+  test('scanLibrary needs a config file and reports an unset unmatched folder as an error result', async () => {
+    await expect(newSession().scanLibrary('movies')).rejects.toMatchObject({ code: 'config-missing' })
+    const target = await session({ unmatchedPath: '' })
+    expect(await target.scanLibrary('unmatched')).toEqual({ kind: 'error', reason: 'Priečinok Unmatched nie je nastavený.' })
   })
 })

@@ -4,7 +4,15 @@ import { unfinishedRunSchema } from '../core/unfinishedRun.ts'
 import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
 import type { PlanItemDetail } from '../core/planDetail.ts'
 import type { PlanItem } from '../core/planItems.ts'
-import type { PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
+import type {
+  ImageState,
+  LibraryScanResult,
+  MovieNode,
+  NfoState,
+  ShowNode,
+  UnmatchedNode,
+} from '../core/library/libraryTypes.ts'
+import type { OverwriteMode, PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
 
 /** Compiles only when `List` names every member of `Union`, so a new member breaks the build. */
@@ -118,13 +126,121 @@ export const configDraftSchema = z.object({
   mkvToolNixPath: z.string(),
 }) satisfies z.ZodType<ConfigDraft>
 
-export const planRequestSchema = z.object({ mode: runModeSchema })
+const PLAN_SLOTS = ['inbox', 'library'] as const
+export const planSlotSchema = z.enum(PLAN_SLOTS)
+export type PlanSlot = z.infer<typeof planSlotSchema>
 
-export const applyRequestSchema = z.object({ excludedSources: z.array(z.string()) })
+const LIBRARY_TABS = ['movies', 'shows', 'unmatched'] as const
+export const libraryTabSchema = z.enum(LIBRARY_TABS)
+export type LibraryTab = z.infer<typeof libraryTabSchema>
+
+/** The overwrite modes the GUI can ask for; `own` belongs to the terminal UI only. */
+const GUI_OVERWRITE_MODES = ['none', 'all'] as const satisfies readonly OverwriteMode[]
+
+export const planRequestSchema = z.object({ refresh: z.boolean() })
+
+export const libraryPlanRequestSchema = z.object({
+  videos: z.array(z.string()),
+  overwrite: z.enum(GUI_OVERWRITE_MODES),
+  refresh: z.boolean(),
+})
+export type LibraryPlanRequest = z.infer<typeof libraryPlanRequestSchema>
+
+export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
+
+export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedSources: z.array(z.string()) })
 
 export const undoPreviewRequestSchema = z.object({ logPath: z.string() })
 
-export const planDetailRequestSchema = z.object({ source: z.string() })
+export const planDetailRequestSchema = z.object({ slot: planSlotSchema, source: z.string() })
+
+const nfoIdsSchema = z.object({ tmdb: z.string().optional(), tvdb: z.string().optional(), imdb: z.string().optional() })
+
+const nfoStateSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('missing') }),
+  z.object({ kind: z.literal('unreadable'), reason: z.string() }),
+  z.object({
+    kind: z.literal('read'),
+    own: z.boolean(),
+    title: z.string().nullable(),
+    year: z.number().nullable(),
+    plot: z.string().nullable(),
+    ids: nfoIdsSchema,
+  }),
+]) satisfies z.ZodType<NfoState>
+
+const imageStateSchema = z.object({
+  fileName: z.string(),
+  path: z.string(),
+  present: z.boolean(),
+}) satisfies z.ZodType<ImageState>
+
+const episodeNodeSchema = z.object({
+  kind: z.literal('episode'),
+  id: z.string(),
+  videoPath: z.string(),
+  season: z.number(),
+  episode: z.number(),
+  episodeEnd: z.number().nullable(),
+  label: z.string(),
+  nfo: nfoStateSchema,
+})
+
+const showNodeSchema = z.object({
+  kind: z.literal('show'),
+  id: z.string(),
+  directory: z.string(),
+  name: z.string(),
+  year: z.number().nullable(),
+  nfo: nfoStateSchema,
+  images: z.array(imageStateSchema),
+  seasons: z.array(
+    z.object({
+      kind: z.literal('season'),
+      id: z.string(),
+      season: z.number(),
+      poster: imageStateSchema,
+      episodes: z.array(episodeNodeSchema),
+    }),
+  ),
+}) satisfies z.ZodType<ShowNode>
+
+const movieNodeSchema = z.object({
+  kind: z.literal('movie'),
+  id: z.string(),
+  directory: z.string(),
+  name: z.string(),
+  year: z.number().nullable(),
+  videos: z.array(z.object({ path: z.string(), nfo: nfoStateSchema })),
+  extras: z.array(z.string()),
+  images: z.array(imageStateSchema),
+}) satisfies z.ZodType<MovieNode>
+
+const unmatchedNodeSchema = z.object({
+  kind: z.literal('unmatched'),
+  id: z.string(),
+  path: z.string(),
+  sizeBytes: z.number(),
+}) satisfies z.ZodType<UnmatchedNode>
+
+function scanResultSchema<Node extends z.ZodType>(node: Node) {
+  return z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('ok'),
+      nodes: z.array(node),
+      warnings: z.array(z.object({ path: z.string(), reason: z.string() })),
+    }),
+    z.object({ kind: z.literal('error'), reason: z.string() }),
+  ])
+}
+
+/** One schema per library tab, so a client parses the scan it asked for. */
+export const libraryScanSchemas = {
+  movies: scanResultSchema(movieNodeSchema) satisfies z.ZodType<LibraryScanResult<MovieNode>>,
+  shows: scanResultSchema(showNodeSchema) satisfies z.ZodType<LibraryScanResult<ShowNode>>,
+  unmatched: scanResultSchema(unmatchedNodeSchema) satisfies z.ZodType<LibraryScanResult<UnmatchedNode>>,
+}
+export type LibraryScan = LibraryScanResult<MovieNode> | LibraryScanResult<ShowNode> | LibraryScanResult<UnmatchedNode>
 
 const explorerFieldEntrySchema = z.object({ label: z.string(), value: z.string() }) satisfies z.ZodType<ExplorerFieldEntry>
 
@@ -178,9 +294,13 @@ export type ErrorMessage = z.infer<typeof errorMessageSchema>
 
 const planSummarySchema = z.array(z.tuple([planStatusSchema, z.number()]))
 
+/** The items of a plan held in one slot. */
+export const planItemsSchema = z.object({ mode: runModeSchema, items: z.array(planItemSchema) })
+export type PlanItems = z.infer<typeof planItemsSchema>
+
 export const planEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('progress'), done: z.number(), total: z.number() }),
-  z.object({ type: z.literal('plan'), mode: runModeSchema, items: z.array(planItemSchema) }),
+  planItemsSchema.extend({ type: z.literal('plan') }),
   errorMessageSchema,
 ])
 export type PlanEvent = z.infer<typeof planEventSchema>

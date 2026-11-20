@@ -49,7 +49,7 @@ export function RunProgress({ run, onExit, onError }: RunProgressProps) {
 
     const finished =
       run.kind === 'apply'
-        ? startApply(run.excludedSources, (event) => {
+        ? startApply('inbox', run.excludedSources, (event) => {
             switch (event.type) {
               case 'row':
                 update((current) => ({

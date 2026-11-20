@@ -1,7 +1,8 @@
-import { statSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { dirname, extname } from 'node:path'
 import {
   applyRows,
+  assertTagConfigured,
   finishApplyRun,
   loadPlan,
   backupDirFor,
@@ -16,12 +17,16 @@ import type { ConfigDraft } from '../core/configFields.ts'
 import { errorMessages } from '../core/errors.ts'
 import { takeUnfinishedRun, type CrashLog, type UnfinishedRun } from '../core/crashLog.ts'
 import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
+import { scanMovies, scanShows, scanUnmatched } from '../core/library/libraryScan.ts'
+import type { LibraryScanResult, MovieNode, NfoState, ShowNode } from '../core/library/libraryTypes.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlanItemDetail, type PlanItemDetail } from '../core/planDetail.ts'
-import type { BuildPlanOptions } from '../core/planBuilder.ts'
+import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems } from '../core/planItems.ts'
+import { revalidatePlanRows } from '../core/planRevalidate.ts'
 import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
+import { openTmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
@@ -30,7 +35,12 @@ import {
   type ApplyEvent,
   type ConfigState,
   type ErrorCode,
+  type LibraryPlanRequest,
+  type LibraryScan,
+  type LibraryTab,
   type PlanEvent,
+  type PlanItems,
+  type PlanSlot,
   type RunLogEntry,
   type Status,
   type UndoEvent,
@@ -56,37 +66,42 @@ export class SessionError extends Error {
   }
 }
 
-type ReviewingState = {
-  kind: 'reviewing'
+/** A plan held for review together with the config it was built from. */
+type Plan = {
   mode: RunMode
   runId: string
   timestamp: string
   rows: PlanRow[]
   config: ResolvedConfig
 }
-type ClosingState = { kind: 'closing'; plan: ReviewingState }
-type ApplyingState = { kind: 'applying'; stopRequested: boolean }
-type UndoingState = { kind: 'undoing'; stopRequested: boolean }
 
-type SessionState =
+/** The one thing the session is doing; `slot` names the plan it works on. */
+type Run =
   | { kind: 'idle' }
-  | { kind: 'planning'; mode: RunMode }
-  | ReviewingState
-  | ClosingState
-  | ApplyingState
-  | { kind: 'undoReview'; logPath: string; rows: UndoRow[] }
-  | UndoingState
-  | { kind: 'done' }
+  | { kind: 'planning'; slot: PlanSlot }
+  | { kind: 'closing'; slot: PlanSlot }
+  | { kind: 'applying'; slot: PlanSlot; stopRequested: boolean }
+  | { kind: 'undoing'; stopRequested: boolean }
 
-type StateKind = SessionState['kind']
+const PLAN_SLOTS: readonly PlanSlot[] = ['inbox', 'library']
 
-// An undo preview holds no files or writer, so the user may walk away from it to any other flow.
-// A plan under review is left through closePlan, which saves its log first.
-const LEAVABLE_STATES: readonly StateKind[] = ['idle', 'done', 'undoReview']
+/** Content type by the extensions the library image endpoint may serve. */
+const IMAGE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+])
 
-/** Holds one organizer run at a time and drives it through plan, review, apply and undo. */
+/** Holds an inbox plan and a library plan for review, one run at a time, and drives apply and undo. */
 export class GuiSession {
-  private state: SessionState = { kind: 'idle' }
+  private plans: Record<PlanSlot, Plan | null> = { inbox: null, library: null }
+  private undoReview: { logPath: string; rows: UndoRow[] } | null = null
+  private run: Run = { kind: 'idle' }
+  private lastScans: { movies: LibraryScanResult<MovieNode> | null; shows: LibraryScanResult<ShowNode> | null } = {
+    movies: null,
+    shows: null,
+  }
   private idleWaiters: Array<() => void> = []
   // Read when the session starts, before any run of its own can leave a marker.
   private readonly startupUnfinishedRun: UnfinishedRun | null
@@ -95,10 +110,6 @@ export class GuiSession {
     this.startupUnfinishedRun = takeUnfinishedRun(dirname(options.crashLog.path()), (message, error) =>
       console.warn(message, error),
     )
-  }
-
-  get stateKind(): StateKind {
-    return this.state.kind
   }
 
   status(): Status {
@@ -110,8 +121,9 @@ export class GuiSession {
   }
 
   async saveConfig(draft: ConfigDraft): Promise<void> {
-    if (this.state.kind === 'reviewing') await this.closePlan()
-    this.requireOneOf(LEAVABLE_STATES)
+    this.requireIdle()
+    for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
+    this.requireIdle()
     await saveConfigDraft(this.options.configPath, draft)
     // A changed logs folder is where the next run's marker goes, so the next start looks there.
     // A draft that does not load yet keeps the old folder; the plan reports what is wrong with it.
@@ -122,69 +134,55 @@ export class GuiSession {
     }
   }
 
-  async buildPlan(mode: RunMode, emit: (event: PlanEvent) => void): Promise<void> {
-    if (this.state.kind === 'reviewing') await this.closePlan()
-    this.requireOneOf(LEAVABLE_STATES)
-    if (!configFileExists(this.options.configPath)) throw configMissing()
-    this.setState({ kind: 'planning', mode })
-    const send = guarded(emit)
-
-    let reviewing: ReviewingState
-    try {
-      const config = await loadConfig(this.options.configPath)
-      const runId = makeRunId(new Date())
-      const timestamp = new Date().toISOString()
-      const rows = await loadPlan(
-        config,
-        mode,
-        runId,
-        timestamp,
-        { ...this.options.planOptions, onProgress: ({ done, total }) => send({ type: 'progress', done, total }) },
-        false,
-      )
-      reviewing = { kind: 'reviewing', mode, runId, timestamp, rows, config }
-    } catch (error) {
-      this.setState({ kind: 'idle' })
-      if (error instanceof TagNotConfiguredError) {
-        throw new SessionError('tag-not-configured', error.message, { cause: error })
-      }
-      console.error(error)
-      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
-      return
-    }
-
-    this.setState(reviewing)
-    const { config } = reviewing
-    const libraryRoots = [config.moviesPath, config.tvShowsPath, config.unmatchedPath]
-    send({ type: 'plan', mode, items: buildPlanItems(reviewing.rows, libraryRoots) })
+  async buildInboxPlan(request: { refresh: boolean }, emit: (event: PlanEvent) => void): Promise<void> {
+    await this.buildPlan(
+      'inbox',
+      'Apply',
+      (config, runId, timestamp, onProgress) =>
+        loadPlan(config, 'Apply', runId, timestamp, { ...this.options.planOptions, onProgress }, request.refresh),
+      emit,
+    )
   }
 
-  async closePlan(): Promise<'saved' | 'nothing-to-save'> {
-    const plan = this.state
+  async buildLibraryPlan(request: LibraryPlanRequest, emit: (event: PlanEvent) => void): Promise<void> {
+    this.requireIdle()
+    const selection = this.narrowSelection(request.videos)
+    await this.buildPlan(
+      'library',
+      'Tag',
+      async (config, runId, timestamp, onProgress) => {
+        assertTagConfigured(config)
+        return buildTagPlan(config, runId, timestamp, {
+          ...this.options.planOptions,
+          onProgress,
+          overwrite: request.overwrite,
+          refresh: request.refresh,
+          selection,
+        })
+      },
+      emit,
+    )
+  }
+
+  async closePlan(slot: PlanSlot): Promise<'saved' | 'nothing-to-save'> {
     // A second close while the first is still saving must not report success before that save is known.
-    if (plan.kind === 'closing') throw this.rejection()
-    if (plan.kind !== 'reviewing') return 'nothing-to-save'
-    const closing: ClosingState = { kind: 'closing', plan }
-    this.setState(closing)
-    try {
-      await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
-    } catch (error) {
-      if (this.state === closing) this.setState(plan)
-      throw error
-    }
-    this.setState({ kind: 'done' })
-    return 'saved'
+    this.requireIdle()
+    return this.closeSlot(slot)
   }
 
-  planDetail(source: string): PlanItemDetail {
-    const detail = buildPlanItemDetail(this.requireReviewing().rows, source)
+  planItems(slot: PlanSlot): PlanItems {
+    return planItemsOf(this.requirePlan(slot))
+  }
+
+  planDetail(slot: PlanSlot, source: string): PlanItemDetail {
+    const detail = buildPlanItemDetail(this.requirePlan(slot).rows, source)
     if (detail === null) throw new SessionError('unknown-source', `Zdroj nie je v pláne: ${source}`)
     return detail
   }
 
-  async apply(excludedSources: string[], emit: (event: ApplyEvent) => void): Promise<void> {
-    const plan = this.requireReviewing()
-    if (plan.mode === 'Preview') throw this.rejection()
+  async apply(slot: PlanSlot, excludedSources: string[], emit: (event: ApplyEvent) => void): Promise<void> {
+    this.requireIdle()
+    const plan = this.requirePlan(slot)
     const planned = new Set(plan.rows.map((row) => row.source))
     const unknown = excludedSources.filter((source) => !planned.has(source))
     if (unknown.length > 0) {
@@ -193,8 +191,8 @@ export class GuiSession {
 
     const rows = skipExcludedSources(plan.rows, new Set(excludedSources))
     const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
-    const running: ApplyingState = { kind: 'applying', stopRequested: false }
-    this.setState(running)
+    const running: Extract<Run, { kind: 'applying' }> = { kind: 'applying', slot, stopRequested: false }
+    this.setRun(running)
     const send = guarded(emit)
     let writerHandedOff = false
     const { crashLog } = this.options
@@ -229,7 +227,8 @@ export class GuiSession {
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
-      this.setState({ kind: 'done' })
+      this.plans[slot] = null
+      this.finishRun()
     }
   }
 
@@ -239,23 +238,23 @@ export class GuiSession {
   }
 
   async previewUndo(logPath: string): Promise<UndoPreview> {
-    if (this.state.kind === 'reviewing') await this.closePlan()
-    this.requireOneOf(LEAVABLE_STATES)
+    this.requireIdle()
     if (!(await this.undoablePaths()).includes(logPath)) {
       throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
     }
     const logRows = await readRunLog(logPath)
-    this.requireOneOf(LEAVABLE_STATES)
+    this.requireIdle()
     const rows = buildUndoPlan(logRows)
-    this.setState({ kind: 'undoReview', logPath, rows })
+    this.undoReview = { logPath, rows }
     return { logPath, rows, ...countUndoKinds(rows), retainedTagWrites: countRetainedTagWrites(logRows) }
   }
 
   async applyUndo(emit: (event: UndoEvent) => void): Promise<void> {
-    const review = this.state
-    if (review.kind !== 'undoReview') throw this.rejection()
-    const running: UndoingState = { kind: 'undoing', stopRequested: false }
-    this.setState(running)
+    this.requireIdle()
+    const review = this.undoReview
+    if (review === null) throw this.wrongState('Nie je pripravený náhľad vrátenia.')
+    const running: Extract<Run, { kind: 'undoing' }> = { kind: 'undoing', stopRequested: false }
+    this.setRun(running)
     const send = guarded(emit)
     const { crashLog } = this.options
     const total = review.rows.length
@@ -270,12 +269,61 @@ export class GuiSession {
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
       send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
-      this.setState({ kind: 'done' })
+      this.undoReview = null
+      this.finishRun()
+    }
+  }
+
+  /** Scans one library folder from disk; read-only, so it answers while a run is going on. */
+  async scanLibrary(tab: LibraryTab): Promise<LibraryScan> {
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    const config = await loadConfig(this.options.configPath)
+    switch (tab) {
+      case 'movies': {
+        const scan = await scanMovies(config.moviesPath, config.keepQualityTags)
+        this.lastScans.movies = scan
+        return scan
+      }
+      case 'shows': {
+        const scan = await scanShows(config.tvShowsPath, config.keepQualityTags)
+        this.lastScans.shows = scan
+        return scan
+      }
+      case 'unmatched':
+        if (config.unmatchedPath === '') return { kind: 'error', reason: 'Priečinok Unmatched nie je nastavený.' }
+        return scanUnmatched(config.unmatchedPath)
+    }
+  }
+
+  /** Resolves a client-supplied path to a present image of the last movies or shows scan, with its content type. */
+  imageFile(path: string): { path: string; contentType: string } {
+    const contentType = IMAGE_CONTENT_TYPES.get(extname(path).toLowerCase())
+    const wanted = path.toLowerCase()
+    const image = this.scannedImages().find((candidate) => candidate.present && candidate.path.toLowerCase() === wanted)
+    if (contentType === undefined || image === undefined) {
+      throw new SessionError('unknown-source', 'Obrázok nie je v poslednom skene knižnice.')
+    }
+    return { path: image.path, contentType }
+  }
+
+  async clearTmdbCache(): Promise<void> {
+    this.requireIdle()
+    const injected = this.options.planOptions.cache
+    if (injected !== undefined) {
+      injected.clear()
+      return
+    }
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    const cache = openTmdbCache((await loadConfig(this.options.configPath)).tmdbCachePath)
+    try {
+      cache.clear()
+    } finally {
+      cache.close()
     }
   }
 
   async requestQuit(): Promise<void> {
-    const current = this.state
+    const current = this.run
     switch (current.kind) {
       case 'applying':
       case 'undoing':
@@ -283,44 +331,140 @@ export class GuiSession {
         break
       case 'idle':
       case 'planning':
-      case 'reviewing':
       case 'closing':
-      case 'undoReview':
-      case 'done':
         break
     }
     await this.whenIdle()
-    // A plan that was still building when quit came in lands in reviewing and still needs its log.
-    await this.closePlan()
+    // A plan that was still building when quit came in lands in its slot and still needs its log.
+    for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
   }
 
   whenIdle(): Promise<void> {
-    if (!isRunActive(this.state)) return Promise.resolve()
+    if (this.run.kind === 'idle') return Promise.resolve()
     return new Promise((resolve) => this.idleWaiters.push(resolve))
   }
 
-  private setState(next: SessionState): void {
-    this.state = next
-    if (isRunActive(next)) return
+  private async buildPlan(
+    slot: PlanSlot,
+    mode: RunMode,
+    build: (
+      config: ResolvedConfig,
+      runId: string,
+      timestamp: string,
+      onProgress: (progress: { done: number; total: number }) => void,
+    ) => Promise<PlanRow[]>,
+    emit: (event: PlanEvent) => void,
+  ): Promise<void> {
+    this.requireIdle()
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    if (this.plans[slot] !== null) await this.closeSlot(slot)
+    this.requireIdle()
+    this.setRun({ kind: 'planning', slot })
+    const send = guarded(emit)
+
+    let plan: Plan
+    try {
+      const config = await loadConfig(this.options.configPath)
+      const runId = makeRunId(new Date())
+      const timestamp = new Date().toISOString()
+      const rows = await build(config, runId, timestamp, ({ done, total }) => send({ type: 'progress', done, total }))
+      plan = { mode, runId, timestamp, rows, config }
+    } catch (error) {
+      this.finishRun()
+      if (error instanceof TagNotConfiguredError) {
+        throw new SessionError('tag-not-configured', error.message, { cause: error })
+      }
+      console.error(error)
+      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
+      return
+    }
+
+    this.plans[slot] = plan
+    this.finishRun()
+    send({ type: 'plan', ...planItemsOf(plan) })
+  }
+
+  /** Saves the slot's plan log and empties the slot; a failed save keeps the plan so a retry works. */
+  private async closeSlot(slot: PlanSlot): Promise<'saved' | 'nothing-to-save'> {
+    const plan = this.plans[slot]
+    if (plan === null) return 'nothing-to-save'
+    this.setRun({ kind: 'closing', slot })
+    try {
+      await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
+    } catch (error) {
+      this.setRun({ kind: 'idle' })
+      throw error
+    }
+    this.plans[slot] = null
+    this.setRun({ kind: 'idle' })
+    return 'saved'
+  }
+
+  /** Ends a run; what the run did to the disk is checked against the plans that are still open first. */
+  private finishRun(): void {
+    for (const slot of PLAN_SLOTS) {
+      const plan = this.plans[slot]
+      if (plan !== null) this.plans[slot] = { ...plan, rows: revalidatePlanRows(plan.rows, existsSync) }
+    }
+    this.setRun({ kind: 'idle' })
+  }
+
+  private setRun(next: Run): void {
+    this.run = next
+    if (next.kind !== 'idle') return
     const waiters = this.idleWaiters
     this.idleWaiters = []
     for (const resolve of waiters) resolve()
   }
 
-  private requireOneOf(allowed: readonly StateKind[]): void {
-    if (!allowed.includes(this.state.kind)) throw this.rejection()
+  private requireIdle(): void {
+    if (this.run.kind !== 'idle') throw new SessionError('busy', 'Práve beží iná operácia.')
   }
 
-  private requireReviewing(): ReviewingState {
-    const current = this.state
-    if (current.kind !== 'reviewing') throw this.rejection()
-    return current
+  private requirePlan(slot: PlanSlot): Plan {
+    const plan = this.plans[slot]
+    if (plan === null) throw this.wrongState(`Plán ${slot} neexistuje.`)
+    return plan
   }
 
-  private rejection(): SessionError {
-    return isRunActive(this.state)
-      ? new SessionError('busy', 'Práve beží iná operácia.')
-      : new SessionError('wrong-state', `Operácia nie je možná v stave ${this.state.kind}.`)
+  private wrongState(message: string): SessionError {
+    return new SessionError('wrong-state', message)
+  }
+
+  /** Narrows client-supplied video paths to the last scan once; past here they are scanned files with their TMDb ids. */
+  private narrowSelection(videos: readonly string[]): TagSelection {
+    const scanned = new Map<string, { path: string; tmdbId: number | null }>()
+    for (const node of okNodes(this.lastScans.movies)) {
+      for (const video of node.videos) scanned.set(video.path.toLowerCase(), { path: video.path, tmdbId: tmdbIdOf(video.nfo) })
+    }
+    for (const show of okNodes(this.lastScans.shows)) {
+      const tmdbId = tmdbIdOf(show.nfo)
+      for (const season of show.seasons) {
+        for (const episode of season.episodes) {
+          scanned.set(episode.videoPath.toLowerCase(), { path: episode.videoPath, tmdbId })
+        }
+      }
+    }
+
+    const found = videos.map((video) => scanned.get(video.toLowerCase()))
+    const unknown = videos.filter((_video, index) => found[index] === undefined)
+    if (videos.length === 0 || unknown.length > 0) {
+      throw new SessionError('unknown-source', `Videá nie sú v poslednom skene knižnice: ${unknown.join(', ') || '(žiadne)'}`)
+    }
+    const known = found.flatMap((entry) => (entry === undefined ? [] : [entry]))
+    return {
+      videos: known.map((entry) => entry.path),
+      tmdbIds: new Map(known.flatMap((entry) => (entry.tmdbId === null ? [] : [[entry.path, entry.tmdbId] as const]))),
+    }
+  }
+
+  private scannedImages(): Array<{ path: string; present: boolean }> {
+    const movies = okNodes(this.lastScans.movies).flatMap((movie) => movie.images)
+    const shows = okNodes(this.lastScans.shows).flatMap((show) => [
+      ...show.images,
+      ...show.seasons.map((season) => season.poster),
+    ])
+    return [...movies, ...shows]
   }
 
   private async undoablePaths(): Promise<string[]> {
@@ -330,19 +474,19 @@ export class GuiSession {
   }
 }
 
-function isRunActive(state: SessionState): boolean {
-  switch (state.kind) {
-    case 'planning':
-    case 'closing':
-    case 'applying':
-    case 'undoing':
-      return true
-    case 'idle':
-    case 'reviewing':
-    case 'undoReview':
-    case 'done':
-      return false
-  }
+function planItemsOf(plan: Plan): PlanItems {
+  const { config } = plan
+  return { mode: plan.mode, items: buildPlanItems(plan.rows, [config.moviesPath, config.tvShowsPath, config.unmatchedPath]) }
+}
+
+function okNodes<Node>(scan: LibraryScanResult<Node> | null): Node[] {
+  return scan?.kind === 'ok' ? scan.nodes : []
+}
+
+/** The TMDb id of an .nfo when it is a whole number; other id formats are left to the name search. */
+function tmdbIdOf(nfo: NfoState): number | null {
+  if (nfo.kind !== 'read' || nfo.ids.tmdb === undefined || !/^[1-9]\d*$/.test(nfo.ids.tmdb)) return null
+  return Number(nfo.ids.tmdb)
 }
 
 function configFileExists(configPath: string): boolean {

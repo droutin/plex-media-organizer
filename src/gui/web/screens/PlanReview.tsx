@@ -71,7 +71,7 @@ export function PlanReview({ mode, items, onApply, onExit, onOpenSettings, onErr
     setLeaving(true)
     setDetailItem(null)
     try {
-      await closePlan()
+      await closePlan('inbox')
       then()
     } catch (error) {
       setLeaving(false)

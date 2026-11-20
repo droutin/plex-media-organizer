@@ -32,7 +32,7 @@ export function PlanDetailPanel({ source, itemExcluded, excludedSources, onClose
   useEffect(() => {
     let ignore = false
     setDetail(null)
-    fetchPlanDetail(source).then(
+    fetchPlanDetail('inbox', source).then(
       (loaded) => {
         if (!ignore) setDetail(loaded)
       },

@@ -3,6 +3,7 @@ import {
   applyRequestSchema,
   configDraftSchema,
   encodeEvent,
+  libraryPlanRequestSchema,
   planEventSchema,
   planItemDetailSchema,
   readEvents,
@@ -112,11 +113,19 @@ describe('request schemas', () => {
   })
 
   test('applyRequestSchema rejects a non-array excludedSources', () => {
-    expect(applyRequestSchema.safeParse({ excludedSources: 'a.mkv' }).success).toBe(false)
+    expect(applyRequestSchema.safeParse({ slot: 'inbox', excludedSources: 'a.mkv' }).success).toBe(false)
   })
 
-  test('applyRequestSchema accepts an empty list', () => {
-    expect(applyRequestSchema.parse({ excludedSources: [] })).toEqual({ excludedSources: [] })
+  test('applyRequestSchema accepts an empty list for a known slot and rejects an unknown slot', () => {
+    expect(applyRequestSchema.parse({ slot: 'library', excludedSources: [] })).toEqual({ slot: 'library', excludedSources: [] })
+    expect(applyRequestSchema.safeParse({ slot: 'trash', excludedSources: [] }).success).toBe(false)
+  })
+
+  test('libraryPlanRequestSchema accepts none and all and rejects own', () => {
+    const request = { videos: ['a.mkv'], refresh: false }
+    expect(libraryPlanRequestSchema.safeParse({ ...request, overwrite: 'none' }).success).toBe(true)
+    expect(libraryPlanRequestSchema.safeParse({ ...request, overwrite: 'all' }).success).toBe(true)
+    expect(libraryPlanRequestSchema.safeParse({ ...request, overwrite: 'own' }).success).toBe(false)
   })
 })
 
