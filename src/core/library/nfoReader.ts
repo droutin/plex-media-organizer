@@ -1,14 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { isPlexorgNfoContent } from '../metadata/kodiNfo.ts'
 import { yearFromDate } from '../metadata/mediaMetadata.ts'
-
-export type NfoIds = { tmdb?: string; tvdb?: string; imdb?: string }
-
-/** What a local .nfo file held: absent, not usable as Kodi metadata, or read (`own` = written by plexorg). */
-export type NfoState =
-  | { kind: 'missing' }
-  | { kind: 'unreadable'; reason: string }
-  | { kind: 'read'; own: boolean; title: string | null; year: number | null; plot: string | null; ids: NfoIds }
+import type { NfoIds, NfoState } from './libraryTypes.ts'
 
 const KODI_ROOT_PATTERN = /<(movie|tvshow|episodedetails)[\s>/]/
 const TOKEN_PATTERN = /<!\[CDATA\[([\s\S]*?)\]\]>|&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi

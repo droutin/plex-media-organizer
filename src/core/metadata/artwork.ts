@@ -11,10 +11,11 @@ export interface ArtworkTarget {
   hidden: boolean
 }
 
-const POSTER_FILE = 'poster.jpg'
+export const POSTER_FILE = 'poster.jpg'
 const FANART_FILE = 'fanart.jpg'
 // Windows Explorer uses folder.jpg as the folder thumbnail; hidden so the folder listing stays clean
 const FOLDER_FILE = 'folder.jpg'
+export const FOLDER_ART_FILES = [POSTER_FILE, FANART_FILE, FOLDER_FILE] as const
 const SPECIALS_SEASON = 0
 const TEMPORARY_SUFFIX = '.plexorg-tmp'
 

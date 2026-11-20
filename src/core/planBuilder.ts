@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import type { Stats } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
@@ -20,12 +21,24 @@ export type { SourceFile } from './parseTvEpisode.ts'
 const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx', '.smi'])
 const EXACT_SIDECAR_EXTENSIONS = new Set(['.nfo', '.xml', '.jpg', '.jpeg', '.png'])
 
-export async function scanSourceFiles(sourcePath: string): Promise<SourceFile[]> {
+export interface SourceScan {
+  files: SourceFile[]
+  warnings: Array<{ path: string; reason: string }>
+}
+
+export async function scanSourceFiles(sourcePath: string): Promise<SourceScan> {
   const relativePaths = await readdir(sourcePath, { recursive: true })
   const files: SourceFile[] = []
+  const warnings: SourceScan['warnings'] = []
   for (const relativePath of relativePaths) {
     const fullPath = join(sourcePath, relativePath)
-    const fileStat = await stat(fullPath)
+    let fileStat: Stats
+    try {
+      fileStat = await stat(fullPath)
+    } catch (error) {
+      warnings.push({ path: fullPath, reason: `Súbor sa nedá prečítať: ${fullPath} (${String(error)})` })
+      continue
+    }
     if (!fileStat.isFile()) continue
     const ext = extname(fullPath).toLowerCase()
     files.push({
@@ -36,7 +49,14 @@ export async function scanSourceFiles(sourcePath: string): Promise<SourceFile[]>
       sizeBytes: fileStat.size,
     })
   }
-  return files
+  return { files, warnings }
+}
+
+function warningRows(warnings: SourceScan['warnings'], runId: string, timestamp: string, mode: RunMode): PlanRow[] {
+  return warnings.map(({ path, reason }) => ({
+    runId, timestamp, mode, action: 'Review', mediaType: 'Unknown', source: path,
+    destination: '', status: 'NeedsReview', confidence: '', reason,
+  }))
 }
 
 function groupByDirectory(files: SourceFile[]): Map<string, SourceFile[]> {
@@ -346,7 +366,7 @@ export async function buildPlan(
   mode: RunMode,
   options: BuildPlanOptions = {},
 ): Promise<PlanRow[]> {
-  const allFiles = await scanSourceFiles(config.sourcePath)
+  const { files: allFiles, warnings } = await scanSourceFiles(config.sourcePath)
   const lookup = await openTmdbLookup(config, options)
   let tmdbMatches: Map<string, TmdbMatch> | undefined
   try {
@@ -354,13 +374,16 @@ export async function buildPlan(
   } finally {
     lookup?.close()
   }
-  return computePlan({
-    allFiles, config, runId, timestamp, mode,
-    destinationExists: existsSync,
-    scope: 'organize',
-    tmdbMatches,
-    metadataEnvironment: lookup?.metadataEnvironment,
-  })
+  return [
+    ...computePlan({
+      allFiles, config, runId, timestamp, mode,
+      destinationExists: existsSync,
+      scope: 'organize',
+      tmdbMatches,
+      metadataEnvironment: lookup?.metadataEnvironment,
+    }),
+    ...warningRows(warnings, runId, timestamp, mode),
+  ]
 }
 
 export async function buildTagPlan(
@@ -386,7 +409,8 @@ export async function buildTagPlan(
         continue
       }
       const passConfig: ResolvedConfig = { ...config, ...pass }
-      const allFiles = await scanSourceFiles(pass.sourcePath)
+      const { files: allFiles, warnings } = await scanSourceFiles(pass.sourcePath)
+      rows.push(...warningRows(warnings, runId, timestamp, 'Tag'))
       const tmdbMatches = lookup ? await lookup.match(allFiles, passConfig) : undefined
       rows.push(
         ...computePlan({

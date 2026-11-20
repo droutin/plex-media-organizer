@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildPlan, buildTagPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
@@ -198,11 +198,27 @@ describe('scanSourceFiles', () => {
   })
 
   test('recursively lists every file with size and split name/extension', async () => {
-    const files = await scanSourceFiles(dir)
+    const { files, warnings } = await scanSourceFiles(dir)
     expect(files).toHaveLength(2)
+    expect(warnings).toEqual([])
     const nested = files.find((file) => file.baseName === 'Show.S01E01')
     expect(nested?.extension).toBe('.mkv')
     expect(nested?.directoryName).toBe(join(dir, 'Show', 'Season 01'))
+  })
+
+  test('an unreadable entry becomes a warning, the rest is listed', async () => {
+    const target = join(dir, 'gone')
+    const dangling = join(dir, 'dangling')
+    await mkdir(target)
+    await symlink(target, dangling, 'junction')
+    await rm(target, { recursive: true })
+
+    const { files, warnings } = await scanSourceFiles(dir)
+
+    expect(files).toHaveLength(2)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.path).toBe(dangling)
+    expect(warnings[0]?.reason).toStartWith(`Súbor sa nedá prečítať: ${dangling} (`)
   })
 })
 
@@ -216,6 +232,23 @@ describe('buildPlan', () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true })
+  })
+
+  test('lists an unreadable entry as a review row and plans the rest', async () => {
+    const target = join(dir, 'gone')
+    const dangling = join(dir, 'dangling')
+    await mkdir(target)
+    await symlink(target, dangling, 'junction')
+    await rm(target, { recursive: true })
+    const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
+
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview')
+
+    const row = plan.find((candidate) => candidate.source === dangling)
+    expect(row?.action).toBe('Review')
+    expect(row?.status).toBe('NeedsReview')
+    expect(row?.reason).toStartWith('Súbor sa nedá prečítať:')
+    expect(plan.some((candidate) => candidate.source === join(dir, 'Kral Lev.mkv'))).toBe(true)
   })
 
   test('skips TMDb enrichment entirely when disabled', async () => {
