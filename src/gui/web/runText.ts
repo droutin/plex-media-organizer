@@ -96,7 +96,8 @@ export function fileCountLabel(count: number): string {
 export function overwriteSentence(steps: Steps): string {
   const files = steps.filter((step) => step.action === 'WriteNfo' || step.action === 'SaveArtwork').reduce((sum, step) => sum + step.count, 0)
   if (files === 0) return ''
-  return `Zapíše sa ${fileCountLabel(files)} (NFO a obrázky). Už existujúce súbory sa prepíšu, pôvodné sa najprv uložia do zálohy.`
+  const verb = files >= 2 && files <= 4 ? 'Zapíšu' : 'Zapíše'
+  return `${verb} sa ${fileCountLabel(files)} (NFO a obrázky). Už existujúce súbory sa prepíšu, pôvodné sa najprv uložia do zálohy.`
 }
 
 const MOVE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'MoveSidecar', 'MoveUnmatched'])

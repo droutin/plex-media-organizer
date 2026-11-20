@@ -50,10 +50,18 @@ describe('scanShows', () => {
 
     const nodes = okNodes(await scanShows(root, false))
 
-    expect(nodes.map((node) => node.name)).toEqual(['Hra o trony', 'Zeta (2019)'])
+    expect(nodes.map((node) => node.name)).toEqual(['Hra o trony', 'Zeta'])
     expect(nodes.map((node) => node.year)).toEqual([2011, 2019])
     expect(nodes[0]?.nfo.kind).toBe('read')
     expect(nodes[1]?.nfo.kind).toBe('missing')
+  })
+
+  test('an episode without nfo is labelled by the title after its code', async () => {
+    await touch('Zeta (2019)', 'Season 01', 'Zeta (2019) - S01E02 - The Kingsroad.mkv')
+
+    const nodes = okNodes(await scanShows(root, false))
+
+    expect(nodes[0]?.seasons[0]?.episodes[0]?.label).toBe('The Kingsroad')
   })
 
   test('marks missing images and season posters', async () => {

@@ -57,7 +57,7 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
           {CONFIG_FIELDS.filter((field) => field.section === section).map((field) => (
             <Fragment key={field.key}>
               <FieldInput field={field} draft={draft} onChange={setDraft} />
-              {field.key === 'tmdbCachePath' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
+              {field.key === 'tmdbApiKey' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
             </Fragment>
           ))}
         </fieldset>

@@ -555,6 +555,12 @@ legend {
 .tree-label {
   display: flex;
   flex-direction: column;
+  /* names wrap by word, never by letter; a narrow window scrolls the table sideways instead */
+  min-width: 12em;
+}
+
+.tree-table {
+  min-width: 560px;
 }
 
 tr.active td {

@@ -836,7 +836,7 @@ describe('library flow', () => {
       release()
       await building
 
-      expect(scan).toMatchObject({ kind: 'ok', nodes: [{ name: 'The Matrix (1999)', year: 1999 }] })
+      expect(scan).toMatchObject({ kind: 'ok', nodes: [{ name: 'The Matrix', year: 1999 }] })
     })
 
     test('clearing the tmdb cache is refused during a run', async () => {

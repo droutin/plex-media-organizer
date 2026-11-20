@@ -228,5 +228,6 @@ describe('overwriteSentence', () => {
 
   test('is empty for a run that writes no nfo or image', () => {
     expect(overwriteSentence([{ action: 'WriteTags', count: 2 }])).toBe('')
+    expect(overwriteSentence([{ action: 'SaveArtwork', count: 3 }])).toStartWith('Zapíšu sa 3 súbory')
   })
 })

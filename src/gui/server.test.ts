@@ -413,7 +413,7 @@ describe('library', () => {
 
     const scan = libraryScanSchemas.movies.parse(await (await call(handler, '/api/library/movies')).json())
 
-    expect(scan).toMatchObject({ kind: 'ok', nodes: [{ name: 'The Matrix (1999)', videos: [{ path: video() }] }] })
+    expect(scan).toMatchObject({ kind: 'ok', nodes: [{ name: 'The Matrix', videos: [{ path: video() }] }] })
     expect((await call(handler, '/api/library/bogus')).status).toBe(400)
   })
 

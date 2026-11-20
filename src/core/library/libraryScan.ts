@@ -27,6 +27,8 @@ interface Listing {
 }
 
 const SHOW_NFO_FILE = 'tvshow.nfo'
+const EPISODE_TITLE_PATTERN = /S\d{1,2}E\d{1,3}(?:-?E\d{1,3})?\s+-\s+(.+)$/i
+const TRAILING_YEAR_PATTERN = /\s*\(\d{4}\)$/
 const SPECIALS_SEASON = 0
 // Only release-style `<name>.sample` files count as samples here; the size threshold of a sample
 // word in a title is a config value the library scan does not have.
@@ -63,7 +65,7 @@ export async function scanShows(root: string, keepQualityTags: boolean): Promise
       const episodeNfo = await nfoIfPresent(listing.present, join(file.directoryName, `${file.baseName}.nfo`))
       const node: EpisodeNode = {
         kind: 'episode', id: file.fullPath, videoPath: file.fullPath, season, episode, episodeEnd,
-        label: titleOf(episodeNfo) ?? file.baseName, nfo: episodeNfo,
+        label: titleOf(episodeNfo) ?? episodeTitleFromName(file.baseName), nfo: episodeNfo,
       }
       bySeason.set(season, [...(bySeason.get(season) ?? []), node])
     }
@@ -71,7 +73,7 @@ export async function scanShows(root: string, keepQualityTags: boolean): Promise
       kind: 'show',
       id: directory,
       directory,
-      name: titleOf(nfo) ?? folderName,
+      name: titleOf(nfo) ?? withoutYear(folderName),
       year: yearOf(nfo) ?? getYearMatch(folderName)?.year ?? null,
       nfo,
       images: FOLDER_ART_FILES.map((fileName) => imageState(listing.present, directory, fileName)),
@@ -111,7 +113,7 @@ export async function scanMovies(root: string, keepQualityTags: boolean): Promis
       kind: 'movie',
       id: directory,
       directory,
-      name: titleOf(firstNfo) ?? folderName,
+      name: titleOf(firstNfo) ?? withoutYear(folderName),
       year: yearOf(firstNfo) ?? getYearMatch(folderName)?.year ?? null,
       videos,
       extras: extras.map((file) => file.fullPath),
@@ -177,6 +179,16 @@ function bySeasonOrder(a: SeasonNode, b: SeasonNode): number {
 
 function byName(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name, 'sk')
+}
+
+// Plex names an episode `<Show> - S01E02 - <Title>`; without an nfo the title after the code is the best label.
+function episodeTitleFromName(baseName: string): string {
+  return EPISODE_TITLE_PATTERN.exec(baseName)?.[1]?.trim() || baseName
+}
+
+// The year is shown in its own column, so a folder name `Title (1999)` must not repeat it.
+function withoutYear(folderName: string): string {
+  return folderName.replace(TRAILING_YEAR_PATTERN, '')
 }
 
 function titleOf(nfo: NfoState): string | null {
