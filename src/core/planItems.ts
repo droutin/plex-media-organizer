@@ -1,6 +1,6 @@
 import { basename, dirname, relative } from 'node:path'
 import { isUnderPath, stripTrailingSep } from './paths.ts'
-import type { MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
+import type { EpisodeRef, MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
 
 /** What a plan item stands for: one video, a folder several videos share, or a file with no video. */
 export type PlanItemKind = 'video' | 'folder' | 'other'
@@ -18,6 +18,8 @@ export interface PlanItem {
   notes: string[]
   steps: Array<{ action: PlanAction; count: number }>
   sources: string[]
+  /** The episode of a TV video item; null for every other item. */
+  episode: EpisodeRef | null
 }
 
 const ANCHOR_ACTIONS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'None', 'Review'])
@@ -91,6 +93,7 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
     ),
     steps: stepsOf(group),
     sources: [...new Set(group.map((row) => row.source))],
+    episode: anchor?.episode ?? null,
   }
 }
 

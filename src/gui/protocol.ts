@@ -69,6 +69,9 @@ const planItemSchema = z.object({
   notes: z.array(z.string()),
   steps: z.array(z.object({ action: planActionSchema, count: z.number() })),
   sources: z.array(z.string()),
+  episode: z
+    .object({ show: z.string(), season: z.number(), episode: z.number(), episodeEnd: z.number().nullable() })
+    .nullable(),
 }) satisfies z.ZodType<PlanItem>
 
 /** One reversible step of an undo run. */

@@ -103,7 +103,7 @@ async function runPlanFlow(configPath: string, mode: RunMode): Promise<void> {
   if (mode === 'Tag') assertTagConfigured(config)
   const runId = makeRunId(new Date())
   const timestamp = new Date().toISOString()
-  const load: PlanLoader = (onProgress) => loadPlan(config, mode, runId, timestamp, { onProgress })
+  const load: PlanLoader = (onProgress) => loadPlan(config, mode, runId, timestamp, { onProgress }, false)
   const plan = usesOnlineLookup(config) ? await runTmdbLookup(load) : await load()
   const applyRun = { started: false, done: Promise.resolve() }
 
@@ -134,7 +134,7 @@ async function runDebugPlan(configPath: string): Promise<void> {
   const config = await loadConfig(configPath)
   const runId = makeRunId(new Date())
   const timestamp = new Date().toISOString()
-  const plan = await buildPlan(config, runId, timestamp, 'Preview')
+  const plan = await buildPlan(config, runId, timestamp, 'Preview', { refresh: false })
 
   for (const row of plan) {
     console.log(`[${row.status}] ${row.mediaType} ${row.source} -> ${row.destination} (${row.confidence}) ${row.reason}`)

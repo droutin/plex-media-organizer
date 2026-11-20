@@ -64,12 +64,13 @@ export async function loadPlan(
   runId: string,
   timestamp: string,
   options: BuildPlanOptions,
+  refresh: boolean,
 ): Promise<PlanRow[]> {
   if (mode === 'Tag') {
     assertTagConfigured(config)
     return buildTagPlan(config, runId, timestamp, { ...options, overwrite: 'own', refresh: false })
   }
-  return buildPlan(config, runId, timestamp, mode, options)
+  return buildPlan(config, runId, timestamp, mode, { ...options, refresh })
 }
 
 /** Applies rows in order; once `shouldStop` is true, the current and all later rows become Skipped. */

@@ -134,10 +134,14 @@ export class GuiSession {
       const config = await loadConfig(this.options.configPath)
       const runId = makeRunId(new Date())
       const timestamp = new Date().toISOString()
-      const rows = await loadPlan(config, mode, runId, timestamp, {
-        ...this.options.planOptions,
-        onProgress: ({ done, total }) => send({ type: 'progress', done, total }),
-      })
+      const rows = await loadPlan(
+        config,
+        mode,
+        runId,
+        timestamp,
+        { ...this.options.planOptions, onProgress: ({ done, total }) => send({ type: 'progress', done, total }) },
+        false,
+      )
       reviewing = { kind: 'reviewing', mode, runId, timestamp, rows, config }
     } catch (error) {
       this.setState({ kind: 'idle' })

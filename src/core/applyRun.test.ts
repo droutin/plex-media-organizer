@@ -71,13 +71,13 @@ describe('tag guard', () => {
   })
 
   test('loadPlan rejects Tag mode without metadata outputs', async () => {
-    await expect(loadPlan(baseConfig(), 'Tag', 'r1', 't1', {})).rejects.toBeInstanceOf(TagNotConfiguredError)
+    await expect(loadPlan(baseConfig(), 'Tag', 'r1', 't1', {}, false)).rejects.toBeInstanceOf(TagNotConfiguredError)
   })
 
   test('loadPlan builds an organize plan for Preview', async () => {
     await writeFile(join(dir, 'Heat.1995.1080p.mkv'), 'x'.repeat(10))
     const config = baseConfig({ sourcePath: dir, moviesPath: join(dir, 'Movies'), minimumVideoSizeMB: 0 })
-    const plan = await loadPlan(config, 'Preview', 'r1', 't1', {})
+    const plan = await loadPlan(config, 'Preview', 'r1', 't1', {}, false)
     expect(plan.map((planned) => planned.mode)).toEqual(['Preview'])
   })
 })

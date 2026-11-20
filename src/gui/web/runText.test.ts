@@ -32,6 +32,7 @@ function item(overrides: Partial<PlanItem>): PlanItem {
     notes: [],
     steps: [{ action: 'Move', count: 1 }],
     sources: ['C:\\Inbox\\a.mkv'],
+    episode: null,
     ...overrides,
   }
 }

@@ -112,6 +112,16 @@ export interface PlanRow {
   backupPath?: string
   /** Sources of the videos this row belongs to; set by the plan builder, in memory only, never logged. */
   videoSources?: readonly string[]
+  /** Which episode a TV video row is; set by the plan builder, in memory only, never logged. */
+  episode?: EpisodeRef
+}
+
+/** The show folder name, season and episode numbers of a TV video. */
+export interface EpisodeRef {
+  show: string
+  season: number
+  episode: number
+  episodeEnd: number | null
 }
 
 export type TmdbMatch =

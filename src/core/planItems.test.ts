@@ -98,6 +98,14 @@ describe('buildPlanItems', () => {
     expect(buildPlanItems(rows, roots)[0]).toMatchObject({ status: 'AlreadyCorrect', reason: 'Už je na mieste.', notes: ['Už existuje.'] })
   })
 
+  test('a TV episode item carries show, season and episode; a movie item has none', () => {
+    const tv = row({ episode: { show: 'Zrádci (2024)', season: 3, episode: 1, episodeEnd: null } })
+    const movie = row({ mediaType: 'Movie', source: `${inbox}\Heat.1995.mkv`, destination: `${moviesRoot}\Heat (1995)\Heat (1995).mkv` })
+    const [tvItem, movieItem] = buildPlanItems([tv, movie], roots)
+    expect(tvItem?.episode).toEqual({ show: 'Zrádci (2024)', season: 3, episode: 1, episodeEnd: null })
+    expect(movieItem?.episode).toBeNull()
+  })
+
   test('keeps the reason of a planned item to its video row and leaves artwork notes out', () => {
     const owners = [`${inbox}\a.mkv`, `${inbox}\b.mkv`]
     const rows = [...episode('S03E01'), ...showFolderRows(owners).map((artwork) => ({ ...artwork, reason: 'Obrázok z TMDb.' }))]
@@ -120,6 +128,7 @@ describe('buildPlanItems', () => {
         notes: [],
         steps: [],
         sources: [`${inbox}\\random.mkv`],
+        episode: null,
       },
     ])
   })

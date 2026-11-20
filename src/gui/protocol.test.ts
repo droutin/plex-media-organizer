@@ -57,6 +57,7 @@ describe('NDJSON events', () => {
             notes: [],
             steps: [{ action: 'Move', count: 1 }],
             sources: [slovakRow.source],
+            episode: { show: 'Žltý kôň (2020)', season: 1, episode: 2, episodeEnd: null },
           },
         ],
       },

@@ -49,6 +49,22 @@ describe('computePlan', () => {
     )
   })
 
+  test('computePlan sets episode on a TV anchor row only', () => {
+    const tv = sourceFile({ fullPath: 'C:\Inbox\Some Show S01E02.mkv', baseName: 'Some Show S01E02' })
+    const movie = sourceFile({
+      fullPath: 'C:\Inbox\Inception.2010.1080p.mkv',
+      baseName: 'Inception.2010.1080p',
+    })
+    const rows = run({ allFiles: [tv, movie] })
+    expect(rows.find((row) => row.mediaType === 'TV')?.episode).toEqual({
+      show: 'Some Show',
+      season: 1,
+      episode: 2,
+      episodeEnd: null,
+    })
+    expect(rows.find((row) => row.mediaType === 'Movie')?.episode).toBeUndefined()
+  })
+
   test('plans a TV episode move into its season folder', () => {
     const file = sourceFile({
       fullPath: 'C:\\Inbox\\Some Show S01E02.mkv',
@@ -243,7 +259,7 @@ describe('buildPlan', () => {
     await rm(target, { recursive: true })
     const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
 
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview')
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', { refresh: false })
 
     const row = plan.find((candidate) => candidate.source === dangling)
     expect(row?.action).toBe('Review')
@@ -254,7 +270,7 @@ describe('buildPlan', () => {
 
   test('skips TMDb enrichment entirely when disabled', async () => {
     const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview')
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', { refresh: false })
     expect(plan[0]?.status).toBe('NeedsReview')
   })
 
@@ -266,8 +282,24 @@ describe('buildPlan', () => {
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
       client,
       cache: fakeTmdbCache(),
+      refresh: false,
     })
     expect(plan[0]?.status).toBe('Planned')
+    expect(plan[0]?.destination).toContain('The Lion King (1994)')
+  })
+
+  test('buildPlan with refresh ignores a cached search', async () => {
+    const config = baseConfig({ sourcePath: dir, enableOnlineLookup: true, tmdbApiKey: 'test-key' })
+    const cache = { ...fakeTmdbCache(), get: () => [{ id: 2, title: 'Cached Title', releaseYear: 1994 }] }
+    let searches = 0
+    const client = fakeTmdbClient({
+      searchMovie: async () => {
+        searches += 1
+        return [{ id: 1, title: 'The Lion King', releaseYear: 1994 }]
+      },
+    })
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', { client, cache, refresh: true })
+    expect(searches).toBe(1)
     expect(plan[0]?.destination).toContain('The Lion King (1994)')
   })
 
@@ -293,6 +325,7 @@ describe('buildPlan', () => {
     const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
       client,
       cache: fakeTmdbCache(),
+      refresh: false,
     })
 
     const row = plan.find((entry) => entry.mediaType === 'TV')
@@ -685,6 +718,7 @@ describe('buildPlan metadata', () => {
       client,
       cache: fakeTmdbCache(),
       metadataEnvironment: fakeMetadataEnvironment(),
+      refresh: false,
     })
     expect(rows.map((row) => row.action)).toEqual(['Move', 'WriteNfo'])
   })

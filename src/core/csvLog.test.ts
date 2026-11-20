@@ -27,6 +27,12 @@ describe('writeCsvLog / parseCsvLog round trip', () => {
     expect(parsedRow).toEqual(sampleRow)
   })
 
+  test('never writes the episode of a TV row', () => {
+    const csv = writeCsvLog([{ ...sampleRow, mediaType: 'TV', episode: { show: 'Zvláštny Seriál (2001)', season: 4, episode: 7, episodeEnd: null } }])
+    expect(csv).not.toContain('Zvláštny Seriál')
+    expect(parseCsvLog(csv)[0]?.episode).toBeUndefined()
+  })
+
   test('parses an empty log (header only) to an empty array', () => {
     expect(parseCsvLog(writeCsvLog([]))).toEqual([])
   })
