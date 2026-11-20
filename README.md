@@ -171,9 +171,22 @@ vždy použi náhľad.
 ## GUI
 
 Dvojklik na `plexorg.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
-prehliadači. Ponúka náhľad, usporiadanie, doplnenie metadát, vrátenie behu a
-nastavenia. Pred zápisom ukáže plán, v ktorom vieš jednotlivé riadky vylúčiť,
-a zápis sa spustí až po potvrdení.
+prehliadači. Hneď pripraví plán pre zdrojový priečinok (záložka Not Sorted) a
+popri tom prejde priečinky filmov, seriálov a nerozpoznaných súborov. Tento
+prechod je iba lokálny, číta `.nfo` a obrázky na disku a TMDb nevolá.
+
+- Seriály sú zoradené ako seriál, séria a epizóda, filmy po priečinkoch. Pri
+  každej položke vidno stav `.nfo`, počet obrázkov a plagát.
+- Zaškrtni seriál, sériu, epizódu alebo film a zvoľ `Doplniť chýbajúce` (len
+  to, čo chýba) alebo `Pregenerovať` (všetko nanovo s čerstvými dátami z
+  TMDb). Ak existujúce `.nfo` obsahuje TMDb id, použije sa namiesto hľadania
+  podľa názvu.
+- Pred zápisom ukáže plán. Po kliknutí na položku vidno, čo sa zmení: rozdiel
+  v `.nfo` po riadkoch a starý obrázok vedľa nového. Zápis sa spustí až po
+  potvrdení.
+- Prepísaný súbor sa najprv presunie do `<logsPath>\backup\<runId>\` a
+  `Vrátiť beh` ho vráti späť.
+- V nastaveniach sa dá vymazať celá TMDb cache.
 
 - Server počúva iba na `127.0.0.1` na náhodnom porte. Adresa s jednorazovým
   tokenom je vypísaná v konzolovom okne, bez tokenu API odmietne požiadavku.
