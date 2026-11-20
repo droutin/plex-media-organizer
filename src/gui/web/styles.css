@@ -457,6 +457,32 @@ progress {
   overflow-wrap: anywhere;
 }
 
+.detail-art-compare {
+  display: flex;
+  gap: 12px;
+}
+
+.detail-art-compare figure {
+  margin: 0;
+}
+
+.detail-art-compare figcaption {
+  color: var(--muted);
+}
+
+.diff-added {
+  color: var(--green);
+}
+
+.diff-removed {
+  color: var(--red);
+}
+
+.diff-same,
+.diff-gap {
+  color: var(--muted);
+}
+
 .detail-sidecars {
   margin: 0;
   padding: 0;

@@ -268,13 +268,16 @@ export const planItemDetailSchema = z.object({
   name: z.object({ from: z.string(), to: z.string() }),
   folder: z.object({ from: z.string(), to: z.string() }),
   tags: tagsDetailSchema.nullable(),
-  nfos: z.array(z.object({ destination: z.string(), content: z.string(), status: planStatusSchema, reason: z.string() })),
+  nfos: z.array(
+    z.object({ destination: z.string(), content: z.string(), previous: z.string().nullable(), status: planStatusSchema, reason: z.string() }),
+  ),
   artwork: z.array(
     z.object({
       source: z.string(),
       fileName: z.string(),
       destination: z.string(),
       previewUrl: z.string(),
+      previousPath: z.string().nullable(),
       hidden: z.boolean(),
       status: planStatusSchema,
       reason: z.string(),

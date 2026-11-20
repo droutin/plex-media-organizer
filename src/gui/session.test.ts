@@ -714,6 +714,20 @@ describe('library flow', () => {
     expect(target.planDetail('library', MATRIX_VIDEO()).nfos[0]).toMatchObject({ destination: nfo, status: 'Conflict' })
   })
 
+  test('the old image of a planned overwrite is served', async () => {
+    const target = await librarySession({ config: { downloadArtwork: true } })
+    await target.scanLibrary('movies')
+    const poster = join(dirname(MATRIX_VIDEO()), 'poster.jpg')
+    await writeFile(poster, 'old image')
+    expect(() => target.imageFile(poster)).toThrow(expect.objectContaining({ code: 'unknown-source' }))
+
+    await target.buildLibraryPlan({ videos: [MATRIX_VIDEO()], overwrite: 'all', refresh: false }, nothing)
+
+    expect(target.imageFile(poster)).toEqual({ path: poster, contentType: 'image/jpeg' })
+    expect(target.planDetail('library', MATRIX_VIDEO()).artwork.find((image) => image.destination === poster)?.previousPath).toBe(poster)
+    expect(() => target.imageFile(join(dirname(MATRIX_VIDEO()), 'other.jpg'))).toThrow(expect.objectContaining({ code: 'unknown-source' }))
+  })
+
   test('library plan rejects a video not in the last scan', async () => {
     const target = await librarySession()
     await target.buildInboxPlan(NO_REFRESH, nothing)

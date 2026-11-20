@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, extname } from 'node:path'
 import {
   applyRows,
@@ -21,7 +21,7 @@ import { scanMovies, scanShows, scanUnmatched } from '../core/library/librarySca
 import type { LibraryScanResult, MovieNode, NfoState, ShowNode } from '../core/library/libraryTypes.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
-import { buildPlanItemDetail, type PlanItemDetail } from '../core/planDetail.ts'
+import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
 import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
@@ -175,9 +175,10 @@ export class GuiSession {
   }
 
   planDetail(slot: PlanSlot, source: string): PlanItemDetail {
-    const detail = buildPlanItemDetail(this.requirePlan(slot).rows, source)
+    const { rows } = this.requirePlan(slot)
+    const detail = buildPlanItemDetail(rows, source)
     if (detail === null) throw new SessionError('unknown-source', `Zdroj nie je v pláne: ${source}`)
-    return detail
+    return withPreviousFiles(detail, rows, { readText: readTextOrNull, exists: existsSync })
   }
 
   async apply(slot: PlanSlot, excludedSources: string[], emit: (event: ApplyEvent) => void): Promise<void> {
@@ -295,13 +296,13 @@ export class GuiSession {
     }
   }
 
-  /** Resolves a client-supplied path to a present image of the last movies or shows scan, with its content type. */
+  /** Resolves a client-supplied path to a present image of the last scan or one a planned overwrite replaces, with its content type. */
   imageFile(path: string): { path: string; contentType: string } {
     const contentType = IMAGE_CONTENT_TYPES.get(extname(path).toLowerCase())
     const wanted = path.toLowerCase()
     const image = this.scannedImages().find((candidate) => candidate.present && candidate.path.toLowerCase() === wanted)
     if (contentType === undefined || image === undefined) {
-      throw new SessionError('unknown-source', 'Obrázok nie je v poslednom skene knižnice.')
+      throw new SessionError('unknown-source', 'Obrázok nie je v poslednom skene knižnice ani v otvorenom pláne.')
     }
     return { path: image.path, contentType }
   }
@@ -464,7 +465,13 @@ export class GuiSession {
       ...show.images,
       ...show.seasons.map((season) => season.poster),
     ])
-    return [...movies, ...shows]
+    return [...movies, ...shows, ...this.replacedImages()]
+  }
+
+  private replacedImages(): Array<{ path: string; present: boolean }> {
+    return PLAN_SLOTS.flatMap((slot) => this.plans[slot]?.rows ?? [])
+      .filter((row) => row.action === 'SaveArtwork' && isPlannedOverwrite(row))
+      .map((row) => ({ path: row.destination, present: existsSync(row.destination) }))
   }
 
   private async undoablePaths(): Promise<string[]> {
@@ -487,6 +494,14 @@ function okNodes<Node>(scan: LibraryScanResult<Node> | null): Node[] {
 function tmdbIdOf(nfo: NfoState): number | null {
   if (nfo.kind !== 'read' || nfo.ids.tmdb === undefined || !/^[1-9]\d*$/.test(nfo.ids.tmdb)) return null
   return Number(nfo.ids.tmdb)
+}
+
+function readTextOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return null
+  }
 }
 
 function configFileExists(configPath: string): boolean {

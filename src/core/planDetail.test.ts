@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { basename } from 'node:path'
 import { matrixFields } from './testing/metadataFakes.ts'
-import { buildPlanItemDetail } from './planDetail.ts'
+import { buildPlanItemDetail, withPreviousFiles } from './planDetail.ts'
 import type { MetadataPayload, PlanRow } from './types.ts'
 
 const inbox = 'C:\\Inbox'
@@ -43,12 +43,12 @@ const mp4Tags: MetadataPayload = {
   fields: matrixFields(),
 }
 
-function nfo(content: string): MetadataPayload {
-  return { kind: 'nfo', content, videoPath: null, overwrite: false }
+function nfo(content: string, overwrite = false): MetadataPayload {
+  return { kind: 'nfo', content, videoPath: null, overwrite }
 }
 
-function poster(url: string, hidden = false): MetadataPayload {
-  return { kind: 'artwork', url, previewUrl: `${url}-small`, hidden, overwrite: false }
+function poster(url: string, hidden = false, overwrite = false): MetadataPayload {
+  return { kind: 'artwork', url, previewUrl: `${url}-small`, hidden, overwrite }
 }
 
 function episodeRows(show: string, code: string): PlanRow[] {
@@ -88,10 +88,12 @@ describe('buildPlanItemDetail for a movie', () => {
     expect(detail?.folder).toEqual({ from: inbox, to: movieFolder })
     expect(detail?.tags).toMatchObject({ container: 'MKV', title: 'The Matrix', status: 'Planned', reason: 'Tagy do MKV' })
     expect(detail?.tags?.fields).toContainEqual({ label: 'Title', value: 'The Matrix' })
-    expect(detail?.nfos).toEqual([{ destination: `${movieFolder}\\Movie (2020).nfo`, content: '<movie/>', status: 'Planned', reason: '' }])
+    expect(detail?.nfos).toEqual([
+      { destination: `${movieFolder}\\Movie (2020).nfo`, content: '<movie/>', previous: null, status: 'Planned', reason: '' },
+    ])
     expect(detail?.artwork).toEqual([
-      { source: movieFolder, fileName: 'poster.jpg', destination: `${movieFolder}\\poster.jpg`, previewUrl: 'https://x/p-small', hidden: false, status: 'Planned', reason: '' },
-      { source: movieFolder, fileName: 'folder.jpg', destination: `${movieFolder}\\folder.jpg`, previewUrl: 'https://x/p-small', hidden: true, status: 'Planned', reason: '' },
+      { source: movieFolder, fileName: 'poster.jpg', destination: `${movieFolder}\\poster.jpg`, previewUrl: 'https://x/p-small', previousPath: null, hidden: false, status: 'Planned', reason: '' },
+      { source: movieFolder, fileName: 'folder.jpg', destination: `${movieFolder}\\folder.jpg`, previewUrl: 'https://x/p-small', previousPath: null, hidden: true, status: 'Planned', reason: '' },
     ])
     expect(detail?.sidecars).toEqual([
       { source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, status: 'Planned', reason: '' },
@@ -297,5 +299,47 @@ describe('buildPlanItemDetail with recorded ownership', () => {
     expect(buildPlanItemDetail(rows, sourceB)?.artwork).toEqual([])
     expect(buildPlanItemDetail(rows, sourceA)?.artwork.map((artwork) => artwork.destination)).toEqual([`${moviesPath}\\poster.jpg`])
     expect(buildPlanItemDetail(rows, moviesPath)?.row.source).toBe(sourceA)
+  })
+})
+
+describe('withPreviousFiles', () => {
+  const nfoPath = `${movieFolder}\Movie (2020).nfo`
+  const posterPath = `${movieFolder}\poster.jpg`
+  const files = { readText: (path: string) => (path === nfoPath ? '<movie>old</movie>' : null), exists: (path: string) => path === posterPath }
+
+  function detailOf(overwrite: boolean) {
+    const rows = [
+      row({}),
+      row({ action: 'WriteNfo', destination: nfoPath, payload: nfo('<movie>new</movie>', overwrite), videoSources: [movieSource] }),
+      row({ action: 'SaveArtwork', source: movieFolder, destination: posterPath, payload: poster('https://x/p', false, overwrite), videoSources: [movieSource] }),
+    ]
+    const detail = buildPlanItemDetail(rows, movieSource)
+    if (detail === null) throw new Error('expected a detail')
+    return withPreviousFiles(detail, rows, files)
+  }
+
+  test('regenerate detail includes the old nfo', () => {
+    const detail = detailOf(true)
+    expect(detail.nfos[0]).toMatchObject({ content: '<movie>new</movie>', previous: '<movie>old</movie>' })
+    expect(detail.artwork[0]?.previousPath).toBe(posterPath)
+  })
+
+  test('fill detail has no previous', () => {
+    const detail = detailOf(false)
+    expect(detail.nfos[0]?.previous).toBeNull()
+    expect(detail.artwork[0]?.previousPath).toBeNull()
+  })
+
+  test('an overwrite whose old file is gone has no previous', () => {
+    const rows = [
+      row({}),
+      row({ action: 'WriteNfo', destination: nfoPath, payload: nfo('<movie/>', true), videoSources: [movieSource] }),
+      row({ action: 'SaveArtwork', source: movieFolder, destination: posterPath, payload: poster('https://x/p', false, true), videoSources: [movieSource] }),
+    ]
+    const detail = buildPlanItemDetail(rows, movieSource)
+    if (detail === null) throw new Error('expected a detail')
+    const gone = withPreviousFiles(detail, rows, { readText: () => null, exists: () => false })
+    expect(gone.nfos[0]?.previous).toBeNull()
+    expect(gone.artwork[0]?.previousPath).toBeNull()
   })
 })
