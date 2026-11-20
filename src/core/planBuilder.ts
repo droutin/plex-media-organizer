@@ -12,13 +12,14 @@ import type { EnrichmentProgress, OverwriteMode, PlanRow, PlanScope, RunMode, Tm
 import { matchFilesOnTmdb } from './enrichment.ts'
 import { createTmdbClient, type TmdbClient } from './tmdbClient.ts'
 import { openTmdbCache, type TmdbCache } from './tmdbCache.ts'
-import { buildMetadataRows, type MetadataVideo } from './metadata/metadataRows.ts'
+import { buildMetadataRows, type MetadataVideo, type WholeNodes } from './metadata/metadataRows.ts'
 import { detectMetadataEnvironment, type MetadataEnvironment } from './metadata/metadataEnvironment.ts'
 import type { MediaMetadata } from './metadata/mediaMetadata.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
 
 const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx', '.smi'])
+const SIDECAR_SEPARATORS = new Set(['.', '-'])
 const EXACT_SIDECAR_EXTENSIONS = new Set(['.nfo', '.xml', '.jpg', '.jpeg', '.png'])
 
 export interface SourceScan {
@@ -92,6 +93,7 @@ export interface ComputePlanInput {
   tmdbMatches?: Map<string, TmdbMatch>
   metadataEnvironment?: MetadataEnvironment
   overwrite: OverwriteMode
+  wholeNodes?: WholeNodes
 }
 
 const METADATA_MISSING_NOTE = 'Metadáta z TMDb nedostupné.'
@@ -108,7 +110,7 @@ function showDirectoryInLibrary(file: SourceFile, libraryRoot: string): string |
 }
 
 export function computePlan(input: ComputePlanInput): PlanRow[] {
-  const { allFiles, config, runId, timestamp, mode, destinationExists, scope, tmdbMatches, metadataEnvironment, overwrite } = input
+  const { allFiles, config, runId, timestamp, mode, destinationExists, scope, tmdbMatches, metadataEnvironment, overwrite, wholeNodes } = input
   const plan: PlanRow[] = []
   const mapping = new Map<string, MappingEntry>()
   const plannedTargets = new Set<string>()
@@ -331,6 +333,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
         destinationExists,
         plannedTargets,
         overwrite,
+        wholeNodes,
       }),
     )
   }
@@ -346,7 +349,7 @@ export interface BuildPlanOptions {
 }
 
 /** Videos a tag plan is limited to, keyed by video full path; a TMDb id is the movie's, or the show's for an episode. */
-export interface TagSelection {
+export interface TagSelection extends WholeNodes {
   videos: readonly string[]
   tmdbIds: ReadonlyMap<string, number>
 }
@@ -457,6 +460,7 @@ export async function buildTagPlan(
           tmdbMatches,
           metadataEnvironment: lookup?.metadataEnvironment,
           overwrite,
+          wholeNodes: selection,
         }),
       )
     }
@@ -466,7 +470,8 @@ export async function buildTagPlan(
   return rows
 }
 
-function selectedFiles(files: SourceFile[], videos: readonly string[]): SourceFile[] {
+/** The selected videos plus their sidecars: files named like the video, or continuing its name after a `.` or `-`. */
+export function selectedFiles(files: SourceFile[], videos: readonly string[]): SourceFile[] {
   const selected = new Set(videos.map((path) => path.toLowerCase()))
   const selectedByDirectory = new Map<string, string[]>()
   for (const file of files) {
@@ -478,6 +483,8 @@ function selectedFiles(files: SourceFile[], videos: readonly string[]): SourceFi
     if (selected.has(file.fullPath.toLowerCase())) return true
     if (VIDEO_EXTENSIONS.has(file.extension)) return false
     const baseName = file.baseName.toLowerCase()
-    return (selectedByDirectory.get(file.directoryName.toLowerCase()) ?? []).some((video) => baseName.startsWith(video))
+    return (selectedByDirectory.get(file.directoryName.toLowerCase()) ?? []).some(
+      (video) => baseName === video || (baseName.startsWith(video) && SIDECAR_SEPARATORS.has(baseName.charAt(video.length))),
+    )
   })
 }

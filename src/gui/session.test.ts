@@ -788,6 +788,54 @@ describe('library flow', () => {
     expect(searched).toBe(false)
   })
 
+  describe('regenerating part of a show', () => {
+    const show = () => join(dir, 'TV Shows', 'Game of Thrones (2011)')
+    const episode = (number: number) => join(show(), 'Season 01', `Game of Thrones (2011) - S01E0${number}.mkv`)
+
+    async function showSession(): Promise<GuiSession> {
+      await mkdir(dirname(episode(1)), { recursive: true })
+      for (const number of [1, 2]) await writeFile(episode(number), '')
+      await writeFile(join(show(), 'tvshow.nfo'), '<tvshow><uniqueid type="tmdb" default="true">1399</uniqueid></tvshow>')
+      await writeFile(join(show(), 'poster.jpg'), 'old poster')
+      const target = await librarySession({
+        config: { downloadArtwork: true },
+        client: fakeTmdbClient({
+          getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
+          getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
+        }),
+      })
+      await target.scanLibrary('shows')
+      return target
+    }
+
+    const regenerate = (target: GuiSession, videos: string[]) =>
+      target.buildLibraryPlan({ videos, overwrite: 'all', refresh: false }, nothing)
+
+    const showWideRows = (target: GuiSession) => {
+      const detail = target.planDetail('library', episode(1))
+      return {
+        nfo: detail.nfos.find((nfo) => nfo.destination === join(show(), 'tvshow.nfo')),
+        poster: detail.artwork.find((image) => image.destination === join(show(), 'poster.jpg')),
+      }
+    }
+
+    test('one episode leaves the show nfo and poster alone', async () => {
+      const target = await showSession()
+      await regenerate(target, [episode(1)])
+      const { nfo, poster } = showWideRows(target)
+      expect(nfo).toMatchObject({ status: 'Skipped' })
+      expect(poster).toMatchObject({ status: 'Skipped' })
+    })
+
+    test('every episode of the show replaces the show nfo and poster', async () => {
+      const target = await showSession()
+      await regenerate(target, [episode(1), episode(2)])
+      const { nfo, poster } = showWideRows(target)
+      expect(nfo).toMatchObject({ status: 'Planned', previous: expect.stringContaining('tvshow') })
+      expect(poster).toMatchObject({ status: 'Planned', previousPath: join(show(), 'poster.jpg') })
+    })
+  })
+
   test('library plan is rejected with tag-not-configured when no metadata output is enabled', async () => {
     const target = await librarySession({ config: { writeNfo: false } })
     await target.scanLibrary('movies')
@@ -865,6 +913,19 @@ describe('library flow', () => {
 
     const reopened = openTmdbCache(path)
     expect(reopened.get('kept')).toBeUndefined()
+    reopened.close()
+  })
+
+  test('clearing a corrupt tmdb cache deletes it so the next open works', async () => {
+    await saveConfigDraft(configPath(), draft())
+    const path = join(dir, 'tmdb-cache.sqlite')
+    await writeFile(path, Buffer.alloc(4096, 0xab))
+
+    await new GuiSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog }).clearTmdbCache()
+
+    const reopened = openTmdbCache(path)
+    reopened.set('k', 1)
+    expect(reopened.get('k')).toBe(1)
     reopened.close()
   })
 

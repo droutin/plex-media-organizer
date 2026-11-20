@@ -12,7 +12,7 @@ function row(action: PlanAction, overrides: Partial<PlanRow> = {}): PlanRow {
   }
 }
 
-const nfo = (overwrite: boolean): MetadataPayload => ({ kind: 'nfo', content: 'x', videoPath: null, overwrite })
+const nfo = (overwrite: boolean): MetadataPayload => ({ kind: 'nfo', content: 'x', videoPath: null, overwrite: overwrite ? 'any' : 'no' })
 const artwork = (overwrite: boolean): MetadataPayload => ({ kind: 'artwork', url: 'u', hidden: false, previewUrl: 'p', overwrite })
 
 const present = (...paths: string[]) => (path: string) => paths.includes(path)

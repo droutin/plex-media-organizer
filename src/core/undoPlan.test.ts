@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildMovieNfo } from './metadata/kodiNfo.ts'
@@ -179,6 +179,36 @@ describe('undo restore rows', () => {
     expect(result.status).toBe('Restored')
     expect(await readFile(target, 'utf8')).toBe('old nfo')
     await expect(access(backup)).rejects.toThrow()
+  })
+
+  test('a nfo edited after the run is kept next to the backup, not destroyed', async () => {
+    const target = join(dir, 'movie.nfo')
+    const backup = join(dir, 'backup', 'movie.nfo')
+    await mkdir(join(dir, 'backup'))
+    await writeFile(target, 'edited by hand')
+    await writeFile(backup, 'old nfo')
+    const result = await applyUndoRow(restoreRow(target, backup))
+    expect(result.status).toBe('Restored')
+    expect(await readFile(target, 'utf8')).toBe('old nfo')
+    const kept = (await readdir(join(dir, 'backup'))).filter((name) => name.startsWith('movie.nfo.undone-'))
+    expect(kept).toHaveLength(1)
+    expect(await readFile(join(dir, 'backup', kept[0]!), 'utf8')).toBe('edited by hand')
+    expect(result.reason).toContain(kept[0]!)
+  })
+
+  test('the current file goes back when the backup cannot be moved', async () => {
+    const target = join(dir, 'movie.nfo')
+    const backup = join(dir, 'backup', 'movie.nfo')
+    await mkdir(join(dir, 'backup'))
+    await writeFile(target, 'edited by hand')
+    await writeFile(backup, 'old nfo')
+    // a directory cannot be hard-linked or copied as a file, so moving the backup fails
+    await rm(backup)
+    await mkdir(backup)
+    const result = await applyUndoRow(restoreRow(target, backup))
+    expect(result.status).toBe('Failed')
+    expect(await readFile(target, 'utf8')).toBe('edited by hand')
+    expect(result.reason).toContain(backup)
   })
 
   test('restore is refused when the backup is missing', async () => {

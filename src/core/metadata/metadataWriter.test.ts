@@ -8,7 +8,7 @@ import { backupPathFor } from '../paths.ts'
 import { baseConfig } from '../testing/baseConfig.ts'
 import { matrixFields, matrixMetadata } from '../testing/metadataFakes.ts'
 import { buildMovieNfo } from './kodiNfo.ts'
-import { createMetadataWriter, type MetadataWriter } from './metadataWriter.ts'
+import { createMetadataWriter, replaceWithBackup, type MetadataWriter } from './metadataWriter.ts'
 
 const originalFetch = globalThis.fetch
 let dir: string
@@ -35,7 +35,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-function nfoPayload(content: string, overwrite = false): NfoPayload {
+function nfoPayload(content: string, overwrite: NfoPayload['overwrite'] = 'no'): NfoPayload {
   return { kind: 'nfo', content, videoPath: null, overwrite }
 }
 
@@ -54,7 +54,7 @@ describe('writeNfo', () => {
     const target = join(dir, 'movie.nfo')
     const oldContent = buildMovieNfo({ ...matrixMetadata(), title: 'Old' })
     await writeFile(target, oldContent, 'utf8')
-    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), true))
+    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'any'))
     const backupPath = backupPathFor(backupDir, target)
     expect(outcome).toEqual({ status: 'Written', reason: 'Prepísané; pôvodný súbor je v záloze.', backupPath })
     expect(await readFile(target, 'utf8')).toContain('<title>The Matrix</title>')
@@ -77,7 +77,7 @@ describe('writeNfo', () => {
     await writeFile(target, oldContent, 'utf8')
     // a file where the backup dir should be makes mkdir fail
     await writeFile(backupDir, 'in the way')
-    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), true))
+    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'any'))
     expect(outcome).toMatchObject({ status: 'Failed', backupPath: null })
     expect(await readFile(target, 'utf8')).toBe(oldContent)
   })
@@ -92,11 +92,28 @@ describe('writeNfo', () => {
   test('overwrite replaces a foreign NFO and keeps it in the backup', async () => {
     const target = join(dir, 'movie.nfo')
     await writeFile(target, 'scene release info', 'utf8')
-    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), true))
+    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'any'))
     expect(outcome.status).toBe('Written')
     expect(await readFile(target, 'utf8')).toBe(buildMovieNfo(matrixMetadata()))
     expect(outcome.backupPath).not.toBeNull()
     expect(await readFile(outcome.backupPath ?? '', 'utf8')).toBe('scene release info')
+  })
+
+  test('own mode replaces an nfo that plexorg still owns', async () => {
+    const target = join(dir, 'movie.nfo')
+    await writeFile(target, buildMovieNfo({ ...matrixMetadata(), title: 'Old' }), 'utf8')
+    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'own'))
+    expect(outcome.status).toBe('Written')
+    expect(await readFile(target, 'utf8')).toContain('<title>The Matrix</title>')
+  })
+
+  test('own mode leaves an nfo that plexorg stopped owning while the plan waited', async () => {
+    const target = join(dir, 'movie.nfo')
+    await writeFile(target, 'scene release info', 'utf8')
+    const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'own'))
+    expect(outcome).toMatchObject({ status: 'Conflict', backupPath: null })
+    expect(await readFile(target, 'utf8')).toBe('scene release info')
+    expect(existsSync(backupDir)).toBe(false)
   })
 
   test('treats an unreadable existing target as foreign', async () => {
@@ -198,6 +215,20 @@ describe('writeMatroskaTags', () => {
     expect(outcome.status).toBe('Failed')
     expect(outcome.reason).toContain('Zápis MKV tagov zlyhal')
     expect(outcome.reason).not.toContain('HTTP 500')
+  })
+})
+
+describe('replaceWithBackup', () => {
+  test('a create that leaves a partial file and throws gives the old file back', async () => {
+    const target = join(dir, 'movie.nfo')
+    await writeFile(target, 'old content')
+    const outcome = await replaceWithBackup(backupDir, target, async () => {
+      await writeFile(target, 'partial', { flag: 'wx' })
+      throw new Error('disk full')
+    })
+    expect(outcome).toMatchObject({ status: 'Failed', reason: 'disk full', backupPath: null })
+    expect(await readFile(target, 'utf8')).toBe('old content')
+    expect(existsSync(backupPathFor(backupDir, target))).toBe(false)
   })
 })
 

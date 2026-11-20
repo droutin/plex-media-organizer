@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { backupPathFor, isUnderPath, moveFileNoClobber, samePath, stripTrailingSep } from './paths.ts'
+import { backupPathFor, hasErrorCode, isUnderPath, moveFileNoClobber, samePath, shouldCopyInsteadOfLink, stripTrailingSep } from './paths.ts'
 
 describe('stripTrailingSep', () => {
   test('removes trailing backslashes and slashes', () => {
@@ -74,5 +74,33 @@ describe('moveFileNoClobber', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+function errorWithCode(code: string): Error {
+  return Object.assign(new Error(code), { code })
+}
+
+describe('hasErrorCode', () => {
+  test('matches the code of an error and nothing else', () => {
+    expect(hasErrorCode(errorWithCode('ENOENT'), 'ENOENT')).toBe(true)
+    expect(hasErrorCode(errorWithCode('EEXIST'), 'ENOENT')).toBe(false)
+    expect(hasErrorCode(new Error('plain'), 'ENOENT')).toBe(false)
+    expect(hasErrorCode({ code: 'ENOENT' }, 'ENOENT')).toBe(false)
+    expect(hasErrorCode(undefined, 'ENOENT')).toBe(false)
+  })
+})
+
+describe('shouldCopyInsteadOfLink', () => {
+  test.each(['EXDEV', 'EPERM', 'ENOTSUP', 'ENOSYS'])('%s means links are unavailable', (code) => {
+    expect(shouldCopyInsteadOfLink(errorWithCode(code))).toBe(true)
+  })
+
+  test.each(['EEXIST', 'ENOENT', 'EACCES'])('%s is a real failure', (code) => {
+    expect(shouldCopyInsteadOfLink(errorWithCode(code))).toBe(false)
+  })
+
+  test('a value that is not an error is a real failure', () => {
+    expect(shouldCopyInsteadOfLink('EPERM')).toBe(false)
   })
 })

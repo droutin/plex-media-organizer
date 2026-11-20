@@ -1,3 +1,4 @@
+import type { z } from 'zod'
 import type { ResolvedConfig } from './config.ts'
 import { metadataOutputsEnabled } from './config.ts'
 import { episodeMetadataFromTmdb, movieMetadataFromTmdb, showMetadataFromTmdb, yearFromDate } from './metadata/mediaMetadata.ts'
@@ -5,7 +6,17 @@ import { guessMovieTitle, parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { TmdbNetworkError, type TmdbClient, type TmdbMovieResult, type TmdbTvResult } from './tmdbClient.ts'
 import type { TmdbCache } from './tmdbCache.ts'
-import { realEpisodeName, type TmdbMovieDetails, type TmdbSeason, type TmdbTvDetails } from './tmdbSchemas.ts'
+import {
+  isTmdbMovieDetails,
+  isTmdbSeason,
+  isTmdbTvDetails,
+  realEpisodeName,
+  TmdbMovieResultsSchema,
+  TmdbTvResultsSchema,
+  type TmdbMovieDetails,
+  type TmdbSeason,
+  type TmdbTvDetails,
+} from './tmdbSchemas.ts'
 import type { EnrichmentProgress, TmdbMatch } from './types.ts'
 import { selectCandidateVideoFiles } from './videoFiles.ts'
 
@@ -81,6 +92,23 @@ function pickTvMatch(results: TmdbTvResult[], fileTitle: string, year: number | 
 function showFolderTitle(match: TmdbTvResult, fileTitle: string): string {
   return isOriginalTitleOf(match, fileTitle) ? match.originalName : match.name
 }
+
+// A cached entry that does not fit is treated as missing and fetched again.
+function schemaParser<T>(schema: z.ZodType<T>): (value: unknown) => T | undefined {
+  return (value) => {
+    const result = schema.safeParse(value)
+    return result.success ? result.data : undefined
+  }
+}
+
+// Details are cached as null when TMDb has none.
+function nullOr<T>(isT: (value: unknown) => value is T): (value: unknown) => T | null | undefined {
+  return (value) => (value === null || isT(value) ? value : undefined)
+}
+
+const parseMovieDetails = nullOr(isTmdbMovieDetails)
+const parseTvDetails = nullOr(isTmdbTvDetails)
+const parseSeason = nullOr(isTmdbSeason)
 
 async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
   let index = 0
@@ -191,8 +219,12 @@ export async function matchFilesOnTmdb(
 
   const wantMetadata = metadataOutputsEnabled(config)
 
-  async function cachedLookup<T>(key: string, fetchFn: () => Promise<T>): Promise<T | undefined> {
-    const cached = lookup.refresh ? undefined : (cache.get(key) as T | undefined)
+  async function cachedLookup<T>(
+    key: string,
+    fetchFn: () => Promise<T>,
+    parse: (value: unknown) => T | undefined,
+  ): Promise<T | undefined> {
+    const cached = lookup.refresh ? undefined : parse(cache.get(key))
     if (cached !== undefined) return cached
     const fetched = await withCircuitBreaker(fetchFn)
     if (fetched !== undefined) cache.set(key, fetched)
@@ -204,18 +236,20 @@ export async function matchFilesOnTmdb(
   ): Promise<{ title: string; year: number; details: TmdbMovieDetails | null | undefined } | undefined> {
     if (group.tmdbId !== null) {
       const id = group.tmdbId
-      const details = await cachedLookup(`movieDetails|${id}`, () => client.getMovieDetails(id))
+      const details = await cachedLookup(`movieDetails|${id}`, () => client.getMovieDetails(id), parseMovieDetails)
       const year = details ? yearFromDate(details.release_date) : null
-      return details && year !== null ? { title: details.title, year, details } : undefined
+      if (details && year !== null) return { title: details.title, year, details }
     }
     const results =
-      (await cachedLookup(`movie|${group.title.toLowerCase()}|${group.year ?? ''}`, () =>
-        client.searchMovie(group.title, group.year),
+      (await cachedLookup(
+        `movie|${group.title.toLowerCase()}|${group.year ?? ''}`,
+        () => client.searchMovie(group.title, group.year),
+        schemaParser(TmdbMovieResultsSchema),
       )) ?? []
     const match = pickMovieMatch(results, group.year)
     if (!match || match.releaseYear === null) return undefined
     const details = wantMetadata
-      ? await cachedLookup(`movieDetails|${match.id}`, () => client.getMovieDetails(match.id))
+      ? await cachedLookup(`movieDetails|${match.id}`, () => client.getMovieDetails(match.id), parseMovieDetails)
       : undefined
     return { title: match.title, year: match.releaseYear, details }
   }
@@ -238,16 +272,20 @@ export async function matchFilesOnTmdb(
   ): Promise<{ id: number; title: string; year: number | null; details: TmdbTvDetails | null | undefined } | undefined> {
     if (show.tmdbId !== null) {
       const id = show.tmdbId
-      const details = await cachedLookup(`tvDetails|${id}`, () => client.getTvDetails(id))
+      const details = await cachedLookup(`tvDetails|${id}`, () => client.getTvDetails(id), parseTvDetails)
       return details ? { id, title: details.name, year: yearFromDate(details.first_air_date), details } : undefined
     }
     // tvSearch, not tv: entries cached before originalName existed lack it and would never match a file title.
     const results =
-      (await cachedLookup(`tvSearch|${show.title.toLowerCase()}`, () => client.searchTv(show.title))) ?? []
+      (await cachedLookup(
+        `tvSearch|${show.title.toLowerCase()}`,
+        () => client.searchTv(show.title),
+        schemaParser(TmdbTvResultsSchema),
+      )) ?? []
     const match = pickTvMatch(results, show.title, show.year)
     if (!match) return undefined
     const details = wantMetadata
-      ? await cachedLookup(`tvDetails|${match.id}`, () => client.getTvDetails(match.id))
+      ? await cachedLookup(`tvDetails|${match.id}`, () => client.getTvDetails(match.id), parseTvDetails)
       : undefined
     return { id: match.id, title: showFolderTitle(match, show.title), year: match.firstAirYear, details }
   }
@@ -266,8 +304,10 @@ export async function matchFilesOnTmdb(
     const seasons = new Map<number, TmdbSeason | null>()
     for (const need of show.episodes.values()) {
       if (seasons.has(need.season)) continue
-      const season = await cachedLookup(`seasonDetails|${showId}|${need.season}`, () =>
-        client.getSeason(showId, need.season),
+      const season = await cachedLookup(
+        `seasonDetails|${showId}|${need.season}`,
+        () => client.getSeason(showId, need.season),
+        parseSeason,
       )
       seasons.set(need.season, season ?? null)
     }

@@ -81,8 +81,11 @@ export interface NfoPayload {
   kind: 'nfo'
   content: string
   videoPath: string | null
-  /** True when an existing .nfo is replaced; the old one goes to the run's backup folder first. */
-  overwrite: boolean
+  /**
+   * What the writer may replace: `no` nothing, `own` an existing .nfo that plexorg wrote (checked again at
+   * write time), `any` every existing .nfo. A replaced .nfo goes to the run's backup folder first.
+   */
+  overwrite: 'no' | 'own' | 'any'
 }
 
 export interface ArtworkPayload {

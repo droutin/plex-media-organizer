@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formatWithOptions } from 'node:util'
+import { hasErrorCode } from './paths.ts'
 import { unfinishedRunSchema, type CrashLogRun, type UnfinishedRun } from './unfinishedRun.ts'
 
 export const CRASH_LOG_FILE = 'plexorg-errors.log'
@@ -93,7 +94,7 @@ export function takeUnfinishedRun(dir: string, report: (message: string, error: 
     text = readFileSync(path, 'utf8')
     rmSync(path, { force: true })
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+    if (hasErrorCode(error, 'ENOENT')) return null
     report(`Značka nedokončeného behu ${path} sa nedá prečítať.`, error)
     return null
   }

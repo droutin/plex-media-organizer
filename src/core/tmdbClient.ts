@@ -1,22 +1,11 @@
 import type { z } from 'zod'
 import { yearFromDate } from './metadata/mediaMetadata.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from './tmdbSchemas.ts'
-import type { TmdbMovieDetails, TmdbSeason, TmdbTvDetails } from './tmdbSchemas.ts'
+import type { TmdbMovieDetails, TmdbMovieResult, TmdbSeason, TmdbTvDetails, TmdbTvResult } from './tmdbSchemas.ts'
 
 export class TmdbNetworkError extends Error {}
 
-export interface TmdbMovieResult {
-  id: number
-  title: string
-  releaseYear: number | null
-}
-
-export interface TmdbTvResult {
-  id: number
-  name: string
-  originalName: string
-  firstAirYear: number | null
-}
+export type { TmdbMovieResult, TmdbTvResult } from './tmdbSchemas.ts'
 
 export interface TmdbClient {
   searchMovie(query: string, year: number | null): Promise<TmdbMovieResult[]>

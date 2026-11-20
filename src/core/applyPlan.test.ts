@@ -148,7 +148,7 @@ describe('applyPlan metadata rows', () => {
           action: 'WriteNfo',
           source,
           destination: join(dir, 'out', 'movie.nfo'),
-          payload: { kind: 'nfo', content: '', videoPath: destination, overwrite: false },
+          payload: { kind: 'nfo', content: '', videoPath: destination, overwrite: 'no' },
         }),
       ],
       writer,
@@ -185,12 +185,12 @@ describe('applyPlan metadata rows', () => {
         row({
           action: 'WriteNfo',
           destination: join(dir, 'episode.nfo'),
-          payload: { kind: 'nfo', content: '', videoPath: join(dir, 'episode.mkv'), overwrite: false },
+          payload: { kind: 'nfo', content: '', videoPath: join(dir, 'episode.mkv'), overwrite: 'no' },
         }),
         row({
           action: 'WriteNfo',
           destination: join(dir, 'tvshow.nfo'),
-          payload: { kind: 'nfo', content: '', videoPath: null, overwrite: false },
+          payload: { kind: 'nfo', content: '', videoPath: null, overwrite: 'no' },
         }),
       ],
       writer,

@@ -119,7 +119,7 @@ describe('applyRows', () => {
     const nfoPath = join(dir, 'movie.nfo')
     const nfoRow = row({
       action: 'WriteNfo', source: 'movie.mkv', destination: nfoPath,
-      payload: { kind: 'nfo', content: '<movie/>', videoPath: null, overwrite: false },
+      payload: { kind: 'nfo', content: '<movie/>', videoPath: null, overwrite: 'no' },
     })
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const writer = fakeMetadataWriter({ writeNfo: async () => { throw new Error('disk gone') } })

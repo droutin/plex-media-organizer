@@ -117,6 +117,22 @@ describe('matchFilesOnTmdb', () => {
     expect(searchCalls).toBe(1)
   })
 
+  test('fetches again when the cached entry does not have the shape of a search result', async () => {
+    const file = sourceFile({ fullPath: 'C:\\Inbox\\Movie.1999.mkv', baseName: 'Movie.1999' })
+    let searchCalls = 0
+    const client = fakeClient({
+      searchMovie: async () => {
+        searchCalls += 1
+        return [{ id: 1, title: 'Right Movie', releaseYear: 1999 }]
+      },
+    })
+    const cache = fakeCache()
+    cache.set('movie|movie|1999', [{ id: 'one' }])
+    const matches = await matchFilesOnTmdb([file], baseConfig(), client, cache, undefined, fresh)
+    expect(searchCalls).toBe(1)
+    expect(matches.get('c:\\inbox|movie.1999')?.title).toBe('Right Movie')
+  })
+
   test('opens the circuit breaker after repeated network failures and stops early', async () => {
     const files = Array.from({ length: 5 }, (_, index) =>
       sourceFile({ fullPath: `C:\\Inbox\\Movie${index}.1999.mkv`, baseName: `Movie${index}.1999` }),
@@ -348,6 +364,16 @@ describe('matchFilesOnTmdb metadata', () => {
     const tmdbIds = new Map([[matrixFile.fullPath.toUpperCase(), 603]])
     const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, fakeCache(), undefined, { refresh: false, tmdbIds })
     expect(requested).toEqual([603])
+    expect(matches.get('c:\\inbox|the.matrix.1999')).toMatchObject({ kind: 'movie', title: 'The Matrix', year: 1999 })
+  })
+
+  test('a known movie id whose details have no release year falls back to the name search', async () => {
+    const client = fakeClient({
+      searchMovie: async () => [{ id: 603, title: 'The Matrix', releaseYear: 1999 }],
+      getMovieDetails: async () => ({ ...movieDetails, release_date: null }),
+    })
+    const tmdbIds = new Map([[matrixFile.fullPath, 603]])
+    const matches = await matchFilesOnTmdb([matrixFile], baseConfig(), client, fakeCache(), undefined, { refresh: false, tmdbIds })
     expect(matches.get('c:\\inbox|the.matrix.1999')).toMatchObject({ kind: 'movie', title: 'The Matrix', year: 1999 })
   })
 

@@ -1,3 +1,4 @@
+import { isPlannedOverwrite } from './planDetail.ts'
 import type { PlanRow } from './types.ts'
 
 const CHANGED_REASON = 'Súbor sa medzitým zmenil; prepočítaj plán.'
@@ -20,7 +21,7 @@ function isStale(row: PlanRow, exists: (path: string) => boolean): boolean {
       return !exists(row.source) || exists(row.destination)
     case 'WriteNfo':
     case 'SaveArtwork':
-      return (row.payload?.kind === 'nfo' || row.payload?.kind === 'artwork') && !row.payload.overwrite && exists(row.destination)
+      return (row.payload?.kind === 'nfo' || row.payload?.kind === 'artwork') && !isPlannedOverwrite(row) && exists(row.destination)
     case 'WriteTags':
       return !exists(row.source)
     case 'Skip':

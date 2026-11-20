@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { isPlexorgNfoContent } from '../metadata/kodiNfo.ts'
 import { yearFromDate } from '../metadata/mediaMetadata.ts'
+import { hasErrorCode } from '../paths.ts'
 import type { NfoIds, NfoState } from './libraryTypes.ts'
 
 const KODI_ROOT_PATTERN = /<(movie|tvshow|episodedetails)[\s>/]/
@@ -26,7 +27,7 @@ export async function readNfo(path: string): Promise<NfoState> {
   try {
     bytes = await readFile(path)
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { kind: 'missing' }
+    if (hasErrorCode(error, 'ENOENT')) return { kind: 'missing' }
     return { kind: 'unreadable', reason: `Súbor sa nepodarilo prečítať: ${String(error)}` }
   }
   if (bytes.includes(0)) return { kind: 'unreadable', reason: 'Súbor nie je textový (obsahuje NUL bajty).' }

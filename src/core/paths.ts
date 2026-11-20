@@ -26,21 +26,29 @@ export function samePath(a: string, b: string): boolean {
   return stripTrailingSep(a).toLowerCase() === stripTrailingSep(b).toLowerCase()
 }
 
+export function hasErrorCode(error: unknown, code: string): boolean {
+  return error instanceof Error && 'code' in error && error.code === code
+}
+
 export function isFileExistsError(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'EEXIST'
+  return hasErrorCode(error, 'EEXIST')
 }
 
-function isCrossDeviceError(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'EXDEV'
+// EXDEV is another drive; the rest are file systems without hard links (exFAT, FAT, SMB shares).
+const LINK_UNSUPPORTED_CODES = ['EXDEV', 'EPERM', 'ENOTSUP', 'ENOSYS']
+
+/** Whether a failed `link` means the file system cannot link, as opposed to the target existing. */
+export function shouldCopyInsteadOfLink(error: unknown): boolean {
+  return LINK_UNSUPPORTED_CODES.some((code) => hasErrorCode(error, code))
 }
 
-/** Moves a file and never replaces an existing target; across drives it copies, then deletes the source. */
+/** Moves a file and never replaces an existing target; where hard links are unavailable it copies, then deletes the source. */
 export async function moveFileNoClobber(from: string, to: string): Promise<void> {
   try {
     // link fails when the target exists; rename would replace it on Windows
     await link(from, to)
   } catch (error) {
-    if (!isCrossDeviceError(error)) throw error
+    if (!shouldCopyInsteadOfLink(error)) throw error
     await copyFile(from, to, constants.COPYFILE_EXCL)
   }
   await rm(from)

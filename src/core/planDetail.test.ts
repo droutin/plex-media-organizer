@@ -44,7 +44,7 @@ const mp4Tags: MetadataPayload = {
 }
 
 function nfo(content: string, overwrite = false): MetadataPayload {
-  return { kind: 'nfo', content, videoPath: null, overwrite }
+  return { kind: 'nfo', content, videoPath: null, overwrite: overwrite ? 'any' : 'no' }
 }
 
 function poster(url: string, hidden = false, overwrite = false): MetadataPayload {

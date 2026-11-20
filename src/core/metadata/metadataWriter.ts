@@ -120,36 +120,6 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
     }
   }
 
-  // The old file is moved aside first; the new one is created without clobbering, so a file that
-  // appears in between survives.
-  async function replaceWithBackup(target: string, create: () => Promise<void>): Promise<WriteOutcome> {
-    const backupPath = backupPathFor(run.backupDir, target)
-    try {
-      await mkdir(dirname(backupPath), { recursive: true })
-      await moveFileNoClobber(target, backupPath)
-    } catch (error) {
-      return failed(errorMessage(error))
-    }
-    try {
-      await create()
-    } catch (error) {
-      if (isFileExistsError(error) || error instanceof ArtworkExistsError) {
-        return { status: 'Conflict', reason: `${EXISTING_TARGET_REASON} Pôvodný súbor je v záloze.`, backupPath }
-      }
-      try {
-        await moveFileNoClobber(backupPath, target)
-      } catch {
-        return {
-          status: 'Failed',
-          reason: `Zápis zlyhal (${errorMessage(error)}); pôvodný súbor ostal v zálohe: ${backupPath}`,
-          backupPath,
-        }
-      }
-      return failed(errorMessage(error))
-    }
-    return { status: 'Written', reason: WRITTEN_AFTER_BACKUP_REASON, backupPath }
-  }
-
   return {
     async writeMatroskaTags(videoPath, payload) {
       const coverWarning = payload.coverUrl === null ? '' : await embedCoverWarning(videoPath, payload.coverUrl)
@@ -180,8 +150,16 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
           await writeFile(nfoPath, payload.content, { encoding: 'utf8', flag: 'wx' })
           return written()
         }
-        if (!payload.overwrite) return readsAsPlexorgNfo(nfoPath) ? EXISTING_TARGET_OUTCOME : FOREIGN_NFO_OUTCOME
-        return await replaceWithBackup(nfoPath, () =>
+        switch (payload.overwrite) {
+          case 'no':
+            return readsAsPlexorgNfo(nfoPath) ? EXISTING_TARGET_OUTCOME : FOREIGN_NFO_OUTCOME
+          case 'own':
+            if (!readsAsPlexorgNfo(nfoPath)) return FOREIGN_NFO_OUTCOME
+            break
+          case 'any':
+            break
+        }
+        return await replaceWithBackup(run.backupDir, nfoPath, () =>
           writeFile(nfoPath, payload.content, { encoding: 'utf8', flag: 'wx' }),
         )
       } catch (error) {
@@ -196,7 +174,7 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
       try {
         const bytes = new Uint8Array(await readFile(await downloadOnce(payload.url)))
         const saved = exists
-          ? await replaceWithBackup(imagePath, () => saveNewFile(imagePath, bytes))
+          ? await replaceWithBackup(run.backupDir, imagePath, () => saveNewFile(imagePath, bytes))
           : await saveNewFile(imagePath, bytes).then(() => written())
         if (saved.status !== 'Written' || !payload.hidden) return saved
         try {
@@ -219,4 +197,37 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
       if (directory) await rm(directory, { recursive: true, force: true })
     },
   }
+}
+
+// The old file is moved aside first; the new one is created without clobbering, so a file that
+// appears in between survives.
+export async function replaceWithBackup(backupDir: string, target: string, create: () => Promise<void>): Promise<WriteOutcome> {
+  const backupPath = backupPathFor(backupDir, target)
+  try {
+    await mkdir(dirname(backupPath), { recursive: true })
+    await moveFileNoClobber(target, backupPath)
+  } catch (error) {
+    return failed(errorMessage(error))
+  }
+  const absentBeforeCreate = !existsSync(target)
+  try {
+    await create()
+  } catch (error) {
+    if (isFileExistsError(error) || error instanceof ArtworkExistsError) {
+      return { status: 'Conflict', reason: `${EXISTING_TARGET_REASON} Pôvodný súbor je v záloze.`, backupPath }
+    }
+    try {
+      // a file at the target that was absent before create is the partial one this attempt wrote
+      if (absentBeforeCreate) await rm(target, { force: true })
+      await moveFileNoClobber(backupPath, target)
+    } catch {
+      return {
+        status: 'Failed',
+        reason: `Zápis zlyhal (${errorMessage(error)}); pôvodný súbor ostal v zálohe: ${backupPath}`,
+        backupPath,
+      }
+    }
+    return failed(errorMessage(error))
+  }
+  return { status: 'Written', reason: WRITTEN_AFTER_BACKUP_REASON, backupPath }
 }

@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export interface TmdbCache {
@@ -42,6 +42,11 @@ export function openTmdbCache(cachePath: string, now: () => number = Date.now): 
   }
 }
 
+/** Removes the cache database with its write-ahead log and shared-memory files, so a corrupt cache can be recreated. */
+export function deleteTmdbCacheFiles(cachePath: string): void {
+  for (const suffix of ['', '-wal', '-shm']) rmSync(`${cachePath}${suffix}`, { force: true })
+}
+
 function openDatabase(cachePath: string, now: () => number): Database {
   let db: Database | undefined
   try {
@@ -54,6 +59,6 @@ function openDatabase(cachePath: string, now: () => number): Database {
   } catch (error) {
     db?.close()
     const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason})`, { cause: error })
+    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason}). Vymaž TMDb cache v Nastaveniach.`, { cause: error })
   }
 }

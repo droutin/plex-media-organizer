@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildPlan, buildTagPlan, computePlan, scanSourceFiles, type ComputePlanInput } from './planBuilder.ts'
+import { buildPlan, buildTagPlan, computePlan, scanSourceFiles, selectedFiles, type ComputePlanInput } from './planBuilder.ts'
 import { loadJsonFixture } from './metadata/fixtures/fixtures.ts'
 import { fakeMetadataEnvironment, matrixMetadata, thronesEpisodeMetadata } from './testing/metadataFakes.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
@@ -638,7 +638,12 @@ describe('buildTagPlan', () => {
         metadataEnvironment: fakeMetadataEnvironment(),
         overwrite: 'none',
         refresh: false,
-        selection: { videos: [episodePath().toUpperCase()], tmdbIds: new Map([[episodePath(), 1399]]) },
+        selection: {
+          videos: [episodePath().toUpperCase()],
+          tmdbIds: new Map([[episodePath(), 1399]]),
+          fullShows: new Set(),
+          fullSeasons: new Set(),
+        },
       })
       expect(rows.filter((row) => row.action === 'WriteNfo').map((row) => row.destination)).toEqual([
         episodePath().replace('.mkv', '.nfo'),
@@ -721,5 +726,24 @@ describe('buildPlan metadata', () => {
       refresh: false,
     })
     expect(rows.map((row) => row.action)).toEqual(['Move', 'WriteNfo'])
+  })
+})
+
+describe('selectedFiles', () => {
+  const file = (name: string, directory = 'C:/Movies/Movie (2000)'): SourceFile => {
+    const extension = name.slice(name.lastIndexOf('.'))
+    return { fullPath: `${directory}/${name}`, directoryName: directory, baseName: name.slice(0, -extension.length), extension, sizeBytes: 1 }
+  }
+  const video = file('Movie (2000).mkv')
+
+  test('keeps sidecars named like the video or continuing its name after a dot or a dash', () => {
+    const sidecars = [file('Movie (2000).nfo'), file('Movie (2000).en.srt'), file('Movie (2000)-poster.jpg')]
+    expect(selectedFiles([video, ...sidecars], [video.fullPath])).toEqual([video, ...sidecars])
+  })
+
+  test('drops a file that only shares the start of the name and other videos', () => {
+    const directorsCut = file("Movie (2000) - Director's Cut.srt")
+    const otherVideo = file("Movie (2000) - Director's Cut.mkv")
+    expect(selectedFiles([video, directorsCut, otherVideo], [video.fullPath])).toEqual([video])
   })
 })

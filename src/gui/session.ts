@@ -18,15 +18,16 @@ import { errorMessages } from '../core/errors.ts'
 import { takeUnfinishedRun, type CrashLog, type UnfinishedRun } from '../core/crashLog.ts'
 import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
 import { scanMovies, scanShows, scanUnmatched } from '../core/library/libraryScan.ts'
-import type { LibraryScanResult, MovieNode, NfoState, ShowNode } from '../core/library/libraryTypes.ts'
+import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode } from '../core/library/libraryTypes.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
+import type { WholeNodes } from '../core/metadata/metadataRows.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
 import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
 import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
-import { openTmdbCache } from '../core/tmdbCache.ts'
+import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
@@ -316,7 +317,15 @@ export class GuiSession {
       return
     }
     if (!configFileExists(this.options.configPath)) throw configMissing()
-    const cache = openTmdbCache((await loadConfig(this.options.configPath)).tmdbCachePath)
+    const { tmdbCachePath } = await loadConfig(this.options.configPath)
+    let cache: TmdbCache
+    try {
+      cache = openTmdbCache(tmdbCachePath)
+    } catch (error) {
+      console.warn('TMDb cache sa nedá otvoriť, maže sa celá.', error)
+      deleteTmdbCacheFiles(tmdbCachePath)
+      return
+    }
     try {
       cache.clear()
     } finally {
@@ -466,7 +475,22 @@ export class GuiSession {
     return {
       videos: known.map((entry) => entry.path),
       tmdbIds: new Map(known.flatMap((entry) => (entry.tmdbId === null ? [] : [[entry.path, entry.tmdbId] as const]))),
+      ...this.wholeNodesOf(new Set(videos.map((video) => video.toLowerCase()))),
     }
+  }
+
+  /** The shows and seasons of the last shows scan whose every episode is among `selected` (lower-case video paths). */
+  private wholeNodesOf(selected: ReadonlySet<string>): WholeNodes {
+    const fullShows = new Set<string>()
+    const fullSeasons = new Set<string>()
+    const allSelected = (episodes: EpisodeNode[]) => episodes.every((episode) => selected.has(episode.videoPath.toLowerCase()))
+    for (const show of okNodes(this.lastScans.shows)) {
+      for (const season of show.seasons) {
+        if (season.episodes.length > 0 && allSelected(season.episodes)) fullSeasons.add(`${show.directory}|${season.season}`)
+      }
+      if (allSelected(show.seasons.flatMap((season) => season.episodes))) fullShows.add(show.directory)
+    }
+    return { fullShows, fullSeasons }
   }
 
   private scannedImages(): Array<{ path: string; present: boolean }> {

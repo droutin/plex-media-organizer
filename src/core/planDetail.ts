@@ -42,7 +42,17 @@ export interface PreviousFileReader {
 /** Whether the row will replace a file that is already there, as opposed to creating one. */
 export function isPlannedOverwrite(row: PlanRow): boolean {
   const { payload } = row
-  return row.status === 'Planned' && (payload?.kind === 'nfo' || payload?.kind === 'artwork') && payload.overwrite
+  if (row.status !== 'Planned') return false
+  switch (payload?.kind) {
+    case 'nfo':
+      return payload.overwrite !== 'no'
+    case 'artwork':
+      return payload.overwrite
+    case 'matroskaTags':
+    case 'mp4Properties':
+    case undefined:
+      return false
+  }
 }
 
 /** Fills in what the planned overwrites in `rows` replace, read through `files`. */

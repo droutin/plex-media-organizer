@@ -75,17 +75,30 @@ export async function applyUndoRow(row: UndoRow): Promise<UndoRow> {
 }
 
 async function restoreFromBackup(row: Extract<UndoRow, { kind: 'restore' }>): Promise<UndoRow> {
-  await rm(row.target, { force: true })
+  const replacedPath = (await pathExists(row.target)) ? `${row.backupPath}.undone-${Date.now()}` : null
+  if (replacedPath !== null) await moveFileNoClobber(row.target, replacedPath)
   try {
     await moveFileNoClobber(row.backupPath, row.target)
   } catch (error) {
-    return {
-      ...row,
-      status: 'Failed',
-      reason: `Pôvodný súbor ostal v zálohe ${row.backupPath}: ${errorText(error)}`,
-    }
+    return { ...row, status: 'Failed', reason: await failedRestoreReason(row, replacedPath, error) }
   }
-  return { ...row, status: 'Restored' }
+  const reason = replacedPath === null ? '' : `Súbor zmenený po behu je uložený ako ${replacedPath}.`
+  return { ...row, status: 'Restored', reason }
+}
+
+async function failedRestoreReason(
+  row: Extract<UndoRow, { kind: 'restore' }>,
+  replacedPath: string | null,
+  error: unknown,
+): Promise<string> {
+  const base = `Pôvodný súbor ostal v zálohe ${row.backupPath}: ${errorText(error)}`
+  if (replacedPath === null) return base
+  try {
+    await moveFileNoClobber(replacedPath, row.target)
+    return base
+  } catch (putBackError) {
+    return `${base}; aktuálny súbor ostal v ${replacedPath} (návrat zlyhal: ${errorText(putBackError)})`
+  }
 }
 
 function errorText(error: unknown): string {

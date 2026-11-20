@@ -9,7 +9,7 @@ import {
 } from '../testing/metadataFakes.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import type { MetadataEnvironment } from './metadataEnvironment.ts'
-import { buildMetadataRows, type MetadataVideo } from './metadataRows.ts'
+import { buildMetadataRows, type MetadataVideo, type WholeNodes } from './metadataRows.ts'
 
 const allOutputs: Partial<ResolvedConfig> = {
   enableOnlineLookup: true,
@@ -66,6 +66,7 @@ function build(
     existing?: string[]
     planned?: string[]
     overwrite?: OverwriteMode
+    wholeNodes?: WholeNodes
   } = {},
 ) {
   const existing = new Set((options.existing ?? []).map((path) => path.toLowerCase()))
@@ -78,6 +79,7 @@ function build(
     destinationExists: (path) => existing.has(path.toLowerCase()),
     plannedTargets,
     overwrite: options.overwrite ?? 'own',
+    wholeNodes: options.wholeNodes,
   })
   return { rows, plannedTargets }
 }
@@ -196,8 +198,8 @@ describe('buildMetadataRows NFO and artwork safety', () => {
   test('marks an NFO refresh as an overwrite and a new NFO as not', () => {
     const nfoOf = (rows: PlanRow[]) => rows.find((entry) => entry.action === 'WriteNfo')?.payload
     const refreshed = build([movieVideo()], { existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows
-    expect(nfoOf(refreshed)).toMatchObject({ kind: 'nfo', overwrite: true })
-    expect(nfoOf(build([movieVideo()]).rows)).toMatchObject({ kind: 'nfo', overwrite: false })
+    expect(nfoOf(refreshed)).toMatchObject({ kind: 'nfo', overwrite: 'own' })
+    expect(nfoOf(build([movieVideo()]).rows)).toMatchObject({ kind: 'nfo', overwrite: 'no' })
   })
 
   test('skips artwork that already exists and records planned targets', () => {
@@ -230,14 +232,14 @@ describe('buildMetadataRows overwrite modes', () => {
     expect(nfoRowOf(rows)).toMatchObject({
       status: 'Planned',
       reason: 'Prepíše sa (pôvodný ide do zálohy).',
-      payload: { kind: 'nfo', overwrite: true },
+      payload: { kind: 'nfo', overwrite: 'any' },
     })
   })
 
   test('own mode refreshes an own nfo and skips a foreign one', () => {
     const own = build([movieVideo()], { overwrite: 'own', existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows
     const foreign = build([movieVideo()], { overwrite: 'own', existing: [nfoPath] }).rows
-    expect(nfoRowOf(own)).toMatchObject({ status: 'Planned', payload: { overwrite: true } })
+    expect(nfoRowOf(own)).toMatchObject({ status: 'Planned', payload: { overwrite: 'own' } })
     expect(nfoRowOf(foreign)).toMatchObject({ status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' })
   })
 
@@ -265,6 +267,53 @@ describe('buildMetadataRows overwrite modes', () => {
     const modes: OverwriteMode[] = ['none', 'own', 'all']
     const statuses = modes.map((overwrite) => nfoRowOf(build([movieVideo()], { overwrite, planned: [nfoPath] }).rows)?.status)
     expect(statuses).toEqual(['Conflict', 'Conflict', 'Conflict'])
+  })
+})
+
+describe('buildMetadataRows regenerating part of a show', () => {
+  const showNfo = `${showFolder}\\tvshow.nfo`
+  const showPoster = `${showFolder}\\poster.jpg`
+  const seasonPoster = `${showFolder}\\season01-poster.jpg`
+  const episodeNfo = `${showFolder}\\Season 01\\Game of Thrones (2011) - S01E01.nfo`
+  const existing = [showNfo, showPoster, seasonPoster, episodeNfo]
+  const rowAt = (rows: PlanRow[], destination: string) => rows.find((row) => row.destination === destination)
+  const regenerate = (wholeNodes: WholeNodes) =>
+    build([episodeVideo(1, 1)], { overwrite: 'all', existing, wholeNodes }).rows
+
+  test('one episode keeps the show files and replaces its own nfo', () => {
+    const rows = regenerate({ fullShows: new Set(), fullSeasons: new Set() })
+    expect(rowAt(rows, showNfo)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+    expect(rowAt(rows, showPoster)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+    expect(rowAt(rows, seasonPoster)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
+    expect(rowAt(rows, episodeNfo)).toMatchObject({ status: 'Planned', payload: { overwrite: 'any' } })
+  })
+
+  test('one episode still creates a show file that is missing', () => {
+    const rows = build([episodeVideo(1, 1)], {
+      overwrite: 'all',
+      existing: [showPoster],
+      wholeNodes: { fullShows: new Set(), fullSeasons: new Set() },
+    }).rows
+    expect(rowAt(rows, showNfo)).toMatchObject({ status: 'Planned', payload: { overwrite: 'no' } })
+  })
+
+  test('a whole season replaces its season poster only', () => {
+    const rows = regenerate({ fullShows: new Set(), fullSeasons: new Set([`${showFolder}|1`]) })
+    expect(rowAt(rows, seasonPoster)).toMatchObject({ status: 'Planned', payload: { overwrite: true } })
+    expect(rowAt(rows, showNfo)).toMatchObject({ status: 'Skipped' })
+    expect(rowAt(rows, showPoster)).toMatchObject({ status: 'Skipped' })
+  })
+
+  test('a whole show replaces its show files and season posters', () => {
+    const rows = regenerate({ fullShows: new Set([showFolder.toUpperCase()]), fullSeasons: new Set([`${showFolder}|1`]) })
+    expect(rowAt(rows, showNfo)).toMatchObject({ status: 'Planned', payload: { overwrite: 'any' } })
+    expect(rowAt(rows, showPoster)).toMatchObject({ status: 'Planned', payload: { overwrite: true } })
+    expect(rowAt(rows, seasonPoster)).toMatchObject({ status: 'Planned', payload: { overwrite: true } })
+  })
+
+  test('without a selection the show files are replaced as before', () => {
+    const rows = build([episodeVideo(1, 1)], { overwrite: 'all', existing }).rows
+    expect(rowAt(rows, showNfo)).toMatchObject({ status: 'Planned', payload: { overwrite: 'any' } })
   })
 })
 

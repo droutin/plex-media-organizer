@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTmdbCache, type TmdbCache } from './tmdbCache.ts'
+import { existsSync } from 'node:fs'
+import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from './tmdbCache.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -87,5 +88,22 @@ describe('openTmdbCache', () => {
     const cachePath = join(dir, 'cache.sqlite')
     await writeFile(cachePath, Buffer.alloc(4096, 0xab))
     expect(() => openTmdbCache(cachePath)).toThrow(`TMDb cache sa nedá otvoriť: ${cachePath}`)
+    expect(() => openTmdbCache(cachePath)).toThrow('Vymaž TMDb cache v Nastaveniach.')
+  })
+
+  test('deleting the cache files lets a corrupt file be opened again', async () => {
+    const cachePath = join(dir, 'cache.sqlite')
+    await writeFile(cachePath, Buffer.alloc(4096, 0xab))
+    await writeFile(`${cachePath}-wal`, 'x')
+    await writeFile(`${cachePath}-shm`, 'x')
+    deleteTmdbCacheFiles(cachePath)
+    expect(existsSync(`${cachePath}-wal`) || existsSync(`${cachePath}-shm`) || existsSync(cachePath)).toBe(false)
+    const cache = openCache(cachePath)
+    cache.set('k', 1)
+    expect(cache.get('k')).toBe(1)
+  })
+
+  test('deleting files that do not exist is a no-op', () => {
+    expect(() => deleteTmdbCacheFiles(join(dir, 'nothing.sqlite'))).not.toThrow()
   })
 })

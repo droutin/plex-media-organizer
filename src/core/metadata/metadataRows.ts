@@ -2,7 +2,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
 import type { SourceFile } from '../parseTvEpisode.ts'
 import type { MetadataPayload, NfoPayload, OverwriteMode, PlanRow, RunMode } from '../types.ts'
-import { coverImageUrl, movieArtworkTargets, showArtworkTargets, type ArtworkTarget } from './artwork.ts'
+import { coverImageUrl, movieArtworkTargets, seasonPosterFileName, showArtworkTargets, type ArtworkTarget } from './artwork.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { buildEpisodeNfo, buildMovieNfo, buildTvShowNfo, TVSHOW_NFO_FILE } from './kodiNfo.ts'
 import { buildMatroskaTagsXml } from './matroskaTags.ts'
@@ -19,6 +19,14 @@ export interface MetadataVideo {
   metadata: MediaMetadata
 }
 
+/** The show folders and seasons whose every scanned episode a library selection holds; show-level files are replaced only for these. */
+export interface WholeNodes {
+  /** Show directories. */
+  fullShows: ReadonlySet<string>
+  /** `${showDirectory}|${season}` keys. */
+  fullSeasons: ReadonlySet<string>
+}
+
 export interface MetadataRowsInput {
   videos: MetadataVideo[]
   config: ResolvedConfig
@@ -27,6 +35,8 @@ export interface MetadataRowsInput {
   destinationExists: (path: string) => boolean
   plannedTargets: Set<string>
   overwrite: OverwriteMode
+  /** Set when the videos are a selection of a library; without it show-level files follow `overwrite` as is. */
+  wholeNodes?: WholeNodes
 }
 
 type RowDraft = Omit<PlanRow, 'runId' | 'timestamp' | 'mode'> & { payload: MetadataPayload }
@@ -36,6 +46,8 @@ interface ArtworkFolder {
   video: MetadataVideo
   videos: MetadataVideo[]
   targets: ArtworkTarget[]
+  /** Seasons of the show whose posters are among the targets; empty for a movie folder. */
+  seasons: number[]
 }
 
 const MATROSKA_EXTENSIONS: ReadonlySet<string> = new Set(['.mkv'])
@@ -101,6 +113,7 @@ function nfoDraft(
   source: string,
   nfoPath: string,
   payload: NfoPayload,
+  mode: OverwriteMode,
 ): RowDraft {
   const base = {
     action: 'WriteNfo' as const,
@@ -121,17 +134,27 @@ function nfoDraft(
     return { ...base, status: 'Planned', reason: 'Kodi/Plex NFO.' }
   }
   const isOwn = input.environment.isPlexorgNfo(nfoPath)
-  switch (input.overwrite) {
+  switch (mode) {
     case 'none':
       return { ...base, status: 'Skipped', reason: 'Už existuje.' }
     case 'own':
       if (!isOwn) return { ...base, status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' }
       input.plannedTargets.add(key)
-      return { ...base, payload: { ...payload, overwrite: true }, status: 'Planned', reason: 'Obnoví .nfo od plexorg.' }
+      return { ...base, payload: { ...payload, overwrite: 'own' }, status: 'Planned', reason: 'Obnoví .nfo od plexorg.' }
     case 'all':
       input.plannedTargets.add(key)
-      return { ...base, payload: { ...payload, overwrite: true }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
+      return { ...base, payload: { ...payload, overwrite: 'any' }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
   }
+}
+
+/** The mode for a file shared by a whole show (`season` null) or season; a selection that is not the whole node never replaces it. */
+function showWideMode(input: MetadataRowsInput, showDirectory: string, season: number | null): OverwriteMode {
+  const { overwrite, wholeNodes } = input
+  if (overwrite !== 'all' || wholeNodes === undefined) return overwrite
+  const [nodes, key] =
+    season === null ? [wholeNodes.fullShows, showDirectory] : [wholeNodes.fullSeasons, `${showDirectory}|${season}`]
+  const wanted = key.toLowerCase()
+  return [...nodes].some((node) => node.toLowerCase() === wanted) ? 'all' : 'none'
 }
 
 function videoNfoPath(video: MetadataVideo): string {
@@ -145,7 +168,15 @@ function nfoRows(input: MetadataRowsInput): RowDraft[] {
     const nfoPath = videoNfoPath(video)
     const content = video.metadata.kind === 'movie' ? buildMovieNfo(video.metadata) : buildEpisodeNfo(video.metadata)
     videoDrafts.push(
-      nfoDraft(input, video, [video], video.source.fullPath, nfoPath, { kind: 'nfo', content, videoPath: video.targetPath, overwrite: false }),
+      nfoDraft(
+        input,
+        video,
+        [video],
+        video.source.fullPath,
+        nfoPath,
+        { kind: 'nfo', content, videoPath: video.targetPath, overwrite: 'no' },
+        input.overwrite,
+      ),
     )
     if (video.metadata.kind === 'episode' && video.showDirectory !== null) {
       const key = video.showDirectory.toLowerCase()
@@ -155,12 +186,15 @@ function nfoRows(input: MetadataRowsInput): RowDraft[] {
     }
   }
   const showDrafts = [...shows.values()].map(({ directory, video, videos, show }) =>
-    nfoDraft(input, video, videos, directory, join(directory, TVSHOW_NFO_FILE), {
-      kind: 'nfo',
-      content: buildTvShowNfo(show),
-      videoPath: null,
-      overwrite: false,
-    }),
+    nfoDraft(
+      input,
+      video,
+      videos,
+      directory,
+      join(directory, TVSHOW_NFO_FILE),
+      { kind: 'nfo', content: buildTvShowNfo(show), videoPath: null, overwrite: 'no' },
+      showWideMode(input, directory, null),
+    ),
   )
   return [...videoDrafts, ...showDrafts]
 }
@@ -179,14 +213,15 @@ function artworkFolders(videos: MetadataVideo[]): ArtworkFolder[] {
       const directory = dirname(video.targetPath)
       const key = directory.toLowerCase()
       const folder = folders.get(key)
-      if (folder === undefined) folders.set(key, { directory, video, videos: [video], targets: movieArtworkTargets(video.metadata) })
+      if (folder === undefined) folders.set(key, { directory, video, videos: [video], targets: movieArtworkTargets(video.metadata), seasons: [] })
       else folder.videos.push(video)
     } else if (video.showDirectory !== null) {
       const key = video.showDirectory.toLowerCase()
       const folder = folders.get(key)
       if (folder === undefined) {
-        const targets = showArtworkTargets(video.metadata.show, seasonsByShow.get(key) ?? [])
-        folders.set(key, { directory: video.showDirectory, video, videos: [video], targets })
+        const seasons = seasonsByShow.get(key) ?? []
+        const targets = showArtworkTargets(video.metadata.show, seasons)
+        folders.set(key, { directory: video.showDirectory, video, videos: [video], targets, seasons })
       } else folder.videos.push(video)
     }
   }
@@ -194,7 +229,7 @@ function artworkFolders(videos: MetadataVideo[]): ArtworkFolder[] {
 }
 
 function artworkRows(input: MetadataRowsInput): RowDraft[] {
-  return artworkFolders(input.videos).flatMap(({ directory, video, videos, targets }) =>
+  return artworkFolders(input.videos).flatMap(({ directory, video, videos, targets, seasons }) =>
     targets.map((target): RowDraft => {
       const destination = join(directory, target.fileName)
       const key = destination.toLowerCase()
@@ -212,11 +247,23 @@ function artworkRows(input: MetadataRowsInput): RowDraft[] {
         input.plannedTargets.add(key)
         return { ...base, status: 'Planned', reason: `Obrázok z TMDb: ${target.fileName}` }
       }
-      if (input.overwrite !== 'all') return { ...base, status: 'Skipped', reason: 'Už existuje.' }
+      if (artworkMode(input, video, directory, seasons, target) !== 'all') return { ...base, status: 'Skipped', reason: 'Už existuje.' }
       input.plannedTargets.add(key)
       return { ...base, payload: { ...base.payload, overwrite: true }, status: 'Planned', reason: OVERWRITE_ALL_REASON }
     }),
   )
+}
+
+function artworkMode(
+  input: MetadataRowsInput,
+  video: MetadataVideo,
+  directory: string,
+  seasons: number[],
+  target: ArtworkTarget,
+): OverwriteMode {
+  if (video.metadata.kind === 'movie') return input.overwrite
+  const season = seasons.find((candidate) => seasonPosterFileName(candidate) === target.fileName)
+  return showWideMode(input, directory, season ?? null)
 }
 
 export function buildMetadataRows(input: MetadataRowsInput): PlanRow[] {

@@ -118,11 +118,38 @@ export const TmdbSeasonSchema = z.object({
   ),
 })
 
+export const TmdbMovieResultsSchema = z.array(
+  z.object({ id: z.number(), title: z.string(), releaseYear: z.number().nullable() }),
+)
+
+export const TmdbTvResultsSchema = z.array(
+  z.object({ id: z.number(), name: z.string(), originalName: z.string(), firstAirYear: z.number().nullable() }),
+)
+
+export type TmdbMovieResult = z.output<typeof TmdbMovieResultsSchema>[number]
+export type TmdbTvResult = z.output<typeof TmdbTvResultsSchema>[number]
 export type TmdbMovieDetails = z.output<typeof TmdbMovieDetailsSchema>
 export type TmdbTvDetails = z.output<typeof TmdbTvDetailsSchema>
 export type TmdbSeason = z.output<typeof TmdbSeasonSchema>
 export type TmdbCastMember = z.output<typeof CastSchema>
 export type TmdbCrewMember = z.output<typeof CrewSchema>
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+// Cached details passed their schema when fetched and the cache file is the app's own, so only the identifying fields are checked.
+export function isTmdbMovieDetails(value: unknown): value is TmdbMovieDetails {
+  return isRecord(value) && typeof value.id === 'number' && typeof value.title === 'string' && Array.isArray(value.genres)
+}
+
+export function isTmdbTvDetails(value: unknown): value is TmdbTvDetails {
+  return isRecord(value) && typeof value.id === 'number' && typeof value.name === 'string' && Array.isArray(value.seasons)
+}
+
+export function isTmdbSeason(value: unknown): value is TmdbSeason {
+  return isRecord(value) && typeof value.season_number === 'number' && Array.isArray(value.episodes)
+}
 
 const EPISODE_PLACEHOLDER_PATTERN = /^Episode\s+\d+$/i
 
