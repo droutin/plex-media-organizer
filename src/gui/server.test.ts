@@ -43,6 +43,7 @@ afterEach(async () => {
 })
 
 const configPath = () => join(dir, 'organizer.config.json')
+const ALL_OUTPUTS = { nfo: true, artwork: true, tags: true }
 
 function draft(overrides: Partial<ConfigDraft> = {}): ConfigDraft {
   return {
@@ -458,7 +459,7 @@ describe('library', () => {
   test('library plan with a path outside the scan is 400', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
-    const request = { videos: [join(dir, 'inbox', MOVIES[0] ?? '')], overwrite: 'none', refresh: false }
+    const request = { videos: [join(dir, 'inbox', MOVIES[0] ?? '')], overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS }
 
     const response = await call(handler, '/api/library/plan', post('/api/library/plan', request))
 
@@ -470,16 +471,27 @@ describe('library', () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
 
-    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { videos: [video()], overwrite: 'own', refresh: false }))
+    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { videos: [video()], overwrite: 'own', refresh: false, outputs: ALL_OUTPUTS }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'bad-request' })
   })
 
+  test('library plan with no output chosen is 400', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+    const outputs = { nfo: false, artwork: false, tags: false }
+
+    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { videos: [video()], overwrite: 'none', refresh: false, outputs }))
+
+    expect(response.status).toBe(400)
+    expect(await errorOf(response)).toMatchObject({ code: 'bad-request', message: expect.stringContaining('Vyber aspoň jeden výstup.') })
+  })
+
   test('library plan streams the plan of a scanned video and answers tag-not-configured without metadata output', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
-    const request = { videos: [video()], overwrite: 'none', refresh: false }
+    const request = { videos: [video()], overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS }
 
     const refused = await call(handler, '/api/library/plan', post('/api/library/plan', request))
     await saveConfigDraft(configPath(), draft({ writeNfo: true }))

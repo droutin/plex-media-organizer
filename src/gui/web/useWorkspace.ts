@@ -5,7 +5,7 @@ import type { PlanItem } from '../../core/planItems.ts'
 import { ApiError, closePlan, fetchPlanItems, scanLibrary, startInboxPlan, startLibraryPlan, streamError } from './api.ts'
 import { startSequence, tabsTouchedBy, type Tab, type TabStatus } from './flow.ts'
 import { moviesView, showsView, type LibraryView } from './libraryRows.ts'
-import type { LibraryPlanRequest } from '../protocol.ts'
+import type { LibraryPlanRequest, PlanOutputs } from '../protocol.ts'
 
 export type PlanProgress = { done: number; total: number } | null
 
@@ -39,6 +39,7 @@ const loadUnmatched = () => scanLibrary('unmatched')
 export function useWorkspace(onError: (error: unknown) => void) {
   const [inbox, setInbox] = useState<InboxState>({ kind: 'planning', progress: null })
   const [libraryPlan, setLibraryPlan] = useState<LibraryPlanState | null>(null)
+  const [lastOutputs, setLastOutputs] = useState<PlanOutputs | null>(null)
   const movies = useScan(loadMovies, moviesView)
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
@@ -84,6 +85,7 @@ export function useWorkspace(onError: (error: unknown) => void) {
 
   const planLibrary = useCallback(
     (tab: LibraryPlanState['tab'], request: LibraryPlanRequest) => {
+      setLastOutputs(request.outputs)
       setLibraryPlan({ tab, overwrite: request.overwrite, plan: { kind: 'planning', progress: null } })
       startLibraryPlan(request, (event) => {
         switch (event.type) {
@@ -139,7 +141,7 @@ export function useWorkspace(onError: (error: unknown) => void) {
     [planInbox, rescan, onError],
   )
 
-  return { inbox, movies: movies.state, shows: shows.state, unmatched: unmatched.state, libraryPlan, rescan, start, planInbox, planLibrary, cancelLibraryPlan, refreshAfter }
+  return { inbox, movies: movies.state, shows: shows.state, unmatched: unmatched.state, libraryPlan, lastOutputs, rescan, start, planInbox, planLibrary, cancelLibraryPlan, refreshAfter }
 }
 
 export function tabStatusOf(tab: Tab, workspace: Pick<Workspace, 'inbox' | 'movies' | 'shows' | 'unmatched'>): TabStatus {

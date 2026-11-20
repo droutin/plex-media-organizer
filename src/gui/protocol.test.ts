@@ -122,10 +122,20 @@ describe('request schemas', () => {
   })
 
   test('libraryPlanRequestSchema accepts none and all and rejects own', () => {
-    const request = { videos: ['a.mkv'], refresh: false }
+    const request = { videos: ['a.mkv'], refresh: false, outputs: { nfo: true, artwork: true, tags: true } }
     expect(libraryPlanRequestSchema.safeParse({ ...request, overwrite: 'none' }).success).toBe(true)
     expect(libraryPlanRequestSchema.safeParse({ ...request, overwrite: 'all' }).success).toBe(true)
     expect(libraryPlanRequestSchema.safeParse({ ...request, overwrite: 'own' }).success).toBe(false)
+  })
+
+  test('libraryPlanRequestSchema requires outputs with at least one chosen', () => {
+    const request = { videos: ['a.mkv'], refresh: false, overwrite: 'none' }
+    const none = { nfo: false, artwork: false, tags: false }
+    expect(libraryPlanRequestSchema.safeParse(request).success).toBe(false)
+    expect(libraryPlanRequestSchema.safeParse({ ...request, outputs: { ...none, tags: true } }).success).toBe(true)
+    const refused = libraryPlanRequestSchema.safeParse({ ...request, outputs: none })
+    expect(refused.success).toBe(false)
+    expect(refused.error?.issues[0]?.message).toBe('Vyber aspoň jeden výstup.')
   })
 })
 

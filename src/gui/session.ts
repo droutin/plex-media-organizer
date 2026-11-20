@@ -140,6 +140,7 @@ export class GuiSession {
     await this.buildPlan(
       'inbox',
       'Apply',
+      (saved) => saved,
       (config, runId, timestamp, onProgress) =>
         loadPlan(config, 'Apply', runId, timestamp, { ...this.options.planOptions, onProgress }, request.refresh),
       emit,
@@ -152,6 +153,12 @@ export class GuiSession {
     await this.buildPlan(
       'library',
       'Tag',
+      (saved) => ({
+        ...saved,
+        writeNfo: saved.writeNfo && request.outputs.nfo,
+        downloadArtwork: saved.downloadArtwork && request.outputs.artwork,
+        writeFileTags: saved.writeFileTags && request.outputs.tags,
+      }),
       async (config, runId, timestamp, onProgress) => {
         assertTagConfigured(config)
         return buildTagPlan(config, runId, timestamp, {
@@ -374,6 +381,7 @@ export class GuiSession {
   private async buildPlan(
     slot: PlanSlot,
     mode: RunMode,
+    configFor: (saved: ResolvedConfig) => ResolvedConfig,
     build: (
       config: ResolvedConfig,
       runId: string,
@@ -391,7 +399,7 @@ export class GuiSession {
 
     let plan: Plan
     try {
-      const config = await loadConfig(this.options.configPath)
+      const config = configFor(await loadConfig(this.options.configPath))
       const runId = makeRunId(new Date())
       const timestamp = new Date().toISOString()
       const rows = await build(config, runId, timestamp, ({ done, total }) => send({ type: 'progress', done, total }))

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
-import type { LibraryPlanRequest } from '../../protocol.ts'
+import type { LibraryPlanRequest, PlanOutputs } from '../../protocol.ts'
 import { NfoChip } from '../components/NfoChip.tsx'
 import { PlanConfirmBody } from '../components/PlanConfirmBody.tsx'
+import { OutputsModal } from './OutputsModal.tsx'
 import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { PosterThumb } from '../components/PosterThumb.tsx'
 import { ScanWarnings } from '../components/ScanWarnings.tsx'
@@ -21,6 +22,8 @@ export interface LibraryTabProps {
   tab: LibraryPlanState['tab']
   scan: ScanState<LibraryView>
   libraryPlan: LibraryPlanState | null
+  /** The outputs chosen for the previous library plan in this session. */
+  lastOutputs: PlanOutputs | null
   onPlan: (request: LibraryPlanRequest) => void
   onCancelPlan: () => void
   onRescan: () => void
@@ -28,7 +31,7 @@ export interface LibraryTabProps {
   onError: (error: unknown) => void
 }
 
-export function LibraryTab({ tab, scan, libraryPlan, onPlan, onCancelPlan, onRescan, onRunFinished, onError }: LibraryTabProps) {
+export function LibraryTab({ tab, scan, libraryPlan, lastOutputs, onPlan, onCancelPlan, onRescan, onRunFinished, onError }: LibraryTabProps) {
   const [excludedSources, setExcludedSources] = useState<string[] | null>(null)
   const ownPlan = libraryPlan?.tab === tab ? libraryPlan : null
 
@@ -87,7 +90,9 @@ export function LibraryTab({ tab, scan, libraryPlan, onPlan, onCancelPlan, onRes
           view={scan.view}
           warnings={scan.warnings}
           blockedBy={libraryPlan === null ? null : libraryPlan.tab}
+          lastOutputs={lastOutputs}
           onPlan={onPlan}
+          onError={onError}
         />
       )
   }
@@ -98,17 +103,22 @@ function LibraryScan({
   view,
   warnings,
   blockedBy,
+  lastOutputs,
   onPlan,
+  onError,
 }: {
   tab: LibraryPlanState['tab']
   view: LibraryView
   warnings: Array<{ path: string; reason: string }>
   /** The tab whose library plan is open; the session holds one at a time. */
   blockedBy: LibraryPlanState['tab'] | null
+  lastOutputs: PlanOutputs | null
   onPlan: (request: LibraryPlanRequest) => void
+  onError: (error: unknown) => void
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [infoId, setInfoId] = useState<string | null>(null)
+  const [asking, setAsking] = useState<Pick<LibraryPlanRequest, 'overwrite' | 'refresh'> | null>(null)
   const loadImage = useImageCache(view)
   const info = infoId === null ? undefined : view.infos.get(infoId)
   const disabled = selected.size === 0 || blockedBy !== null
@@ -125,7 +135,7 @@ function LibraryScan({
           type="button"
           disabled={disabled}
           title="Prepíše aj existujúce NFO a obrázky, pôvodné uloží do zálohy."
-          onClick={() => onPlan({ videos, overwrite: 'all', refresh: true })}
+          onClick={() => setAsking({ overwrite: 'all', refresh: true })}
         >
           Pregenerovať
         </button>
@@ -134,7 +144,7 @@ function LibraryScan({
           className="primary"
           disabled={disabled}
           title="Doplní len chýbajúce NFO a obrázky."
-          onClick={() => onPlan({ videos, overwrite: 'none', refresh: false })}
+          onClick={() => setAsking({ overwrite: 'none', refresh: false })}
         >
           Doplniť chýbajúce
         </button>
@@ -156,6 +166,18 @@ function LibraryScan({
         />
         <InfoBox info={info} />
       </div>
+      {asking !== null && (
+        <OutputsModal
+          action={asking.overwrite === 'all' ? 'Pregenerovať' : 'Doplniť chýbajúce'}
+          last={lastOutputs}
+          onConfirm={(outputs) => {
+            setAsking(null)
+            onPlan({ videos, ...asking, outputs })
+          }}
+          onCancel={() => setAsking(null)}
+          onError={onError}
+        />
+      )}
     </section>
   )
 }

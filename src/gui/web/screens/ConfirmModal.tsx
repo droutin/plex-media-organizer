@@ -3,15 +3,15 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 export interface ConfirmModalProps {
   title: string
   confirmLabel: string
+  confirmDisabled?: boolean
   children: ReactNode
   onConfirm: () => void
   onCancel: () => void
 }
 
 /** Zrušiť leads and the named action trails, as in a macOS alert; focus starts on Zrušiť so a stray Enter never confirms. */
-export function ConfirmModal({ title, confirmLabel, children, onConfirm, onCancel }: ConfirmModalProps) {
-  const confirmRef = useRef<HTMLButtonElement>(null)
-  const cancelRef = useRef<HTMLButtonElement>(null)
+export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, children, onConfirm, onCancel }: ConfirmModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
@@ -23,17 +23,20 @@ export function ConfirmModal({ title, confirmLabel, children, onConfirm, onCance
 
   function keepFocusInside(event: KeyboardEvent) {
     if (event.key !== 'Tab') return
-    const wrapFrom = event.shiftKey ? cancelRef.current : confirmRef.current
-    const wrapTo = event.shiftKey ? confirmRef.current : cancelRef.current
+    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? []
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const wrapFrom = event.shiftKey ? first : last
     if (document.activeElement !== wrapFrom) return
     event.preventDefault()
-    wrapTo?.focus()
+    ;(event.shiftKey ? last : first)?.focus()
   }
 
   return (
     <div className="modal-backdrop">
       <div
         className="modal card"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
@@ -42,10 +45,10 @@ export function ConfirmModal({ title, confirmLabel, children, onConfirm, onCance
         <h2 id="confirm-title">{title}</h2>
         <div className="modal-body">{children}</div>
         <div className="actions">
-          <button type="button" ref={cancelRef} autoFocus onClick={onCancel}>
+          <button type="button" autoFocus onClick={onCancel}>
             Zrušiť
           </button>
-          <button type="button" className="primary" ref={confirmRef} onClick={onConfirm}>
+          <button type="button" className="primary" disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

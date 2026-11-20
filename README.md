@@ -182,6 +182,8 @@ prechod je iba lokálny, číta `.nfo` a obrázky na disku a TMDb nevolá.
   to, čo chýba) alebo `Pregenerovať` (všetko nanovo s čerstvými dátami z
   TMDb). Ak existujúce `.nfo` obsahuje TMDb id, použije sa namiesto hľadania
   podľa názvu.
+- Pred plánom sa opýta, čo zapísať: NFO, obrázky alebo tagy. Výstup vypnutý v
+  nastaveniach je neaktívny a plán obsahuje len zvolené výstupy.
 - Pred zápisom ukáže plán. Po kliknutí na položku vidno, čo sa zmení: rozdiel
   v `.nfo` po riadkoch a starý obrázok vedľa nového. Zápis sa spustí až po
   potvrdení.

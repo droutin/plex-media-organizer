@@ -140,10 +140,17 @@ const GUI_OVERWRITE_MODES = ['none', 'all'] as const satisfies readonly Overwrit
 
 export const planRequestSchema = z.object({ refresh: z.boolean() })
 
+/** Which outputs a library plan writes: NFO files, images, and tags inside the video files. */
+const planOutputsSchema = z
+  .object({ nfo: z.boolean(), artwork: z.boolean(), tags: z.boolean() })
+  .refine((outputs) => outputs.nfo || outputs.artwork || outputs.tags, { message: 'Vyber aspoň jeden výstup.' })
+export type PlanOutputs = z.infer<typeof planOutputsSchema>
+
 export const libraryPlanRequestSchema = z.object({
   videos: z.array(z.string()),
   overwrite: z.enum(GUI_OVERWRITE_MODES),
   refresh: z.boolean(),
+  outputs: planOutputsSchema,
 })
 export type LibraryPlanRequest = z.infer<typeof libraryPlanRequestSchema>
 

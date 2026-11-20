@@ -637,7 +637,8 @@ describe('library flow', () => {
   const NO_REFRESH = { refresh: false }
   const nothing = () => undefined
 
-  const libraryPlan = (videos: string[]): LibraryPlanRequest => ({ videos, overwrite: 'none', refresh: false })
+  const ALL_OUTPUTS = { nfo: true, artwork: true, tags: true }
+  const libraryPlan = (videos: string[]): LibraryPlanRequest => ({ videos, overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS })
 
   function matrixClient(overrides: Partial<TmdbClient> = {}): TmdbClient {
     return fakeTmdbClient({
@@ -735,7 +736,7 @@ describe('library flow', () => {
     await writeFile(poster, 'old image')
     expect(() => target.imageFile(poster)).toThrow(expect.objectContaining({ code: 'unknown-source' }))
 
-    await target.buildLibraryPlan({ videos: [MATRIX_VIDEO()], overwrite: 'all', refresh: false }, nothing)
+    await target.buildLibraryPlan({ videos: [MATRIX_VIDEO()], overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
 
     expect(target.imageFile(poster)).toEqual({ path: poster, contentType: 'image/jpeg' })
     expect(target.planDetail('library', MATRIX_VIDEO()).artwork.find((image) => image.destination === poster)?.previousPath).toBe(poster)
@@ -809,7 +810,7 @@ describe('library flow', () => {
     }
 
     const regenerate = (target: GuiSession, videos: string[]) =>
-      target.buildLibraryPlan({ videos, overwrite: 'all', refresh: false }, nothing)
+      target.buildLibraryPlan({ videos, overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
 
     const showWideRows = (target: GuiSession) => {
       const detail = target.planDetail('library', episode(1))
@@ -844,6 +845,35 @@ describe('library flow', () => {
 
     await expect(rejection).rejects.toBeInstanceOf(SessionError)
     await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
+  })
+
+  describe('choosing the outputs of a library plan', () => {
+    const everythingOn = { writeNfo: true, downloadArtwork: true, writeFileTags: true }
+
+    test('regenerate with only nfo plans no artwork or tag rows', async () => {
+      const target = await librarySession({ config: everythingOn })
+      await target.scanLibrary('movies')
+
+      await target.buildLibraryPlan({ ...libraryPlan([MATRIX_VIDEO()]), overwrite: 'all', outputs: { nfo: true, artwork: false, tags: false } }, nothing)
+      const only = target.planDetail('library', MATRIX_VIDEO())
+      await target.buildLibraryPlan({ ...libraryPlan([MATRIX_VIDEO()]), overwrite: 'all' }, nothing)
+      const all = target.planDetail('library', MATRIX_VIDEO())
+
+      expect(only.nfos).toHaveLength(1)
+      expect(only.artwork).toEqual([])
+      expect(only.tags).toBeNull()
+      expect(all.artwork.length).toBeGreaterThan(0)
+      expect(all.tags).not.toBeNull()
+    })
+
+    test('all chosen outputs off in the settings is tag-not-configured', async () => {
+      const target = await librarySession({ config: { ...everythingOn, writeNfo: false } })
+      await target.scanLibrary('movies')
+
+      const rejection = target.buildLibraryPlan({ ...libraryPlan([MATRIX_VIDEO()]), outputs: { nfo: true, artwork: false, tags: false } }, nothing)
+
+      await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
+    })
   })
 
   test('saveConfig closes both plans', async () => {

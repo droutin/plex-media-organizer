@@ -149,6 +149,7 @@ export function App() {
             tab={tab}
             scan={workspace[tab]}
             libraryPlan={workspace.libraryPlan}
+            lastOutputs={workspace.lastOutputs}
             onPlan={(request) => workspace.planLibrary(tab, request)}
             onCancelPlan={() => void workspace.cancelLibraryPlan()}
             onRescan={workspace.rescan[tab]}
