@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { backupPathFor, hasErrorCode, isUnderPath, moveFileNoClobber, samePath, shouldCopyInsteadOfLink, stripTrailingSep } from './paths.ts'
+import { join, parse } from 'node:path'
+import { backupPathFor, ensureDirectory, hasErrorCode, isUnderPath, moveFileNoClobber, samePath, shouldCopyInsteadOfLink, stripTrailingSep } from './paths.ts'
 
 describe('stripTrailingSep', () => {
   test('removes trailing backslashes and slashes', () => {
@@ -145,5 +145,24 @@ describe('shouldCopyInsteadOfLink', () => {
 
   test('a value that is not an error is a real failure', () => {
     expect(shouldCopyInsteadOfLink('EPERM')).toBe(false)
+  })
+})
+
+describe('ensureDirectory', () => {
+  // Bun on Windows throws EPERM for mkdir(recursive) on a drive root that exists.
+  test('an existing drive root is accepted', () => {
+    const root = parse(tmpdir()).root
+    expect(() => ensureDirectory(root)).not.toThrow()
+  })
+
+  test('a missing folder is created with its parents', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plexorg-ensure-'))
+    try {
+      const nested = join(dir, 'a', 'b')
+      ensureDirectory(nested)
+      expect(existsSync(nested)).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

@@ -1,7 +1,7 @@
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { formatWithOptions } from 'node:util'
-import { hasErrorCode } from './paths.ts'
+import { ensureDirectory, hasErrorCode } from './paths.ts'
 import { unfinishedRunSchema, type CrashLogRun, type UnfinishedRun } from './unfinishedRun.ts'
 
 export const CRASH_LOG_FILE = 'plexorg-errors.log'
@@ -46,7 +46,7 @@ export function createCrashLog(
 
   function write(level: CrashLogLevel, text: string): void {
     attempt(() => {
-      mkdirSync(dir, { recursive: true })
+      ensureDirectory(dir)
       appendFileSync(join(dir, CRASH_LOG_FILE), `${formatLocalTime(now())} ${level} ${text}\n`, 'utf8')
     })
   }
@@ -61,7 +61,7 @@ export function createCrashLog(
       current = { run, done: 0 }
       const marker: UnfinishedRun = { ...run, startedAt: now().toISOString() }
       attempt(() => {
-        mkdirSync(dir, { recursive: true })
+        ensureDirectory(dir)
         writeFileSync(join(dir, UNFINISHED_RUN_FILE), JSON.stringify(marker), 'utf8')
       })
       write('INFO', `Beh začal: ${run.label}, ${run.total} krokov, log ${run.logPath}`)

@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { ensureDirectory } from './paths.ts'
 import type { PlanRow } from './types.ts'
 
 const CSV_COLUMNS = [
@@ -156,7 +157,7 @@ export function parseCsvLog(text: string): PlanRow[] {
 }
 
 export async function saveRunLog(logsPath: string, fileName: string, rows: PlanRow[]): Promise<string> {
-  await mkdir(logsPath, { recursive: true })
+  ensureDirectory(logsPath)
   const fullPath = join(logsPath, fileName)
   await writeFile(fullPath, writeCsvLog(rows), 'utf8')
   return fullPath

@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
-import { mkdirSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { ensureDirectory } from './paths.ts'
 
 export interface TmdbCache {
   get(key: string): unknown | undefined
@@ -50,7 +51,7 @@ export function deleteTmdbCacheFiles(cachePath: string): void {
 function openDatabase(cachePath: string, now: () => number): Database {
   let db: Database | undefined
   try {
-    mkdirSync(dirname(cachePath), { recursive: true })
+    ensureDirectory(dirname(cachePath))
     db = new Database(cachePath, { create: true })
     db.run('PRAGMA journal_mode = WAL')
     db.run('CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, value TEXT NOT NULL, saved_at INTEGER NOT NULL)')
@@ -59,6 +60,6 @@ function openDatabase(cachePath: string, now: () => number): Database {
   } catch (error) {
     db?.close()
     const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason}). Vymaž súbor cache alebo v GUI použi Nastavenia › Vymazať TMDb cache.`, { cause: error })
+    throw new Error(`TMDb cache sa nedá otvoriť: ${cachePath} (${reason}). Skontroluj tmdbCachePath v konfigurácii; poškodený súbor vymaž alebo v GUI použi Nastavenia › Vymazať TMDb cache.`, { cause: error })
   }
 }

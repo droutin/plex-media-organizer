@@ -1,4 +1,4 @@
-import { constants } from 'node:fs'
+import { constants, existsSync, mkdirSync } from 'node:fs'
 import { access, copyFile, link, rm } from 'node:fs/promises'
 import { join, parse, sep } from 'node:path'
 
@@ -81,4 +81,9 @@ export function backupPathFor(backupDir: string, target: string): string {
   const { root } = parse(target)
   const rootFolders = root.replace(':', '').replace(/^[\\/]+|[\\/]+$/g, '')
   return join(backupDir, rootFolders, target.slice(root.length))
+}
+
+/** Creates a folder and its parents; an existing folder, a drive root included, is left alone (Bun throws EPERM for mkdir on a root). */
+export function ensureDirectory(dir: string): void {
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
 }
