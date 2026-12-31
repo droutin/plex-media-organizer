@@ -3,6 +3,8 @@ import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
 import {
   canExclude,
+  librarySubtitle,
+  missingImagesSentence,
   columnCountLabel,
   episodeSubtitle,
   leftBehindText,
@@ -421,5 +423,26 @@ describe('panel sentences', () => {
     ['what a finished run left', leftBehindText(1, 1, 'library'), 'Bez zmeny ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
   ])('speaks of unchanged videos in the library, never of the source folder: %s', (_, text, sentence) => {
     expect(text).toBe(sentence)
+  })
+})
+
+describe('library texts', () => {
+  test.each([
+    ['movies', 24, 1, '24 filmov, vybrané 1 video'],
+    ['shows', 9, 19, '9 seriálov, vybraných 19 videí'],
+    ['shows', 2, 3, '2 seriály, vybrané 3 videá'],
+    ['movies', 1, 0, '1 film'],
+  ] as const)('the subtitle of %s counts %i titles and %i selected videos', (tab, titles, selected, text) => {
+    expect(librarySubtitle(tab, titles, selected)).toBe(text)
+  })
+
+  const art = (noun: string, fileName: string, present = false) => ({ noun, image: { fileName, present } })
+
+  test.each([
+    [[art('pozadie', 'fanart.jpg'), art('plagát', 'poster.jpg', true)], 'Chýba pozadie fanart.jpg. Stiahne ho Doplniť chýbajúce.'],
+    [[art('pozadie', 'fanart.jpg'), art('plagát', 'poster.jpg')], 'Chýbajú obrázky fanart.jpg a poster.jpg. Stiahne ich Doplniť chýbajúce.'],
+    [[art('plagát', 'poster.jpg', true)], ''],
+  ])('warns about the missing images', (images, text) => {
+    expect(missingImagesSentence(images)).toBe(text)
   })
 })

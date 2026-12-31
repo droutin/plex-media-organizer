@@ -165,7 +165,7 @@ export function videoCountLabel(count: number): string {
 /** "6 z 12 videí", "2 zo 4 titulov". */
 export function outOfLabel(done: number, total: number, noun: 'video' | 'title'): string {
   const [one, many] = noun === 'video' ? ['videa', 'videí'] : ['titulu', 'titulov']
-  return `${done} ${startsWithSibilant(total) ? 'zo' : 'z'} ${total} ${total === 1 ? one : many}`
+  return `${ofText(done, total)} ${total === 1 ? one : many}`
 }
 
 // Slovak says "zo" when the spoken number starts with s or š: štyri, šesť, sedem, štrnásť, sto, štyridsať.
@@ -473,6 +473,38 @@ export function leftBehindText(leftOut: number, review: number, slot: PlanSlot):
   ]
   const where = { inbox: 'V zdrojovom priečinku', library: 'Bez zmeny' }[slot]
   return `${where} ${isFew(total) ? 'ostali' : 'ostalo'} ${videoCountLabel(total)}: ${parts.join(', ')}.`
+}
+
+/** "2 z 2", "1 zo 4". */
+export function ofText(done: number, total: number): string {
+  return `${done} ${startsWithSibilant(total) ? 'zo' : 'z'} ${total}`
+}
+
+export function seasonCountLabel(count: number): string {
+  return plural(count, 'séria', 'série', 'sérií')
+}
+
+/** The line under the title of a library page; `selected` counts videos. */
+export function librarySubtitle(tab: 'movies' | 'shows', titles: number, selected: number): string {
+  const count =
+    tab === 'movies' ? plural(titles, 'film', 'filmy', 'filmov') : plural(titles, 'seriál', 'seriály', 'seriálov')
+  if (selected === 0) return count
+  const verb = selected === 1 || isFew(selected) ? 'vybrané' : 'vybraných'
+  return `${count}, ${verb} ${videoCountLabel(selected)}`
+}
+
+/** What filling in the missing files does, over their list in the panel. */
+export function missingSentence(writesTags: boolean): string {
+  return `Doplniť chýbajúce vytvorí tieto súbory${writesTags ? ' a zapíše tagy' : ''}.`
+}
+
+/** The warning over the images of a title; empty when none is missing. */
+export function missingImagesSentence(images: ReadonlyArray<{ noun: string; image: { fileName: string; present: boolean } }>): string {
+  const missing = images.filter(({ image }) => !image.present)
+  const [first] = missing
+  if (first === undefined) return ''
+  if (missing.length === 1) return `Chýba ${first.noun} ${first.image.fileName}. Stiahne ho Doplniť chýbajúce.`
+  return `Chýbajú obrázky ${joined(missing.map(({ image }) => image.fileName))}. Stiahne ich Doplniť chýbajúce.`
 }
 
 export function fileName(path: string): string {

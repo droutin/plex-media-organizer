@@ -190,10 +190,10 @@ function parentState(views: readonly ItemProgress[], run: RunState | null): Item
   return order.find((state) => views.some((view) => view.state === state)) ?? 'unchanged'
 }
 
-function parentIds(nodes: readonly TreeNode[]): Set<string> {
+export function parentIds(nodes: readonly TreeNode[]): Set<string> {
   return new Set(nodes.flatMap((node) => (node.children.length > 0 ? [node.id, ...parentIds(node.children)] : [])))
 }
 
-function searchable(text: string): string {
+export function searchable(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }

@@ -1,0 +1,116 @@
+import { describe, expect, test } from 'bun:test'
+import type { ImageState, MovieNode, NfoState, ShowNode } from '../../core/library/libraryTypes.ts'
+import { keepSelection, libraryFilters, libraryTable, moviesView, showsView, type LibraryTableInput } from './libraryView.ts'
+import { seasonId } from './tree.ts'
+
+const own: NfoState = { kind: 'read', own: true, title: 'T', year: 2022, plot: 'Plot', ids: {} }
+const missing: NfoState = { kind: 'missing' }
+const image = (fileName: string, present = true): ImageState => ({ fileName, path: `C:\\lib\\${fileName}`, present })
+
+const episode = (number: number, label: string, nfo: NfoState = own, hasThumb = true) => ({
+  kind: 'episode' as const,
+  id: `e${number}`,
+  videoPath: `C:\\lib\\S01E0${number}.mkv`,
+  season: 1,
+  episode: number,
+  episodeEnd: null,
+  label,
+  nfo,
+  nfoPath: `C:\\lib\\S01E0${number}.nfo`,
+  thumb: image(`S01E0${number}.jpg`, hasThumb),
+})
+
+const show = (id: string, name: string, episodes: ReturnType<typeof episode>[], nfo: NfoState = own): ShowNode => ({
+  kind: 'show',
+  id,
+  directory: `C:\\lib\\${name}`,
+  name,
+  year: 2022,
+  nfo,
+  nfoPath: `C:\\lib\\${name}\\tvshow.nfo`,
+  images: [image('poster.jpg')],
+  seasons: [{ kind: 'season', id: `${id}-1`, season: 1, poster: image('season01-poster.jpg'), plexPoster: null, episodes }],
+})
+
+const SHOWS = [
+  show('bear', 'The Bear', [episode(1, 'System'), episode(2, 'Hands', missing, false)]),
+  show('dark', 'Dark', [episode(3, 'Secrets')], missing),
+  show('fargo', 'Fargo', [episode(4, 'Crocodile')]),
+]
+const VIEW = showsView(SHOWS)
+const path = (number: number) => `C:\\lib\\S01E0${number}.mkv`
+
+const table = (input: Partial<LibraryTableInput> = {}) =>
+  libraryTable(VIEW, { query: '', filter: 'all', expanded: new Set(), ...input })
+
+describe('libraryTable', () => {
+  test.each([
+    ['an episode title', { query: 'hands' }, ['bear', seasonId('bear', 1), path(2)]],
+    ['a file name', { query: 's01e04' }, ['fargo', seasonId('fargo', 1), path(4)]],
+    ['something missing', { filter: 'missing' as const }, ['bear', seasonId('bear', 1), path(2), 'dark']],
+  ])('%s keeps only the branches it finds, open', (_case, input, ids) => {
+    const rows = table(input)
+    expect(rows.map((row) => row.id)).toEqual(ids)
+    expect(rows.map((row) => row.isExpandable)).not.toContain(true)
+  })
+
+  test('a show kept for its own missing nfo still selects its videos', () => {
+    expect(table({ filter: 'missing' }).find((row) => row.id === 'dark')?.leafKeys).toEqual([path(3)])
+  })
+
+  test('counts the titles each filter keeps', () => {
+    expect(libraryFilters(VIEW).map((filter) => `${filter.label} ${filter.count}`)).toEqual(['Všetky 3', 'Niečo chýba 2'])
+  })
+
+  test('a movie with two videos opens into them', () => {
+    const movie: MovieNode = {
+      kind: 'movie',
+      id: 'Alien',
+      directory: 'C:\\m',
+      name: 'Alien',
+      year: 1979,
+      videos: ['a', 'b'].map((name) => ({ path: `C:\\m\\${name}.mkv`, nfo: missing, nfoPath: `C:\\m\\${name}.nfo` })),
+      extras: [],
+      images: [image('poster.jpg')],
+    }
+    const view = moviesView([movie])
+    expect(view.infos.get('Alien')?.missing.map((entry) => entry.fileName)).toEqual(['a.nfo', 'b.nfo'])
+    const rows = libraryTable(view, { query: '', filter: 'all', expanded: new Set(['Alien']) })
+    expect(rows.map((row) => [row.label, row.videosText, row.imagesText])).toEqual([
+      ['Alien (1979)', '2 videá', '1/1'],
+      ['a.mkv', '', ''],
+      ['b.mkv', '', ''],
+    ])
+  })
+})
+
+describe('what is missing', () => {
+  const movie: MovieNode = {
+    kind: 'movie',
+    id: 'Annihilation',
+    directory: 'C:\\m',
+    name: 'Annihilation',
+    year: 2018,
+    videos: [{ path: 'C:\\m\\a.mkv', nfo: missing, nfoPath: 'C:\\m\\a.nfo' }],
+    extras: [],
+    images: [image('poster.jpg'), image('fanart.jpg', false)],
+  }
+
+  test.each([
+    ['a movie', moviesView([movie]), 'C:\\m\\a.mkv', ['a.nfo', 'fanart.jpg'], true],
+    ['a show, with its episodes', VIEW, 'bear', ['S01E02.nfo', 'S01E02.jpg'], true],
+    ['a show without only its own nfo', VIEW, 'dark', ['tvshow.nfo'], false],
+    ['an episode', VIEW, path(2), ['S01E02.nfo', 'S01E02.jpg'], true],
+  ])('lists the files of %s', (_case, view, id, files, writesTags) => {
+    const info = view.infos.get(id)!
+    expect(info.missing.map((entry) => entry.fileName)).toEqual(files)
+    expect(info.writesTags).toBe(writesTags)
+  })
+})
+
+describe('keepSelection', () => {
+  test('keeps the videos a new scan still has and drops the gone ones', () => {
+    const rescanned = showsView(SHOWS.slice(0, 1))
+    expect(keepSelection(rescanned, new Set([path(1), path(4)]))).toEqual(new Set([path(1)]))
+  })
+})
