@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { cancelRun } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
+import type { PlanProgress } from '../planState.ts'
 import { planningProgress } from '../runText.ts'
 import { BusyBar } from './BusyBar.tsx'
 
 export interface PlanningProgressProps {
   title: string
-  progress: { done: number; total: number } | null
+  progress: PlanProgress
   onError: (error: unknown) => void
 }
 

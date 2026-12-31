@@ -141,7 +141,7 @@ export async function quit(): Promise<void> {
 }
 
 async function stream<E>(
-  method: string,
+  method: 'GET' | 'POST',
   path: string,
   body: unknown,
   schema: z.ZodType<E>,
@@ -162,7 +162,7 @@ async function* readUntilCut<E>(body: ReadableStream<Uint8Array>, schema: z.ZodT
   }
 }
 
-async function request(method: string, path: string, body?: unknown): Promise<Response> {
+async function request(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { 'X-Plexorg-Token': token ?? '' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let response: Response

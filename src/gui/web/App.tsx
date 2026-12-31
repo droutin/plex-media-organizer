@@ -18,7 +18,7 @@ type Screen =
   | { kind: 'settings'; firstRun: boolean }
   | { kind: 'undo'; isJoining: boolean }
   | { kind: 'quitting' }
-  | { kind: 'closed' }
+  | { kind: 'closed'; runError: string | null }
 
 const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 
@@ -212,13 +212,22 @@ export function App() {
       case 'quitting':
         return (
           <QuitProgress
-            onClosed={() => setScreen({ kind: 'closed' })}
-            onLost={() => quitFailed(new Error('Spojenie s behom sa prerušilo.'))}
+            onClosed={(runError) => setScreen({ kind: 'closed', runError: runError === null ? null : runError.message })}
+            onLost={quitFailed}
             onError={quitFailed}
           />
         )
       case 'closed':
-        return <p className="notice">Program je ukončený. Okno môžeš zavrieť.</p>
+        return (
+          <>
+            <p className="notice">Program je ukončený. Okno môžeš zavrieť.</p>
+            {screen.runError !== null && (
+              <p role="alert" className="error-text">
+                Posledná operácia zlyhala: {screen.runError}
+              </p>
+            )}
+          </>
+        )
     }
   }
 }

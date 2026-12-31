@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlanEvent } from '../protocol.ts'
 import { ApiError } from './apiError.ts'
-import { followToEnd, type Connect } from './followRun.ts'
+import { followToEnd, waitForRunEnd, type Connect, type RunEnd } from './followRun.ts'
 
 const progress = (done: number): PlanEvent => ({ type: 'progress', done, total: 9 })
 const cancelled: PlanEvent = { type: 'cancelled' }
@@ -53,6 +53,13 @@ describe('followToEnd', () => {
     expect(opened).toBe(6)
   })
 
+  test('keeps joining a long run whose drops are apart, because each connection got further', async () => {
+    const drops = Array.from({ length: 8 }, (_, step) => sends(progress(step + 1)))
+    const { end, opened } = await follow([cut, ...drops, sends(cancelled)], true)
+    expect(end).toEqual({ kind: 'finished' })
+    expect(opened).toBe(10)
+  })
+
   test.each([
     ['the server no longer runs it', [sends(progress(1))] as const, false],
     ['it ended before the next join', [cut, refuses('wrong-state')] as const, true],
@@ -66,7 +73,25 @@ describe('followToEnd', () => {
     expect(end.kind === 'failed' && end.error.message).toBe('disk')
   })
 
-  test('rejects when the server refuses the first request', async () => {
-    await expect(follow([refuses('busy')], true)).rejects.toMatchObject({ code: 'busy' })
+  test.each(['busy', 'wrong-state'] as const)('rejects when the server refuses the first request with %s', async (code) => {
+    await expect(follow([refuses(code)], false)).rejects.toMatchObject({ code })
+  })
+})
+
+describe('waitForRunEnd', () => {
+  const failed: RunEnd = { kind: 'failed', error: new ApiError('internal', 200, 'disk') }
+  const lost: RunEnd = { kind: 'lost', error: new ApiError('network', 0, 'cut') }
+  const gone = async (): Promise<RunEnd> => {
+    throw new ApiError('network', 0, 'gone')
+  }
+  const cases: Array<[string, () => Promise<RunEnd>, boolean, RunEnd]> = [
+    ['a finished run', async () => ({ kind: 'finished' }), false, { kind: 'finished' }],
+    ['a failed run with its error', async () => failed, false, failed],
+    ['a lost run that is still active as lost', async () => lost, true, lost],
+    ['a lost run that is over as finished', async () => lost, false, { kind: 'finished' }],
+    ['a server that is gone as finished', gone, false, { kind: 'finished' }],
+  ]
+  test.each(cases)('reports %s', async (_case, follow, isActive, end) => {
+    expect(await waitForRunEnd({ follow, isActive: async () => isActive })).toEqual(end)
   })
 })

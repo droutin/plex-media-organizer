@@ -4,6 +4,7 @@ import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { PlanRowView, PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS, STEP_LABELS } from './labels.ts'
+import type { PlanProgress } from './planState.ts'
 import type { RunOutcome, RunState } from './runState.ts'
 
 type Steps = PlanItem['steps']
@@ -55,7 +56,7 @@ export function stepsSentence(steps: Steps, counts: 'all' | 'repeated'): string 
     .join(' · ')
 }
 
-export function planningProgress(progress: { done: number; total: number } | null): {
+export function planningProgress(progress: PlanProgress): {
   label: string
   /** The label without numbers, so a screen reader does not repeat it with every title. */
   announcement: string

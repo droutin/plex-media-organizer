@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
 import { getConfig } from '../api.ts'
+import { BusyBar } from '../components/BusyBar.tsx'
 import { PlanConfirmBody } from '../components/PlanConfirmBody.tsx'
 import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { MODE_LABELS } from '../labels.ts'
@@ -42,7 +43,7 @@ export function InboxTab({ state, run, onPlan, onApply, onRunFinished, onRunClos
       return (
         <section className="card">
           <h2>Not Sorted</h2>
-          <p role="status">Plán sa pripraví, keď skončí bežiaca operácia.</p>
+          <BusyBar label="Plán sa pripraví, keď skončí bežiaca operácia." />
         </section>
       )
     case 'cancelled':
