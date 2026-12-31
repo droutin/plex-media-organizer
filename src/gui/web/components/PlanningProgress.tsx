@@ -1,9 +1,12 @@
+import { Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { cancelRun } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
 import type { PlanProgress } from '../planState.ts'
 import { planningProgress } from '../runText.ts'
-import { BusyBar } from './BusyBar.tsx'
+import { Button } from './Button.tsx'
+import { EmptyState } from './EmptyState.tsx'
+import { PageHeader } from './PageHeader.tsx'
 
 export interface PlanningProgressProps {
   title: string
@@ -26,25 +29,27 @@ export function PlanningProgress({ title, progress, onError }: PlanningProgressP
     }
   }
 
+  const isUnknownLength = isCancelling || bar === null
   return (
-    <section className="card">
-      <h2>{title}</h2>
-      {isCancelling || bar === null ? (
-        <BusyBar label={isCancelling ? 'Ruším prípravu plánu…' : label} />
-      ) : (
-        <div className="busy">
-          <progress value={bar.value} max={Math.max(bar.max, 1)} aria-label={announcement} />
-          <p className="muted">{label}</p>
-          <p role="status" className="visually-hidden">
-            {announcement}
-          </p>
-        </div>
-      )}
-      <div className="actions">
-        <button type="button" disabled={isCancelling} onClick={() => void cancel()}>
-          Zrušiť
-        </button>
-      </div>
-    </section>
+    <>
+      <PageHeader title={title} />
+      <EmptyState
+        icon={Search}
+        title={isCancelling ? 'Ruším prípravu plánu…' : label}
+        progress={
+          <>
+            {isUnknownLength ? <progress aria-label={label} /> : <progress value={bar.value} max={Math.max(bar.max, 1)} aria-label={announcement} />}
+            <p role="status" className="visually-hidden">
+              {isCancelling ? 'Ruším prípravu plánu…' : isUnknownLength ? label : announcement}
+            </p>
+          </>
+        }
+        action={
+          <Button icon={X} disabled={isCancelling} onClick={() => void cancel()}>
+            Zrušiť
+          </Button>
+        }
+      />
+    </>
   )
 }

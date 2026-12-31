@@ -1,7 +1,12 @@
+import { Check, CircleAlert, Inbox, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { LibraryPlanRequest, PlanOutputs } from '../../protocol.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
+import { Button } from '../components/Button.tsx'
+import { EmptyState } from '../components/EmptyState.tsx'
+import { Notice } from '../components/Notice.tsx'
+import { PageHeader } from '../components/PageHeader.tsx'
 import { NfoChip } from '../components/NfoChip.tsx'
 import { PlanConfirmBody } from '../components/PlanConfirmBody.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
@@ -79,24 +84,28 @@ export function LibraryTab({
         return <PlanningProgress title={`${TAB_LABELS[tab]}: príprava plánu`} progress={plan.progress} onError={onError} />
       case 'closing':
         return (
-          <section className="card">
-            <h2>Kontrola plánu</h2>
-            <BusyBar label="Zatváram plán…" />
-          </section>
+          <>
+            <PageHeader title="Kontrola plánu" />
+            <div className="page-body">
+              <BusyBar label="Zatváram plán…" />
+            </div>
+          </>
         )
       case 'lost':
         return (
-          <section className="card">
-            <h2>{TAB_LABELS[tab]}: príprava plánu</h2>
-            <p role="alert" className="error-text">
-              {plan.message}
-            </p>
-            <div className="actions">
-              <button type="button" className="primary" onClick={onRetryPlan}>
-                Skúsiť znova
-              </button>
+          <>
+            <PageHeader title={`${TAB_LABELS[tab]}: príprava plánu`} />
+            <div className="page-body">
+              <Notice tone="danger" role="alert">
+                {plan.message}
+              </Notice>
+              <div className="actions">
+                <Button kind="primary" icon={RefreshCw} onClick={onRetryPlan}>
+                  Skúsiť znova
+                </Button>
+              </div>
             </div>
-          </section>
+          </>
         )
       case 'ready':
         return (
@@ -115,22 +124,28 @@ export function LibraryTab({
   switch (scan.kind) {
     case 'scanning':
       return (
-        <section className="card">
-          <h2>{TAB_LABELS[tab]}</h2>
-          <BusyBar label="Prechádzam knižnicu…" />
-        </section>
+        <>
+          <PageHeader title={TAB_LABELS[tab]} />
+          <div className="page-body">
+            <BusyBar label="Prechádzam knižnicu…" />
+          </div>
+        </>
       )
     case 'error':
       return (
-        <section className="card">
-          <h2>{TAB_LABELS[tab]}</h2>
-          <p className="error-text">{scan.reason}</p>
-          <div className="actions">
-            <button type="button" className="primary" onClick={onRescan}>
-              Skúsiť znova
-            </button>
-          </div>
-        </section>
+        <>
+          <PageHeader title={TAB_LABELS[tab]} />
+          <EmptyState
+            icon={CircleAlert}
+            title="Knižnica sa nedá prejsť"
+            text={scan.reason}
+            action={
+              <Button icon={RefreshCw} onClick={onRescan}>
+                Skúsiť znova
+              </Button>
+            }
+          />
+        </>
       )
     case 'ready':
       return (
@@ -174,30 +189,35 @@ function LibraryScan({
   const videos = [...selected]
 
   return (
-    <section className="card">
-      <h2>{TAB_LABELS[tab]}</h2>
+    <>
+      <PageHeader
+        title={TAB_LABELS[tab]}
+        subtitle={selected.size === 0 ? 'Nič nie je vybrané.' : `Vybrané videá: ${selected.size}`}
+        actions={
+          <>
+            <Button
+              icon={RefreshCw}
+              disabled={disabled}
+              title="Prepíše aj existujúce NFO a obrázky, pôvodné uloží do zálohy."
+              onClick={() => setAsking({ overwrite: 'all', refresh: true })}
+            >
+              Pregenerovať
+            </Button>
+            <Button
+              kind="primary"
+              icon={Check}
+              disabled={disabled}
+              title="Doplní len chýbajúce NFO a obrázky."
+              onClick={() => setAsking({ overwrite: 'none', refresh: false })}
+            >
+              Doplniť chýbajúce
+            </Button>
+          </>
+        }
+      />
+      <div className="page-body">
       <ScanWarnings warnings={warnings} />
-      {blockedBy !== null && <p className="notice">Najprv dokonči alebo zruš plán v záložke {TAB_LABELS[blockedBy]}.</p>}
-      <div className="action-bar">
-        <span className="muted">{selected.size === 0 ? 'Nič nie je vybrané.' : `Vybrané videá: ${selected.size}`}</span>
-        <button
-          type="button"
-          disabled={disabled}
-          title="Prepíše aj existujúce NFO a obrázky, pôvodné uloží do zálohy."
-          onClick={() => setAsking({ overwrite: 'all', refresh: true })}
-        >
-          Pregenerovať
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={disabled}
-          title="Doplní len chýbajúce NFO a obrázky."
-          onClick={() => setAsking({ overwrite: 'none', refresh: false })}
-        >
-          Doplniť chýbajúce
-        </button>
-      </div>
+      {blockedBy !== null && <Notice tone="info">Najprv dokonči alebo zruš plán na stránke {TAB_LABELS[blockedBy]}.</Notice>}
       <div className="library-layout">
         <TreeTable
           nodes={view.tree}
@@ -215,6 +235,7 @@ function LibraryScan({
         />
         <InfoBox info={info} />
       </div>
+      </div>
       {asking !== null && (
         <OutputsModal
           action={asking.overwrite === 'all' ? 'Pregenerovať' : 'Doplniť chýbajúce'}
@@ -227,7 +248,7 @@ function LibraryScan({
           onError={onError}
         />
       )}
-    </section>
+    </>
   )
 }
 
@@ -284,43 +305,50 @@ function LibraryReview({
 
   if (items.length === 0) {
     return (
-      <section className="card">
-        <h2>Kontrola plánu</h2>
-        <p>Pre vybrané videá nie je čo zapísať.</p>
-        <div className="actions">
-          <button type="button" className="primary" onClick={onCancel}>
-            Zavrieť plán
-          </button>
-        </div>
-      </section>
+      <>
+        <PageHeader title="Kontrola plánu" />
+        <EmptyState
+          icon={Inbox}
+          title="Pre vybrané videá nie je čo zapísať."
+          action={
+            <Button kind="primary" onClick={onCancel}>
+              Zavrieť plán
+            </Button>
+          }
+        />
+      </>
     )
   }
 
   return (
-    <section className="card">
-      <h2>Kontrola plánu</h2>
-      <p className="muted">{itemCountLabel(items.length)}</p>
-      <PlanTree
-        slot="library"
-        items={items}
-        selected={selected}
-        onSelectedChange={onSelectedChange}
-        paused={confirming}
-        onError={onError}
+    <>
+      <PageHeader
+        title="Kontrola plánu"
+        subtitle={itemCountLabel(items.length)}
+        actions={
+          <>
+            <Button onClick={onCancel}>Zrušiť</Button>
+            <Button kind="primary" icon={Check} disabled={!anyIncluded} onClick={() => setConfirming(true)}>
+              Zapísať…
+            </Button>
+          </>
+        }
       />
-      <div className="actions">
-        <button type="button" onClick={onCancel}>
-          Zrušiť
-        </button>
-        <button type="button" className="primary" disabled={!anyIncluded} onClick={() => setConfirming(true)}>
-          Zapísať…
-        </button>
+      <div className="page-body">
+        <PlanTree
+          slot="library"
+          items={items}
+          selected={selected}
+          onSelectedChange={onSelectedChange}
+          paused={confirming}
+          onError={onError}
+        />
       </div>
       {confirming && (
         <ConfirmModal title="Zapísať metadáta?" confirmLabel="Zapísať" onConfirm={() => onApply(excluded)} onCancel={() => setConfirming(false)}>
           <PlanConfirmBody items={items} selected={selected} overwrites={overwrite === 'all'} />
         </ConfirmModal>
       )}
-    </section>
+    </>
   )
 }

@@ -1,4 +1,6 @@
+import { Check } from 'lucide-react'
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { Button } from '../components/Button.tsx'
 
 export interface ConfirmModalProps {
   title: string
@@ -35,7 +37,7 @@ export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, chi
   return (
     <div className="modal-backdrop">
       <div
-        className="modal card"
+        className="modal"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -45,12 +47,12 @@ export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, chi
         <h2 id="confirm-title">{title}</h2>
         <div className="modal-body">{children}</div>
         <div className="actions">
-          <button type="button" autoFocus onClick={onCancel}>
+          <Button autoFocus onClick={onCancel}>
             Zrušiť
-          </button>
-          <button type="button" className="primary" disabled={confirmDisabled} onClick={onConfirm}>
+          </Button>
+          <Button kind="primary" icon={Check} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

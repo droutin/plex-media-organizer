@@ -1,20 +1,31 @@
+import { Ban, CircleAlert, CircleCheck, Clock, Hourglass, Minus, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { STATUS_LABELS, type BadgeStatus } from '../labels.ts'
 
-const STATUS_COLORS: Record<BadgeStatus, string> = {
-  Planned: 'cyan',
-  Skipped: 'gray',
-  NeedsReview: 'amber',
-  AlreadyCorrect: 'green',
-  Conflict: 'red',
-  Moved: 'green',
-  Failed: 'red',
-  Removed: 'green',
-  Written: 'green',
-  Deleted: 'green',
-  Restored: 'green',
-  Pending: 'gray',
+type Look = { icon: LucideIcon; tone: 'accent' | 'muted' | 'success' | 'warning' | 'danger' }
+
+const DONE: Look = { icon: CircleCheck, tone: 'success' }
+
+const LOOKS: Record<BadgeStatus, Look> = {
+  Planned: { icon: Clock, tone: 'accent' },
+  Skipped: { icon: Ban, tone: 'muted' },
+  NeedsReview: { icon: TriangleAlert, tone: 'warning' },
+  AlreadyCorrect: { icon: Minus, tone: 'muted' },
+  Conflict: { icon: CircleAlert, tone: 'danger' },
+  Moved: DONE,
+  Failed: { icon: CircleAlert, tone: 'danger' },
+  Removed: DONE,
+  Written: DONE,
+  Deleted: DONE,
+  Restored: DONE,
+  Pending: { icon: Hourglass, tone: 'muted' },
 }
 
 export function StatusBadge({ status }: { status: BadgeStatus }) {
-  return <span className={`badge badge-${STATUS_COLORS[status]}`}>{STATUS_LABELS[status]}</span>
+  const { icon: Icon, tone } = LOOKS[status]
+  return (
+    <span className={`status status-${tone}`}>
+      <Icon size={16} />
+      {STATUS_LABELS[status]}
+    </span>
+  )
 }

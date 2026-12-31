@@ -5,7 +5,7 @@ export type Tab = 'inbox' | 'movies' | 'shows' | 'unmatched'
 
 type LibraryTab = Exclude<Tab, 'inbox'>
 
-/** What a tab is doing, as its label shows it. */
+/** What a tab is doing, as the navigation shows it. */
 export type TabStatus = { kind: 'busy' } | { kind: 'none' } | { kind: 'ready'; count: number } | { kind: 'error'; reason: string }
 
 const ALL_TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
@@ -71,19 +71,5 @@ export function tabsTouchedBy(run: FollowedRun): Tab[] {
       return [...ALL_TABS]
     case 'libraryApply':
       return [run.tab]
-  }
-}
-
-/** The mark after a tab name: dots while working, a dash without content, the item count when ready, `!` on error (the reason goes in the tooltip). */
-export function tabStatusText(status: TabStatus): string {
-  switch (status.kind) {
-    case 'busy':
-      return '…'
-    case 'none':
-      return '–'
-    case 'ready':
-      return String(status.count)
-    case 'error':
-      return '!'
   }
 }

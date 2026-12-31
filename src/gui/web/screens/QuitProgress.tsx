@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getStatus, isRunActive, joinPlanning, quit } from '../api.ts'
 import type { ApiError } from '../apiError.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
+import { PageHeader } from '../components/PageHeader.tsx'
 import { RunSteps } from '../components/RunSteps.tsx'
 import { delay, followToEnd, waitForRunEnd, type RunEnd } from '../followRun.ts'
 import { followRunState, joinConnection } from '../followRunState.ts'
@@ -45,8 +46,9 @@ export function QuitProgress(props: QuitProgressProps) {
   }, [])
 
   return (
-    <section className="card">
-      <h2>Ukončenie programu</h2>
+    <>
+      <PageHeader title="Ukončenie programu" />
+      <div className="page-body">
       {run === null ? (
         <BusyBar label="Ukončujem program…" />
       ) : (
@@ -55,7 +57,8 @@ export function QuitProgress(props: QuitProgressProps) {
           <RunSteps state={run} />
         </>
       )}
-    </section>
+      </div>
+    </>
   )
 }
 

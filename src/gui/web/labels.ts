@@ -50,8 +50,8 @@ export const RUNNING_STEP_LABELS: Record<PlanAction, string> = {
 }
 
 export const TAB_LABELS: Record<Tab, string> = {
-  inbox: 'Not Sorted',
+  inbox: 'Nové videá',
   movies: 'Filmy',
   shows: 'Seriály',
-  unmatched: 'Unmatched',
+  unmatched: 'Nerozpoznané',
 }

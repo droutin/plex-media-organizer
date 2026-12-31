@@ -1,8 +1,13 @@
+import { Power } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import { getConfig, getStatus } from './api.ts'
+import { AppShell, type NavigationProps, type Page } from './components/AppShell.tsx'
+import { Button } from './components/Button.tsx'
+import { EmptyState } from './components/EmptyState.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
-import { tabStatusText, type StartDecision, type Tab } from './flow.ts'
+import { Notice } from './components/Notice.tsx'
+import type { StartDecision, Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
 import { quitDialogText, unfinishedRunText } from './runText.ts'
 import { navigate, type Screen } from './screen.ts'
@@ -90,36 +95,68 @@ export function App() {
 
   const exitToTabs = () => open({ kind: 'tabs' })
   const exitSettings = () => open({ kind: workspace.undoRun === null ? 'tabs' : 'undo' })
-  const canQuit = screen.kind !== 'quitting' && screen.kind !== 'closed'
+
+  function openPage(page: Page) {
+    switch (page) {
+      case 'processes':
+        openUndo()
+        break
+      case 'settings':
+        open({ kind: 'settings', firstRun: false })
+        break
+      case 'inbox':
+      case 'movies':
+      case 'shows':
+      case 'unmatched':
+        setActiveTab(page)
+        exitToTabs()
+        break
+    }
+  }
+
+  function navigation(): NavigationProps | null {
+    switch (screen.kind) {
+      case 'quitting':
+      case 'closed':
+        return null
+      case 'tabs':
+      case 'settings':
+      case 'undo':
+        return {
+          current: screen.kind === 'tabs' ? activeTab : screen.kind === 'undo' ? 'processes' : 'settings',
+          statuses: {
+            inbox: tabStatusOf('inbox', workspace),
+            movies: tabStatusOf('movies', workspace),
+            shows: tabStatusOf('shows', workspace),
+            unmatched: tabStatusOf('unmatched', workspace),
+          },
+          processCount: null,
+          locked: screen.kind === 'settings' && screen.firstRun,
+          onOpen: openPage,
+          onQuit: () => void askToQuit(),
+        }
+    }
+  }
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1>Plex Media Organizer</h1>
-        {canQuit && (
-          <div className="header-actions">
-            <button type="button" onClick={openUndo}>
-              Vrátiť beh
-            </button>
-            <button type="button" onClick={() => open({ kind: 'settings', firstRun: false })}>
-              Nastavenia
-            </button>
-            <button type="button" onClick={() => void askToQuit()}>
-              Ukončiť
-            </button>
-          </div>
+    <AppShell navigation={navigation()}>
+      <div className="shell-banners">
+        {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
+        {startupNotice !== null && (
+          <Notice
+            tone="warning"
+            role="status"
+            action={
+              <Button kind="quiet" onClick={() => setStartupNotice(null)}>
+                Zavrieť
+              </Button>
+            }
+          >
+            {startupNotice}
+          </Notice>
         )}
-      </header>
-      {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
-      {startupNotice !== null && (
-        <div className="notice notice-row" role="status">
-          <span>{startupNotice}</span>
-          <button type="button" onClick={() => setStartupNotice(null)}>
-            Zavrieť
-          </button>
-        </div>
-      )}
-      <main>
+      </div>
+      <div className="shell-page">
         {renderScreen()}
         {workspace.undoRun !== null && (
           <div hidden={screen.kind !== 'undo'}>
@@ -135,36 +172,12 @@ export function App() {
             />
           </div>
         )}
-        <div hidden={screen.kind !== 'tabs'}>
-          <div className="tab-bar" role="tablist" aria-label="Zdroje">
-            {TABS.map((tab) => {
-              const status = tabStatusOf(tab, workspace)
-              const reason = status.kind === 'error' ? status.reason : undefined
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  id={`tab-${tab}`}
-                  aria-selected={tab === activeTab}
-                  aria-controls={`panel-${tab}`}
-                  className={`tab${status.kind === 'error' ? ' tab-error' : ''}`}
-                  title={reason}
-                  onClick={() => setActiveTab(tab)}
-                >
-                  {TAB_LABELS[tab]} <span className="count">{tabStatusText(status)}</span>
-                  {reason !== undefined && <span className="visually-hidden">: {reason}</span>}
-                </button>
-              )
-            })}
-          </div>
-          {TABS.map((tab) => (
-            <div key={tab} role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} hidden={tab !== activeTab}>
-              {renderTab(tab)}
-            </div>
-          ))}
-        </div>
-      </main>
+        {TABS.map((tab) => (
+          <section key={tab} className="tab-page" aria-label={TAB_LABELS[tab]} hidden={screen.kind !== 'tabs' || tab !== activeTab}>
+            {renderTab(tab)}
+          </section>
+        ))}
+      </div>
       {quitDialog !== null && (
         <ConfirmModal
           title={quitDialog.title}
@@ -178,7 +191,7 @@ export function App() {
           <p>{quitDialog.text}</p>
         </ConfirmModal>
       )}
-    </div>
+    </AppShell>
   )
 
   function renderTab(tab: Tab) {
@@ -262,12 +275,14 @@ export function App() {
       case 'closed':
         return (
           <>
-            <p className="notice">Program je ukončený. Okno môžeš zavrieť.</p>
             {screen.runError !== null && (
-              <p role="alert" className="error-text">
-                Posledná operácia zlyhala: {screen.runError}
-              </p>
+              <div className="shell-banners">
+                <Notice tone="danger" role="alert">
+                  Posledná operácia zlyhala: {screen.runError}
+                </Notice>
+              </div>
             )}
+            <EmptyState icon={Power} title="Program je ukončený" text="Okno môžeš zavrieť." />
           </>
         )
     }

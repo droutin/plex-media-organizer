@@ -1,9 +1,12 @@
+import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanStatus } from '../../../core/types.ts'
 import type { PlanSlot } from '../../protocol.ts'
 import { fetchImageBlobUrl, fetchPlanDetail } from '../api.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
+import { Button } from '../components/Button.tsx'
+import { Notice } from '../components/Notice.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { lineDiff, type DiffLine } from '../lineDiff.ts'
 import { fileName } from '../runText.ts'
@@ -55,9 +58,9 @@ export function PlanDetailPanel({ slot, source, itemExcluded, excludedSources, o
     <aside className="detail-panel" role="dialog" aria-modal="false" aria-labelledby="detail-title">
       <header className="detail-header">
         <h2 id="detail-title">Detail položky</h2>
-        <button type="button" ref={closeRef} onClick={onClose}>
+        <Button kind="quiet" icon={X} ref={closeRef} onClick={onClose}>
           Zavrieť
-        </button>
+        </Button>
       </header>
       {detail === null ? <BusyBar label="Načítavam detail…" /> : <DetailBody detail={detail} excluded={itemExcluded} excludedSources={excludedSources} />}
     </aside>
@@ -91,7 +94,7 @@ function DetailBody({
       : null
   return (
     <>
-      {excluded && <p className="notice">Vynechané z behu: kroky tejto položky sa nespravia. Pri obrázkoch a titulkoch nižšie je označené, ktoré sa vynechajú.</p>}
+      {excluded && <Notice tone="info">Vynechané z behu: kroky tejto položky sa nespravia. Pri obrázkoch a titulkoch nižšie je označené, ktoré sa vynechajú.</Notice>}
       <section>
         <h3>Názov</h3>
         <p>

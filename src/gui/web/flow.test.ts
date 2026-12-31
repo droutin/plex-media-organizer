@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ActiveRun } from '../protocol.ts'
-import { refreshDecision, startDecision, tabsTouchedBy, tabStatusText, type RefreshDecision, type StartDecision } from './flow.ts'
+import { refreshDecision, startDecision, tabsTouchedBy, type RefreshDecision, type StartDecision } from './flow.ts'
 
 describe('flow', () => {
   const libraryPlanning: ActiveRun = { kind: 'planning', slot: 'library', tab: 'movies', overwrite: 'all' }
@@ -44,15 +44,5 @@ describe('refreshDecision', () => {
   ]
   test.each(cases)('%s', (_case, input, decision) => {
     expect(refreshDecision(...input)).toEqual(decision)
-  })
-})
-
-describe('tabStatusText', () => {
-  test('shows dots while busy, a dash without content, the count when ready, including zero, and a mark on error', () => {
-    expect(tabStatusText({ kind: 'none' })).toBe('–')
-    expect(tabStatusText({ kind: 'busy' })).toBe('…')
-    expect(tabStatusText({ kind: 'ready', count: 12 })).toBe('12')
-    expect(tabStatusText({ kind: 'ready', count: 0 })).toBe('0')
-    expect(tabStatusText({ kind: 'error', reason: 'Priečinok neexistuje' })).toBe('!')
   })
 })

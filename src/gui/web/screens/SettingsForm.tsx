@@ -1,7 +1,11 @@
+import { Check } from 'lucide-react'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { CONFIG_FIELDS, CONFIG_SECTIONS, type ConfigDraft, type ConfigField } from '../../../core/configFields.ts'
 import { clearTmdbCache, getConfig, saveConfig } from '../api.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
+import { Button } from '../components/Button.tsx'
+import { Notice } from '../components/Notice.tsx'
+import { PageHeader } from '../components/PageHeader.tsx'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface SettingsFormProps {
@@ -35,10 +39,12 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
 
   if (draft === null) {
     return (
-      <section className="card">
-        <h2>Nastavenia</h2>
-        <BusyBar label="Načítavam nastavenia…" />
-      </section>
+      <>
+        <PageHeader title="Nastavenia" />
+        <div className="page-body">
+          <BusyBar label="Načítavam nastavenia…" />
+        </div>
+      </>
     )
   }
 
@@ -56,28 +62,34 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
   }
 
   return (
-    <form className="card settings" onSubmit={(event) => void submit(event)}>
-      <h2>Nastavenia</h2>
-      {firstRun && <p className="notice">Pred prvým behom skontroluj priečinky a ulož nastavenia.</p>}
-      {CONFIG_SECTIONS.map((section) => (
-        <fieldset key={section}>
-          <legend>{section}</legend>
-          {CONFIG_FIELDS.filter((field) => field.section === section).map((field) => (
-            <Fragment key={field.key}>
-              <FieldInput field={field} draft={draft} onChange={setDraft} />
-              {field.key === 'tmdbApiKey' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
-            </Fragment>
-          ))}
-        </fieldset>
-      ))}
-      <div className="busy-slot">{saving && <BusyBar label="Ukladám nastavenia…" />}</div>
-      <div className="actions">
-        <button type="button" onClick={onBack} disabled={saving}>
-          Zrušiť
-        </button>
-        <button type="submit" className="primary" disabled={saving}>
-          {firstRun ? 'Uložiť a pokračovať' : 'Uložiť'}
-        </button>
+    <form className="settings" onSubmit={(event) => void submit(event)}>
+      <PageHeader
+        title="Nastavenia"
+        actions={
+          <>
+            {saving && <BusyBar label="Ukladám nastavenia…" />}
+            <Button onClick={onBack} disabled={saving}>
+              Zrušiť
+            </Button>
+            <Button type="submit" kind="primary" icon={Check} disabled={saving}>
+              {firstRun ? 'Uložiť a pokračovať' : 'Uložiť'}
+            </Button>
+          </>
+        }
+      />
+      <div className="page-body">
+        {firstRun && <Notice tone="info">Pred prvým behom skontroluj priečinky a ulož nastavenia.</Notice>}
+        {CONFIG_SECTIONS.map((section) => (
+          <fieldset key={section}>
+            <legend>{section}</legend>
+            {CONFIG_FIELDS.filter((field) => field.section === section).map((field) => (
+              <Fragment key={field.key}>
+                <FieldInput field={field} draft={draft} onChange={setDraft} />
+                {field.key === 'tmdbApiKey' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
+              </Fragment>
+            ))}
+          </fieldset>
+        ))}
       </div>
     </form>
   )
@@ -109,9 +121,9 @@ function TmdbCacheControls({ file, onError }: { file: string | null; onError: (e
         {file === null ? 'Súbor cache sa určí po uložení nastavení.' : <>Používaný súbor: <span className="path">{file}</span></>}
       </span>
       <div>
-        <button type="button" disabled={file === null || isClearing} onClick={() => setConfirming(true)}>
+        <Button disabled={file === null || isClearing} onClick={() => setConfirming(true)}>
           Vymazať TMDb cache
-        </button>
+        </Button>
       </div>
       <div className="busy-slot">
         {isClearing && <BusyBar label="Mažem TMDb cache…" />}

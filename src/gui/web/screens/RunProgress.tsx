@@ -1,3 +1,4 @@
+import { Check, Pause, Play, RefreshCw, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../../../core/errors.ts'
 import type { RunMode } from '../../../core/types.ts'
@@ -5,6 +6,8 @@ import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import type { PlanSlot } from '../../protocol.ts'
 import { cancelRun, pauseRun, resumeRun, startApply, startUndo } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
+import { Button } from '../components/Button.tsx'
+import { PageHeader } from '../components/PageHeader.tsx'
 import { RunSteps } from '../components/RunSteps.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { followRunState, joinConnection, type RunConnection } from '../followRunState.ts'
@@ -95,8 +98,9 @@ export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunPro
   const isEnding = isCancelRequested || state.control === 'cancelling' || state.isFinishing
   const result = outcome === null ? null : runResult(outcome, run.kind === 'apply' ? run.slot : null)
   return (
-    <section className="card">
-      <h2>{runTitle(run, runPhase(state))}</h2>
+    <>
+      <PageHeader title={runTitle(run, runPhase(state))} />
+      <div className="page-body">
       {lostMessage === null ? (
         <RunSteps state={state} />
       ) : (
@@ -133,22 +137,22 @@ export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunPro
       )}
       {lostMessage !== null && (
         <div className="actions">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            kind="primary"
+            icon={RefreshCw}
             onClick={() => {
               setLostMessage(null)
               setAttempt(attempt + 1)
             }}
           >
             Skúsiť znova
-          </button>
+          </Button>
         </div>
       )}
       {!finished && lostMessage === null && (
         <div className="actions">
-          <button
-            type="button"
+          <Button
+            icon={Square}
             disabled={isEnding}
             onClick={() => {
               setIsCancelRequested(true)
@@ -156,15 +160,15 @@ export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunPro
             }}
           >
             Zrušiť
-          </button>
-          <button
-            type="button"
-            className={isPaused ? 'primary' : undefined}
+          </Button>
+          <Button
+            kind={isPaused ? 'primary' : 'normal'}
+            icon={isPaused ? Play : Pause}
             disabled={isEnding}
             onClick={() => void control(isPaused ? resumeRun : pauseRun)}
           >
             {isPaused ? 'Pokračovať' : 'Pozastaviť'}
-          </button>
+          </Button>
         </div>
       )}
       {outcome !== null && result !== null && (
@@ -189,13 +193,14 @@ export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunPro
             </>
           )}
           <div className="actions">
-            <button type="button" className="primary" autoFocus onClick={onExit}>
+            <Button kind="primary" icon={Check} autoFocus onClick={onExit}>
               Hotovo
-            </button>
+            </Button>
           </div>
         </div>
       )}
-    </section>
+      </div>
+    </>
   )
 }
 
