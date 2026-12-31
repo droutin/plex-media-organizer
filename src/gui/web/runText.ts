@@ -6,6 +6,7 @@ import { VIDEO_EXTENSIONS } from '../../core/videoFiles.ts'
 import type { ActiveRun, PlanRowView, PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS, STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
+import type { PlanColumn } from './planView.ts'
 import type { RunOutcome, RunState } from './runState.ts'
 
 type Steps = PlanItem['steps']
@@ -247,10 +248,14 @@ export function ranText(startedAt: string, endedAt: string, now: Date): string {
   return `${isSameDay(start, now) ? 'Dnes' : dateText(start)} od ${timeText(start)} do ${timeText(end)}`
 }
 
+/** The sources a run over the ticked items leaves out. */
+export function unselectedSources(items: readonly PlanItem[], selected: ReadonlySet<string>): Set<string> {
+  return new Set(items.filter((item) => canExclude(item) && !selected.has(item.key)).flatMap((item) => item.sources))
+}
+
 /** What the confirm dialog of a run over the ticked items says; a regenerate run adds {@link overwriteSentence}. */
 export function confirmText(items: readonly PlanItem[], selected: ReadonlySet<string>): { text: string; note: string } {
-  const excluded = new Set(items.filter((item) => canExclude(item) && !selected.has(item.key)).flatMap((item) => item.sources))
-  const steps = countPlannedSteps(items, excluded)
+  const steps = countPlannedSteps(items, unselectedSources(items, selected))
   const count = (...actions: PlanAction[]) => steps.filter((step) => actions.includes(step.action)).reduce((sum, step) => sum + step.count, 0)
   const videos = items.filter(isVideoItem)
   const leftOut = videos.filter((item) => canExclude(item) && !selected.has(item.key)).length
@@ -307,7 +312,11 @@ function joined(texts: readonly string[]): string {
 
 function plural(count: number, one: string, few: string, many: string): string {
   if (count === 1) return `1 ${one}`
-  return `${count} ${count >= 2 && count <= 4 ? few : many}`
+  return `${count} ${isFew(count) ? few : many}`
+}
+
+function isFew(count: number): boolean {
+  return count >= 2 && count <= 4
 }
 
 function isSameDay(a: Date, b: Date): boolean {
@@ -382,6 +391,58 @@ export function quitDialogText(activeRun: ActiveRun | null): { title: string; te
 export function emptyPlanText(folders: Pick<ConfigDraft, 'sourcePath'> | null): string {
   const where = folders === null ? 'V zdrojovom priečinku' : `V priečinku ${folders.sourcePath}`
   return `${where} sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.`
+}
+
+/** The show folder's name without its year. */
+export function showName(show: string): string {
+  return show.replace(/ \(\d{4}\)$/, '')
+}
+
+/** The line under a video's title: the episode's place in its show, or the folder of anything else. */
+export function episodeSubtitle({ episode, folder }: Pick<PlanItem, 'episode' | 'folder'>): string {
+  if (episode === null) return folder
+  const last = episode.episodeEnd === null ? '' : ` až ${episode.episodeEnd}`
+  return `${showName(episode.show)}, séria ${episode.season}, epizóda ${episode.episode}${last}`
+}
+
+/** Why a video waits for a look; one with no planned step stays where it is. */
+export function reviewSentence(item: PlanItem): string {
+  const { episode } = item
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const name = episode === null ? item.title : `${showName(episode.show)} S${pad(episode.season)}E${pad(episode.episode)}`
+  return canExclude(item) ? `${name}: ${item.reason}` : `${name} sa nepresunie. ${item.reason}`
+}
+
+/** A count of one plan column: a video is moved and tagged, the other columns write files. */
+export function columnCountLabel(column: PlanColumn, count: number): string {
+  return column === 'move' || column === 'tags' ? videoCountLabel(count) : fileCountLabel(count)
+}
+
+export function stoppingText(video: string): string {
+  return `Dokončí sa ešte ${video}. Ostatné videá ostanú v Not Sorted.`
+}
+
+export function stoppedText(finished: number, remaining: number): string {
+  const verb = finished === 1 ? 'Hotové je' : isFew(finished) ? 'Hotové sú' : 'Hotových je'
+  const done = `${verb} ${videoCountLabel(finished)}.`
+  if (remaining === 0) return done
+  const rest =
+    remaining === 1
+      ? 'Zvyšné 1 video ostalo v Not Sorted a dá sa usporiadať neskôr.'
+      : `${isFew(remaining) ? `Zvyšné ${remaining} videá ostali` : `Zvyšných ${remaining} ostalo`} v Not Sorted a dajú sa usporiadať neskôr.`
+  return `${done} ${rest}`
+}
+
+/** What a finished run left in Not Sorted; empty when it left nothing. */
+export function leftBehindText(leftOut: number, review: number): string {
+  const total = leftOut + review
+  if (total === 0) return ''
+  const counted = (count: number) => (count === 1 ? 'jedno' : String(count))
+  const parts = [
+    ...(leftOut > 0 ? [`${counted(leftOut)} ${leftOut >= 5 ? 'vynechaných' : 'vynechané'}`] : []),
+    ...(review > 0 ? [`${counted(review)} na kontrolu`] : []),
+  ]
+  return `V Not Sorted ${isFew(total) ? 'ostali' : 'ostalo'} ${videoCountLabel(total)}: ${parts.join(', ')}.`
 }
 
 export function fileName(path: string): string {

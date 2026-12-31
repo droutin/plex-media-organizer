@@ -1,19 +1,15 @@
 import { Check, Pause, Play, RefreshCw, Square } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { errorMessage } from '../../../core/errors.ts'
+import { useEffect } from 'react'
 import type { RunMode } from '../../../core/types.ts'
 import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import type { PlanSlot } from '../../protocol.ts'
-import { cancelRun, pauseRun, resumeRun, startApply, startUndo } from '../api.ts'
-import { hasApiCode } from '../apiError.ts'
 import { Button } from '../components/Button.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { RunSteps } from '../components/RunSteps.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import { followRunState, joinConnection, type RunConnection } from '../followRunState.ts'
 import { MODE_LABELS } from '../labels.ts'
-import { initialRunState } from '../runState.ts'
 import { controlText, fileName, runPhase, runResult, stepText, type RunPhase } from '../runText.ts'
+import { useRun } from '../useRun.ts'
 
 /** How a run gets on the screen: started by this page, or joined because it already runs. */
 export type ApplyStart = { kind: 'start'; excludedSources: string[] } | { kind: 'join' }
@@ -36,66 +32,20 @@ export interface RunProgressProps {
 }
 
 export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunProgressProps) {
-  const latest = useRef({ onFinished, onExit, onLost, onError })
-  latest.current = { onFinished, onExit, onLost, onError }
-  const [state, setState] = useState(() => initialRunState(run.kind))
-  const [attempt, setAttempt] = useState(0)
-  const [lostMessage, setLostMessage] = useState<string | null>(null)
-  const [isCancelRequested, setIsCancelRequested] = useState(false)
-  const [controlError, setControlError] = useState<string | null>(null)
+  const { state, lostMessage, retry, controlError, isEnding, hasEndedUnseen, pause, resume, cancel } = useRun(run, {
+    onFinished,
+    onLost,
+    onError,
+  })
 
   useEffect(() => {
-    let ignore = false
-    const isJoin = attempt > 0 || run.start.kind === 'join'
-    // The session is idle again only when the stream has ended, so the caller's next request waits for that.
-    followRunState(isJoin ? joinConnection(run.kind) : startConnection(run), (change) => {
-      if (!ignore) setState(change)
-    }).then(
-      (end) => {
-        switch (end.kind) {
-          case 'finished':
-            latest.current.onFinished()
-            break
-          case 'failed':
-            if (!ignore) latest.current.onError(end.error)
-            break
-          case 'lost':
-            if (ignore) return
-            setLostMessage(end.error.message)
-            latest.current.onLost()
-            break
-        }
-      },
-      (error: unknown) => {
-        if (ignore) return
-        if (isJoin && hasApiCode(error, 'wrong-state')) {
-          // the run ended before it could be joined
-          latest.current.onFinished()
-          latest.current.onExit()
-        } else latest.current.onError(error)
-      },
-    )
-    return () => {
-      ignore = true
-    }
-  }, [attempt])
-
-  async function control(request: () => Promise<void>) {
-    setControlError(null)
-    try {
-      await request()
-    } catch (error) {
-      setIsCancelRequested(false)
-      // the run has just ended or is already being cancelled, and its events say so
-      if (!hasApiCode(error, 'wrong-state')) setControlError(errorMessage(error))
-    }
-  }
+    if (hasEndedUnseen) onExit()
+  }, [hasEndedUnseen])
 
   const { recentRows, failed, recentUndoRows, outcome } = state
   const finished = outcome !== null
   const waitText = controlText(state)
   const isPaused = state.control === 'paused'
-  const isEnding = isCancelRequested || state.control === 'cancelling' || state.isFinishing
   const result = outcome === null ? null : runResult(outcome, run.kind === 'apply' ? run.slot : null)
   return (
     <>
@@ -137,35 +87,21 @@ export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunPro
       )}
       {lostMessage !== null && (
         <div className="actions">
-          <Button
-            kind="primary"
-            icon={RefreshCw}
-            onClick={() => {
-              setLostMessage(null)
-              setAttempt(attempt + 1)
-            }}
-          >
+          <Button kind="primary" icon={RefreshCw} onClick={retry}>
             Skúsiť znova
           </Button>
         </div>
       )}
       {!finished && lostMessage === null && (
         <div className="actions">
-          <Button
-            icon={Square}
-            disabled={isEnding}
-            onClick={() => {
-              setIsCancelRequested(true)
-              void control(cancelRun)
-            }}
-          >
+          <Button icon={Square} disabled={isEnding} onClick={cancel}>
             Zrušiť
           </Button>
           <Button
             kind={isPaused ? 'primary' : 'normal'}
             icon={isPaused ? Play : Pause}
             disabled={isEnding}
-            onClick={() => void control(isPaused ? resumeRun : pauseRun)}
+            onClick={isPaused ? resume : pause}
           >
             {isPaused ? 'Pokračovať' : 'Pozastaviť'}
           </Button>
@@ -202,13 +138,6 @@ export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunPro
       </div>
     </>
   )
-}
-
-function startConnection(run: RunSpec): RunConnection {
-  if (run.kind === 'undo') return { kind: 'undo', connect: startUndo }
-  const { slot, start } = run
-  if (start.kind === 'join') return joinConnection('apply')
-  return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedSources, onEvent) }
 }
 
 const PHASE_LABELS: Record<RunPhase, string> = { running: 'prebieha…', paused: 'pozastavené', done: 'dokončené', cancelled: 'zrušené' }

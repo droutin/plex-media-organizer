@@ -1,1 +1,387 @@
 /* Styles of the panel beside the plan table. */
+
+.side-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 376px;
+  height: 100%;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.panel-title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 12px 0 19px;
+}
+
+.panel-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-heading h2,
+.panel-heading p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-heading p {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.panel-close {
+  flex: none;
+  width: 32px;
+  padding: 0;
+}
+
+.panel-poster {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--text-muted);
+}
+
+.panel-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.side-panel .tabs {
+  flex: none;
+  padding: 0 20px 0 15px;
+}
+
+.panel-content,
+.panel-part {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.panel-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 16px 19px;
+}
+
+/* The content scrolls, so none of its blocks gives up height. */
+.panel-content > *,
+.panel-part > * {
+  flex: none;
+}
+
+.panel-content p,
+.panel-content h3,
+.panel-content .notice,
+.panel-content dl,
+.panel-content ul {
+  margin: 0;
+}
+
+.panel-content h3 {
+  margin-bottom: 4px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.panel-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 20px 0 19px;
+  border-top: 1px solid var(--border);
+}
+
+.panel-counts > div,
+.side-panel .detail-fields tr {
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-counts > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 37px;
+}
+
+.panel-counts dt {
+  width: 100px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.panel-counts dd {
+  margin: 0;
+}
+
+.side-panel .detail-fields {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.side-panel .detail-fields th,
+.side-panel .detail-fields td {
+  height: 37px;
+  padding: 8px 0;
+  border: 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.side-panel .detail-fields th {
+  width: 112px;
+  padding-right: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.panel-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.panel-line {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.panel-line svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.panel-line .path {
+  min-width: 0;
+}
+
+.panel-line-removed .path,
+.panel-line-same .path,
+.panel-line-same svg {
+  color: var(--text-muted);
+}
+
+.panel-line-removed svg {
+  color: var(--danger);
+}
+
+.panel-line-added svg {
+  color: var(--success);
+}
+
+.panel-content .panel-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.side-panel .path {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.panel-images,
+.panel-review,
+.panel-steps,
+.panel-problems {
+  padding: 0;
+  list-style: none;
+}
+
+.panel-images,
+.panel-review,
+.panel-problems {
+  display: grid;
+  gap: 16px;
+}
+
+.panel-review li {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.panel-images-shared {
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  margin-top: 4px;
+}
+
+.side-panel .detail-art-card {
+  min-width: 0;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+}
+
+.side-panel .detail-art-card img {
+  width: 100%;
+  height: 189px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--hover);
+}
+
+.side-panel .panel-images-shared img {
+  width: 80px;
+  height: 120px;
+}
+
+.side-panel .detail-art-card .path {
+  color: var(--text-muted);
+}
+
+.side-panel .detail-art-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-self: stretch;
+  gap: 8px;
+}
+
+.side-panel .detail-art-compare figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.side-panel .detail-nfo {
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.panel-run p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.panel-run strong {
+  flex: 1;
+}
+
+.panel-run p svg,
+.panel-run strong {
+  color: var(--accent);
+}
+
+.panel-run progress {
+  display: block;
+}
+
+.panel-run-paused p svg,
+.panel-run-paused strong,
+.panel-run-stopping p svg,
+.panel-run-stopping strong {
+  color: var(--warning);
+}
+
+.panel-run-done p svg,
+.panel-run-done strong {
+  color: var(--success);
+}
+
+.panel-run-failed p svg,
+.panel-run-failed strong {
+  color: var(--danger);
+}
+
+.panel-run-stopped p svg,
+.panel-run-stopped strong {
+  color: var(--text-muted);
+}
+
+.panel-run-paused progress::-webkit-progress-value,
+.panel-run-stopping progress::-webkit-progress-value {
+  background: var(--warning);
+}
+
+.panel-run-done progress::-webkit-progress-value {
+  background: var(--success);
+}
+
+.panel-run-failed progress::-webkit-progress-value {
+  background: var(--danger);
+}
+
+.panel-problems li {
+  display: grid;
+  gap: 8px;
+}
+
+.panel-steps li,
+.panel-problems li > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-steps li {
+  min-height: 28px;
+  margin-top: 4px;
+}
+
+.panel-steps span,
+.panel-problems span {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-steps svg,
+.panel-problems svg {
+  flex: none;
+}
+
+.panel-steps small,
+.panel-problems small {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.panel-step-done svg {
+  color: var(--success);
+}
+
+.panel-step-running svg {
+  color: var(--accent);
+}
+
+.panel-step-failed svg,
+.panel-problems svg {
+  color: var(--danger);
+}
+
+.panel-step-planned,
+.panel-step-none {
+  color: var(--text-muted);
+}

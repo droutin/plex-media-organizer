@@ -3,7 +3,7 @@ import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import { RUNNING_STEP_LABELS } from './labels.ts'
 import type { CellState, ItemState, PlanColumn } from './planView.ts'
 import type { ItemRow, RunState } from './runState.ts'
-import { canExclude, isItemExcluded, isVideoItem, runPhase } from './runText.ts'
+import { canExclude, isItemExcluded, isVideoItem, runPhase, showName } from './runText.ts'
 
 export const PLAN_COLUMNS: readonly PlanColumn[] = ['move', 'sidecar', 'tags', 'nfo', 'artwork']
 
@@ -15,7 +15,7 @@ export const COLUMN_LABELS: Record<PlanColumn, string> = {
   artwork: 'Obrázky',
 }
 
-const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
+export const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
   Move: 'move',
   MoveUnmatched: 'move',
   MoveSidecar: 'sidecar',
@@ -218,5 +218,5 @@ function stepStateText(run: RunState, state: CellState): string {
 function videoLabel(item: PlanItem): string {
   const { episode } = item
   if (episode === null) return item.title
-  return `${episode.show.replace(/ \(\d{4}\)$/, '')} E${String(episode.episode).padStart(2, '0')}`
+  return `${showName(episode.show)} E${String(episode.episode).padStart(2, '0')}`
 }

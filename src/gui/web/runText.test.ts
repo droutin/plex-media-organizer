@@ -3,6 +3,11 @@ import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
 import {
   canExclude,
+  columnCountLabel,
+  episodeSubtitle,
+  leftBehindText,
+  reviewSentence,
+  stoppedText,
   confirmText,
   outOfLabel,
   planSubtitle,
@@ -367,5 +372,46 @@ describe('isVideoItem', () => {
     ['a library folder that needs review', { kind: 'other', status: 'NeedsReview', from: 'Filmy', steps: [] }, false],
   ])('tells whether %s is a video', (_case, overrides, expected) => {
     expect(isVideoItem(item(overrides))).toBe(expected)
+  })
+})
+
+describe('panel sentences', () => {
+  const episode = { show: 'The Bear (2022)', season: 3, episode: 4, episodeEnd: null }
+
+  test.each<[string, Partial<PlanItem>, string]>([
+    ['an episode', { episode }, 'The Bear, séria 3, epizóda 4'],
+    ['a double episode', { episode: { ...episode, episodeEnd: 5 } }, 'The Bear, séria 3, epizóda 4 až 5'],
+    ['a movie', { episode: null, folder: 'Dune (2024)' }, 'Dune (2024)'],
+  ])('places %s under its title', (_case, overrides, subtitle) => {
+    expect(episodeSubtitle(item(overrides))).toBe(subtitle)
+  })
+
+  test.each<[string, Partial<PlanItem>, string]>([
+    ['a video that stays', { episode, steps: [], reason: 'Cieľ už existuje.' }, 'The Bear S03E04 sa nepresunie. Cieľ už existuje.'],
+    ['a video with steps', { episode: null, title: 'Heat', steps: [{ action: 'Move', count: 1 }], reason: 'Titulky už existujú.' }, 'Heat: Titulky už existujú.'],
+  ])('says why %s waits for a look', (_case, overrides, sentence) => {
+    expect(reviewSentence(item(overrides))).toBe(sentence)
+  })
+
+  test('counts videos for moves and tags and files for the rest', () => {
+    expect([columnCountLabel('move', 1), columnCountLabel('tags', 2), columnCountLabel('nfo', 5)]).toEqual(['1 video', '2 videá', '5 súborov'])
+  })
+
+  test.each<[number, number, string]>([
+    [1, 0, 'Hotové je 1 video.'],
+    [3, 1, 'Hotové sú 3 videá. Zvyšné 1 video ostalo v Not Sorted a dá sa usporiadať neskôr.'],
+    [0, 2, 'Hotových je 0 videí. Zvyšné 2 videá ostali v Not Sorted a dajú sa usporiadať neskôr.'],
+    [7, 5, 'Hotových je 7 videí. Zvyšných 5 ostalo v Not Sorted a dajú sa usporiadať neskôr.'],
+  ])('tells what a stopped run did with %i done and %i left', (finished, remaining, sentence) => {
+    expect(stoppedText(finished, remaining)).toBe(sentence)
+  })
+
+  test.each<[number, number, string]>([
+    [0, 0, ''],
+    [1, 0, 'V Not Sorted ostalo 1 video: jedno vynechané.'],
+    [1, 1, 'V Not Sorted ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
+    [5, 0, 'V Not Sorted ostalo 5 videí: 5 vynechaných.'],
+  ])('tells what a finished run left behind with %i left out and %i to review', (leftOut, review, sentence) => {
+    expect(leftBehindText(leftOut, review)).toBe(sentence)
   })
 })
