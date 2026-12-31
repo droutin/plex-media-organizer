@@ -21,6 +21,7 @@ export async function prepareLaunch(file: string, ui: Ui, limits?: Parameters<ty
       await openRunning(claim.url, ui.openPage)
       return { kind: 'exit', code: 0 }
     case 'starting':
+      console.warn('Iný program s tým istým configom sa spúšťa, ale neodpovedá. Tento končí.')
       ui.showError('Plex Media Organizer sa už spúšťa, ale zatiaľ neodpovedá. Skús to znova o chvíľu.')
       return { kind: 'exit', code: 1 }
   }

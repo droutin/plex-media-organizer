@@ -30,7 +30,7 @@ const LIMITS = {
   waitMs: 3_000,
   // Starting guess: a slow start still publishes its url within this.
   urlWaitMs: 30_000,
-  // Windows reuses pids, so a live pid proves nothing about an old claim.
+  // Windows reuses pids, so a live pid proves nothing about an old claim. Starting guess: far longer than any start.
   claimMaxAgeMs: 5 * 60_000,
   // Starting guess.
   pollMs: 50,
@@ -39,6 +39,8 @@ const LIMITS = {
 const MAX_ROUNDS = 3
 // Starting guess: a reader holds the file only for a moment.
 const MAX_BUSY_TRIES = 10
+// About a minute: an unpublished url lets a later start take the claim over, so a virus scan must not end this early.
+const MAX_PUBLISH_TRIES = 1_200
 
 export function instanceFilePath(configPath: string): string {
   const path = resolve(configPath)
@@ -64,8 +66,12 @@ export async function claimInstance(file: string, limits: typeof LIMITS = LIMITS
           }
           // The rename keeps a reader from seeing half of the url.
           const temporary = `${file}.${id}.tmp`
-          await writeFile(temporary, content(url), 'utf8')
-          await retryWhileBusy(() => rename(temporary, file), limits.pollMs)
+          try {
+            await writeFile(temporary, content(url), 'utf8')
+            await retryWhileBusy(() => rename(temporary, file), limits.pollMs, MAX_PUBLISH_TRIES)
+          } finally {
+            await rm(temporary, { force: true })
+          }
         },
         release: () => release(file, id),
       }
@@ -89,13 +95,13 @@ export async function extendPresence(url: string): Promise<void> {
 }
 
 // Windows refuses to open or rename over a file that another start is using at that moment.
-export async function retryWhileBusy<T>(operation: () => Promise<T>, pollMs: number): Promise<T> {
+export async function retryWhileBusy<T>(operation: () => Promise<T>, pollMs: number, maxTries = MAX_BUSY_TRIES): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await operation()
     } catch (error) {
       const busy = hasErrorCode(error, 'EPERM') || hasErrorCode(error, 'EBUSY')
-      if (!busy || attempt === MAX_BUSY_TRIES) throw error
+      if (!busy || attempt === maxTries) throw error
       await setTimeout(pollMs)
     }
   }

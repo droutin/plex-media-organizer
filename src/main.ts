@@ -38,11 +38,10 @@ async function runGui(configPath: string): Promise<void> {
   const { claim } = launch
   if (claim !== null) releaseClaim = claim.release
   const gui = await startGuiServer({ configPath, crashLog, presenceDelays: PRESENCE_DELAYS })
-  try {
-    await claim?.publish(gui.url)
-  } catch (error) {
+  // Not awaited: a file held by another process must not delay the page.
+  claim?.publish(gui.url).catch((error: unknown) => {
     console.warn('Adresu programu sa nepodarilo zapísať, druhé spustenie ju nenájde.', error)
-  }
+  })
   console.log(`Plex Media Organizer beží na ${gui.url}`)
   console.log('Ukonči ho tlačidlom Ukončiť v prehliadači alebo cez Ctrl+C v termináli.')
   openPage(gui.url)
