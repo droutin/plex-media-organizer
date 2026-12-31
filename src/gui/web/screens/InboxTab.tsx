@@ -6,16 +6,18 @@ import { BusyBar } from '../components/BusyBar.tsx'
 import { PlanConfirmBody } from '../components/PlanConfirmBody.tsx'
 import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { MODE_LABELS } from '../labels.ts'
+import type { InboxState } from '../planState.ts'
 import { canExclude, countPlannedSteps, emptyPlanText, itemCountLabel, stepsSentence } from '../runText.ts'
 import { excludedFromSelection } from '../tree.ts'
-import { usePlanSelection } from '../usePlanSelection.ts'
-import type { InboxState } from '../useWorkspace.ts'
+import { usePlanConfirmation } from '../usePlanConfirmation.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanTree } from './PlanTree.tsx'
 import { RunProgress, type ApplyStart } from './RunProgress.tsx'
 
 export interface InboxTabProps {
   state: InboxState
+  selected: ReadonlySet<string>
+  onSelectedChange: (selected: ReadonlySet<string>) => void
   /** The run on the screen, or null while the plan is. */
   run: ApplyStart | null
   onPlan: (refresh: boolean) => void
@@ -27,7 +29,19 @@ export interface InboxTabProps {
   onError: (error: unknown) => void
 }
 
-export function InboxTab({ state, run, onPlan, onApply, onRunFinished, onRunClosed, onRunLost, onRunFailed, onError }: InboxTabProps) {
+export function InboxTab({
+  state,
+  selected,
+  onSelectedChange,
+  run,
+  onPlan,
+  onApply,
+  onRunFinished,
+  onRunClosed,
+  onRunLost,
+  onRunFailed,
+  onError,
+}: InboxTabProps) {
   if (run !== null) {
     return (
       <RunProgress
@@ -74,22 +88,35 @@ export function InboxTab({ state, run, onPlan, onApply, onRunFinished, onRunClos
         </section>
       )
     case 'ready':
-      return <InboxReview items={state.items} onPlan={onPlan} onApply={onApply} onError={onError} />
+      return (
+        <InboxReview
+          items={state.items}
+          selected={selected}
+          onSelectedChange={onSelectedChange}
+          onPlan={onPlan}
+          onApply={onApply}
+          onError={onError}
+        />
+      )
   }
 }
 
 function InboxReview({
   items,
+  selected,
+  onSelectedChange,
   onPlan,
   onApply,
   onError,
 }: {
   items: PlanItem[]
+  selected: ReadonlySet<string>
+  onSelectedChange: (selected: ReadonlySet<string>) => void
   onPlan: (refresh: boolean) => void
   onApply: (excludedSources: string[]) => void
   onError: (error: unknown) => void
 }) {
-  const { selected, setSelected, confirming, setConfirming } = usePlanSelection(items)
+  const { confirming, setConfirming } = usePlanConfirmation(items)
   const emptyFolders = useEmptyPlanFolders(items.length === 0)
 
   if (items.length === 0) {
@@ -120,7 +147,7 @@ function InboxReview({
         slot="inbox"
         items={items}
         selected={selected}
-        onSelectedChange={setSelected}
+        onSelectedChange={onSelectedChange}
         paused={confirming}
         onError={onError}
       />

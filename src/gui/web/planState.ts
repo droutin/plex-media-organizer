@@ -1,5 +1,6 @@
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanEvent } from '../protocol.ts'
+import { refreshSelection, type PlanSelection } from './tree.ts'
 
 export type PlanProgress = { done: number; total: number } | null
 
@@ -9,6 +10,21 @@ export type PlanState =
   | { kind: 'ready'; items: PlanItem[] }
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string }
+
+/** `waiting`: another operation runs, the plan is made after it. */
+export type InboxState = PlanState | { kind: 'waiting' }
+
+/** The library plan from its making to its closing; what the user ticked lives as long as the plan. */
+export type LibraryPlan =
+  | { kind: 'planning'; progress: PlanProgress }
+  | ({ kind: 'ready' | 'closing' } & PlanSelection)
+  | { kind: 'lost'; message: string }
+
+export type LibraryPlanChange =
+  | { type: 'selected'; selected: ReadonlySet<string> }
+  | { type: 'reloaded'; items: readonly PlanItem[] }
+  | { type: 'closing' }
+  | { type: 'closeRefused' }
 
 export function planStateAfter(event: PlanEvent): PlanState {
   switch (event.type) {
@@ -20,5 +36,38 @@ export function planStateAfter(event: PlanEvent): PlanState {
       return { kind: 'cancelled' }
     case 'error':
       return { kind: 'error', message: event.message }
+  }
+}
+
+/** The Not Sorted choice after its plan moved to `state`: it is about the videos, so it outlives the plan it was made in. */
+export function inboxSelectionAfter(selection: PlanSelection, state: InboxState): PlanSelection {
+  return state.kind === 'ready' ? refreshSelection(selection, state.items) : selection
+}
+
+/** The library plan at `state` of its making, everything ticked once it is ready; null when no plan came out. */
+export function libraryPlanOf(state: PlanState): LibraryPlan | null {
+  switch (state.kind) {
+    case 'planning':
+      return state
+    case 'ready':
+      return { kind: 'ready', ...refreshSelection({ items: [], selected: new Set() }, state.items) }
+    case 'cancelled':
+    case 'error':
+      return null
+  }
+}
+
+/** Changes a plan under review; any other plan stays as it is. */
+export function libraryPlanAfter(plan: LibraryPlan, change: LibraryPlanChange): LibraryPlan {
+  if (plan.kind === 'planning' || plan.kind === 'lost') return plan
+  switch (change.type) {
+    case 'selected':
+      return { ...plan, selected: change.selected }
+    case 'reloaded':
+      return { kind: plan.kind, ...refreshSelection(plan, change.items) }
+    case 'closing':
+      return { ...plan, kind: 'closing' }
+    case 'closeRefused':
+      return { ...plan, kind: 'ready' }
   }
 }

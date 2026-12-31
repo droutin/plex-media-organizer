@@ -1,20 +1,11 @@
 import { useState } from 'react'
 import type { PlanItem } from '../../core/planItems.ts'
-import { refreshSelection } from './tree.ts'
 
-/** The ticked items of a plan under review and whether its confirmation is open; everything starts ticked. */
-export function usePlanSelection(items: readonly PlanItem[]) {
-  const [selection, setSelection] = useState(() => refreshSelection({ items: [], selected: new Set() }, items))
-  const [confirming, setConfirming] = useState(false)
-  if (selection.items !== items) {
-    setSelection(refreshSelection(selection, items))
-    // the open confirmation describes the items before the reload
-    setConfirming(false)
-  }
+/** Whether the confirmation of a plan under review is open; a reload closes it, because it describes the items before. */
+export function usePlanConfirmation(items: readonly PlanItem[]) {
+  const [confirmedItems, setConfirmedItems] = useState<readonly PlanItem[] | null>(null)
   return {
-    selected: selection.selected,
-    setSelected: (selected: ReadonlySet<string>) => setSelection({ items, selected }),
-    confirming,
-    setConfirming,
+    confirming: confirmedItems === items,
+    setConfirming: (confirming: boolean) => setConfirmedItems(confirming ? items : null),
   }
 }

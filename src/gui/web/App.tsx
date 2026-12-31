@@ -161,6 +161,8 @@ export function App() {
         return (
           <InboxTab
             state={workspace.inbox}
+            selected={workspace.inboxSelected}
+            onSelectedChange={workspace.selectInbox}
             run={workspace.applyRuns.inbox}
             onPlan={workspace.planInbox}
             onApply={(excludedSources) => workspace.startApply('inbox', excludedSources)}
@@ -181,6 +183,7 @@ export function App() {
             tab={tab}
             scan={workspace[tab]}
             libraryPlan={workspace.libraryPlan}
+            onSelectedChange={workspace.selectLibrary}
             run={workspace.applyRuns[tab]}
             lastOutputs={workspace.lastOutputs}
             onPlan={(request) => workspace.planLibrary(tab, request)}

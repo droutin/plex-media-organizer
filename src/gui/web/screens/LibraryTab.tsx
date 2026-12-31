@@ -14,7 +14,7 @@ import type { LibraryRowInfo, LibraryView } from '../libraryRows.ts'
 import { canExclude, itemCountLabel } from '../runText.ts'
 import { excludedFromSelection } from '../tree.ts'
 import { useImageCache } from '../useImageCache.ts'
-import { usePlanSelection } from '../usePlanSelection.ts'
+import { usePlanConfirmation } from '../usePlanConfirmation.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanTree } from './PlanTree.tsx'
@@ -24,6 +24,7 @@ export interface LibraryTabProps {
   tab: LibraryPlanState['tab']
   scan: ScanState<LibraryView>
   libraryPlan: LibraryPlanState | null
+  onSelectedChange: (selected: ReadonlySet<string>) => void
   /** The run on the screen, or null while the library or its plan is. */
   run: ApplyStart | null
   /** The outputs chosen for the previous library plan in this session. */
@@ -44,6 +45,7 @@ export function LibraryTab({
   tab,
   scan,
   libraryPlan,
+  onSelectedChange,
   run,
   lastOutputs,
   onPlan,
@@ -100,6 +102,8 @@ export function LibraryTab({
         return (
           <LibraryReview
             items={plan.items}
+            selected={plan.selected}
+            onSelectedChange={onSelectedChange}
             overwrite={ownPlan.overwrite}
             onCancel={onCancelPlan}
             onApply={onApply}
@@ -259,18 +263,22 @@ function InfoBox({ info }: { info: LibraryRowInfo | undefined }) {
 
 function LibraryReview({
   items,
+  selected,
+  onSelectedChange,
   overwrite,
   onCancel,
   onApply,
   onError,
 }: {
-  items: PlanItem[]
+  items: readonly PlanItem[]
+  selected: ReadonlySet<string>
+  onSelectedChange: (selected: ReadonlySet<string>) => void
   overwrite: LibraryPlanRequest['overwrite']
   onCancel: () => void
   onApply: (excludedSources: string[]) => void
   onError: (error: unknown) => void
 }) {
-  const { selected, setSelected, confirming, setConfirming } = usePlanSelection(items)
+  const { confirming, setConfirming } = usePlanConfirmation(items)
   const excluded = useMemo(() => excludedFromSelection(items, selected), [items, selected])
   const anyIncluded = items.some((item) => canExclude(item) && selected.has(item.key))
 
@@ -296,7 +304,7 @@ function LibraryReview({
         slot="library"
         items={items}
         selected={selected}
-        onSelectedChange={setSelected}
+        onSelectedChange={onSelectedChange}
         paused={confirming}
         onError={onError}
       />

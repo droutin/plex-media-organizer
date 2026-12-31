@@ -100,7 +100,7 @@ export interface PlanSelection {
   selected: ReadonlySet<string>
 }
 
-/** The selection after the same plan was loaded again: unticked items stay unticked, new ones start ticked. */
+/** The selection after the plan was loaded or made again: unticked items stay unticked, new ones start ticked. */
 export function refreshSelection(shown: PlanSelection, items: readonly PlanItem[]): PlanSelection {
   const unticked = new Set(shown.items.map((item) => item.key).filter((key) => !shown.selected.has(key)))
   return { items, selected: new Set(items.map((item) => item.key).filter((key) => !unticked.has(key))) }

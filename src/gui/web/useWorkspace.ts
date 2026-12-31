@@ -1,18 +1,24 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import type { LibraryScanResult, UnmatchedNode } from '../../core/library/libraryTypes.ts'
-import type { PlanItem } from '../../core/planItems.ts'
 import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLibrary, startInboxPlan, startLibraryPlan } from './api.ts'
 import { hasApiCode } from './apiError.ts'
 import { LIBRARY_TABS, refreshDecision, startDecision, type FollowedRun, type StartDecision, type Tab, type TabStatus } from './flow.ts'
 import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
 import { moviesView, showsView, type LibraryView } from './libraryRows.ts'
-import { planStateAfter, type PlanProgress, type PlanState } from './planState.ts'
+import {
+  inboxSelectionAfter,
+  libraryPlanAfter,
+  libraryPlanOf,
+  planStateAfter,
+  type InboxState,
+  type LibraryPlan,
+  type LibraryPlanChange,
+  type PlanState,
+} from './planState.ts'
 import type { ApplyStart, UndoStart } from './screens/RunProgress.tsx'
+import type { PlanSelection } from './tree.ts'
 import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
-
-/** `waiting`: another operation runs, the plan is made after it. */
-export type InboxState = PlanState | { kind: 'waiting' }
 
 export type ScanState<View> =
   | { kind: 'scanning' }
@@ -23,11 +29,7 @@ export type ScanState<View> =
 export interface LibraryPlanState {
   tab: 'movies' | 'shows'
   overwrite: LibraryPlanRequest['overwrite']
-  plan:
-    | { kind: 'planning'; progress: PlanProgress }
-    | { kind: 'ready'; items: PlanItem[] }
-    | { kind: 'closing' }
-    | { kind: 'lost'; message: string }
+  plan: LibraryPlan
 }
 
 type ApplyTab = 'inbox' | LibraryPlanState['tab']
@@ -45,6 +47,8 @@ const loadUnmatched = () => scanLibrary('unmatched')
 /** The Not Sorted plan, the three library scans and the library plan, with the actions that move them. */
 export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: NonNullable<StartDecision['open']>) => void) {
   const [inbox, setInbox] = useState<InboxState>({ kind: 'planning', progress: null })
+  // kept apart from the plan, so it survives the making of the next one
+  const [inboxSelection, setInboxSelection] = useState<PlanSelection>({ items: [], selected: new Set() })
   const [libraryPlan, setLibraryPlan] = useState<LibraryPlanState | null>(null)
   const [lastOutputs, setLastOutputs] = useState<PlanOutputs | null>(null)
   const movies = useScan(loadMovies, moviesView)
@@ -65,11 +69,24 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     [movies.rescan, shows.rescan, unmatched.rescan],
   )
 
+  const updateInbox = useCallback((state: InboxState) => {
+    setInbox(state)
+    setInboxSelection((selection) => inboxSelectionAfter(selection, state))
+  }, [])
+
+  const selectInbox = useCallback((selected: ReadonlySet<string>) => setInboxSelection((selection) => ({ ...selection, selected })), [])
+
+  const changeLibraryPlan = useCallback((change: LibraryPlanChange) => {
+    setLibraryPlan((open) => (open === null ? null : { ...open, plan: libraryPlanAfter(open.plan, change) }))
+  }, [])
+
+  const selectLibrary = useCallback((selected: ReadonlySet<string>) => changeLibraryPlan({ type: 'selected', selected }), [changeLibraryPlan])
+
   const { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan } = useMemo(() => {
     async function followInboxPlan(connect: Connect<PlanEvent>) {
       const id = ++newestInboxPlan.current
       const update = (state: InboxState) => {
-        if (id === newestInboxPlan.current) setInbox(state)
+        if (id === newestInboxPlan.current) updateInbox(state)
       }
       const end = await followPlan('inbox', connect, update)
       if (end.kind === 'lost') update({ kind: 'error', message: end.error.message })
@@ -77,7 +94,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
     function showInbox(state: InboxState) {
       newestInboxPlan.current += 1
-      setInbox(state)
+      updateInbox(state)
     }
 
     async function planOrJoin(refresh: boolean, isRetry: boolean): Promise<void> {
@@ -111,11 +128,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
     async function followLibraryPlan(place: Omit<LibraryPlanState, 'plan'>, connect: Connect<PlanEvent>) {
       const id = ++newestLibraryPlan.current
-      const update = (plan: LibraryPlanState['plan'] | null) => {
+      const update = (plan: LibraryPlan | null) => {
         if (id === newestLibraryPlan.current) setLibraryPlan(plan === null ? null : { ...place, plan })
       }
       try {
-        const end = await followPlan('library', connect, (state) => update(state.kind === 'planning' || state.kind === 'ready' ? state : null))
+        const end = await followPlan('library', connect, (state) => update(libraryPlanOf(state)))
         if (end.kind === 'lost') {
           update({ kind: 'lost', message: end.error.message })
           return
@@ -200,7 +217,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
           planInbox(false)
           break
         case 'reload':
-          fetchPlanItems('inbox').then(({ items }) => setInbox({ kind: 'ready', items }), onError)
+          fetchPlanItems('inbox').then(({ items }) => updateInbox({ kind: 'ready', items }), onError)
           break
         case 'keep':
           break
@@ -210,16 +227,16 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
           setLibraryPlan(null)
           break
         case 'reload':
-          if (libraryPlan?.plan.kind === 'ready') reloadLibraryPlan(libraryPlan)
+          if (libraryPlan?.plan.kind === 'ready') reloadLibraryPlan()
           break
         case 'keep':
           break
       }
     }
 
-    function reloadLibraryPlan(open: LibraryPlanState) {
+    function reloadLibraryPlan() {
       fetchPlanItems('library').then(
-        ({ items }) => setLibraryPlan({ ...open, plan: { kind: 'ready', items } }),
+        ({ items }) => changeLibraryPlan({ type: 'reloaded', items }),
         (error: unknown) => {
           setLibraryPlan(null)
           onError(hasApiCode(error, 'wrong-state') ? new Error('Plán knižnice sa zrušil, lebo sa súbory zmenili.') : error)
@@ -258,7 +275,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
 
     return { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan }
-  }, [rescan, onError])
+  }, [rescan, onError, updateInbox, changeLibraryPlan])
 
   const startApply = useCallback((tab: ApplyTab, excludedSources: string[]) => {
     setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedSources } }))
@@ -275,24 +292,25 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   }, [])
 
   const cancelLibraryPlan = useCallback(async () => {
-    const open = latest.current.libraryPlan
-    if (open === null) return
-    setLibraryPlan({ ...open, plan: { kind: 'closing' } })
+    changeLibraryPlan({ type: 'closing' })
     try {
       await closePlan('library')
       setLibraryPlan(null)
     } catch (error) {
-      setLibraryPlan(open)
+      changeLibraryPlan({ type: 'closeRefused' })
       onError(error)
     }
-  }, [onError])
+  }, [onError, changeLibraryPlan])
 
   return {
     inbox,
+    inboxSelected: inboxSelection.selected,
+    selectInbox,
     movies: movies.state,
     shows: shows.state,
     unmatched: unmatched.state,
     libraryPlan,
+    selectLibrary,
     lastOutputs,
     applyRuns,
     rescan,
