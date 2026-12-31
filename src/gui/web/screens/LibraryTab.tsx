@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { LibraryPlanRequest, PlanOutputs } from '../../protocol.ts'
+import { BusyBar } from '../components/BusyBar.tsx'
 import { NfoChip } from '../components/NfoChip.tsx'
 import { PlanConfirmBody } from '../components/PlanConfirmBody.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
@@ -16,59 +17,99 @@ import { useImageCache } from '../useImageCache.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanTree } from './PlanTree.tsx'
-import { RunProgress } from './RunProgress.tsx'
+import { RunProgress, type ApplyStart } from './RunProgress.tsx'
 
 export interface LibraryTabProps {
   tab: LibraryPlanState['tab']
   scan: ScanState<LibraryView>
   libraryPlan: LibraryPlanState | null
+  /** The run on the screen, or null while the library or its plan is. */
+  run: ApplyStart | null
   /** The outputs chosen for the previous library plan in this session. */
   lastOutputs: PlanOutputs | null
   onPlan: (request: LibraryPlanRequest) => void
   onCancelPlan: () => void
+  onRetryPlan: () => void
   onRescan: () => void
+  onApply: (excludedSources: string[]) => void
   onRunFinished: () => void
+  onRunClosed: () => void
+  onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
 }
 
-export function LibraryTab({ tab, scan, libraryPlan, lastOutputs, onPlan, onCancelPlan, onRescan, onRunFinished, onError }: LibraryTabProps) {
-  const [excludedSources, setExcludedSources] = useState<string[] | null>(null)
+export function LibraryTab({
+  tab,
+  scan,
+  libraryPlan,
+  run,
+  lastOutputs,
+  onPlan,
+  onCancelPlan,
+  onRetryPlan,
+  onRescan,
+  onApply,
+  onRunFinished,
+  onRunClosed,
+  onRunFailed,
+  onError,
+}: LibraryTabProps) {
   const ownPlan = libraryPlan?.tab === tab ? libraryPlan : null
 
-  if (excludedSources !== null) {
+  if (run !== null) {
     return (
       <RunProgress
-        run={{ kind: 'apply', slot: 'library', mode: 'Tag', excludedSources }}
+        run={{ kind: 'apply', slot: 'library', mode: 'Tag', start: run }}
         onFinished={onRunFinished}
-        onExit={() => setExcludedSources(null)}
-        onError={(error) => {
-          setExcludedSources(null)
-          onError(error)
-        }}
+        onExit={onRunClosed}
+        onError={onRunFailed}
       />
     )
   }
   if (ownPlan !== null) {
-    if (ownPlan.plan.kind === 'planning') return <PlanningProgress title={`${TAB_LABELS[tab]}: príprava plánu`} progress={ownPlan.plan.progress} />
-    return (
-      <LibraryReview
-        items={ownPlan.plan.items}
-        overwrite={ownPlan.overwrite}
-        onCancel={onCancelPlan}
-        onApply={setExcludedSources}
-        onError={onError}
-      />
-    )
+    const { plan } = ownPlan
+    switch (plan.kind) {
+      case 'planning':
+        return <PlanningProgress title={`${TAB_LABELS[tab]}: príprava plánu`} progress={plan.progress} onError={onError} />
+      case 'closing':
+        return (
+          <section className="card">
+            <h2>Kontrola plánu</h2>
+            <BusyBar label="Zatváram plán…" />
+          </section>
+        )
+      case 'lost':
+        return (
+          <section className="card">
+            <h2>{TAB_LABELS[tab]}: príprava plánu</h2>
+            <p role="alert" className="error-text">
+              {plan.message}
+            </p>
+            <div className="actions">
+              <button type="button" className="primary" onClick={onRetryPlan}>
+                Skúsiť znova
+              </button>
+            </div>
+          </section>
+        )
+      case 'ready':
+        return (
+          <LibraryReview
+            items={plan.items}
+            overwrite={ownPlan.overwrite}
+            onCancel={onCancelPlan}
+            onApply={onApply}
+            onError={onError}
+          />
+        )
+    }
   }
   switch (scan.kind) {
     case 'scanning':
       return (
         <section className="card">
           <h2>{TAB_LABELS[tab]}</h2>
-          <progress aria-label="Prechádzam knižnicu" />
-          <p role="status" className="muted">
-            Prechádzam knižnicu…
-          </p>
+          <BusyBar label="Prechádzam knižnicu…" />
         </section>
       )
     case 'error':

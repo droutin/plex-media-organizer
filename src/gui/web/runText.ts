@@ -2,8 +2,9 @@ import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
-import type { PlanRowView } from '../protocol.ts'
-import { STATUS_LABELS, STEP_LABELS } from './labels.ts'
+import type { PlanRowView, PlanSlot } from '../protocol.ts'
+import { RUNNING_STEP_LABELS, STATUS_LABELS, STEP_LABELS } from './labels.ts'
+import type { RunOutcome, RunState } from './runState.ts'
 
 type Steps = PlanItem['steps']
 
@@ -56,11 +57,80 @@ export function stepsSentence(steps: Steps, counts: 'all' | 'repeated'): string 
 
 export function planningProgress(progress: { done: number; total: number } | null): {
   label: string
-  value: number | null
-  max: number | null
+  /** The label without numbers, so a screen reader does not repeat it with every title. */
+  announcement: string
+  bar: { value: number; max: number } | null
 } {
-  if (progress === null) return { label: 'Prechádzam zdrojový priečinok…', value: null, max: null }
-  return { label: `Hľadám názvy na TMDb: ${progress.done} z ${progress.total}`, value: progress.done, max: progress.total }
+  if (progress === null) {
+    const label = 'Prechádzam zdrojový priečinok…'
+    return { label, announcement: label, bar: null }
+  }
+  return {
+    label: `Hľadám názvy na TMDb: ${progress.done} z ${progress.total}`,
+    announcement: 'Hľadám názvy na TMDb…',
+    bar: { value: progress.done, max: progress.total },
+  }
+}
+
+/** The step a run is in: whose file, what happens to it and how far it is; null while nothing is being done. */
+export function currentStepView(
+  state: RunState,
+): { fileName: string | null; label: string; announcement: string; percent: number | null } | null {
+  if (state.outcome !== null) return null
+  const plain = (name: string | null, label: string) => ({ fileName: name, label, announcement: name === null ? label : `${name}: ${label}`, percent: null })
+  if (state.isFinishing) return plain(null, 'Upratujem prázdne priečinky a ukladám log…')
+  const { currentRow, activity } = state
+  if (!state.isStepRunning && state.control === 'paused') return null
+  if (state.kind === 'undo') return plain(null, 'Vraciam súbory…')
+  // between two steps; not announced, the next step follows at once
+  if (currentRow === null) return { fileName: null, label: 'Pripravujem ďalší krok…', announcement: '', percent: null }
+  const name = rowFileName(currentRow)
+  if (activity === null) return plain(name, RUNNING_STEP_LABELS[currentRow.action])
+  switch (activity.kind) {
+    case 'rewriting':
+      return {
+        fileName: name,
+        label: `Prepisujem súbor: ${activity.percent} %`,
+        announcement: `${name}: Prepisujem súbor…`,
+        percent: activity.percent,
+      }
+    case 'waitingForFile':
+      return plain(name, 'Čakám, kým iný program uvoľní súbor…')
+  }
+}
+
+/** What a pause or cancel is waiting for; empty while the run goes on or only saves its log. */
+export function controlText(state: RunState): string {
+  if (state.outcome !== null || state.isFinishing) return ''
+  switch (state.control) {
+    case 'running':
+      return ''
+    case 'paused':
+      return state.isStepRunning ? 'Pozastavím po dokončení aktuálneho kroku…' : 'Pozastavené'
+    case 'cancelling':
+      return state.kind === 'undo' ? 'Dokončujem aktuálny krok, potom skončím…' : 'Dokončujem rozpracované video, potom skončím…'
+  }
+}
+
+/** The result of a run in one line; `slot` is the plan it applied, null for an undo. */
+export function runResult(outcome: RunOutcome, slot: PlanSlot | null): { text: string; hasProblem: boolean } {
+  switch (outcome.kind) {
+    case 'apply': {
+      const hasProblem = outcome.summary.some(([status]) => status === 'Failed')
+      if (!outcome.cancelled) return { text: outcomeSentence(outcome.summary), hasProblem }
+      const parts = [`Zrušené. Hotové videá: ${outcome.finishedVideos}, nezačaté: ${outcome.remainingVideos}.`]
+      if (slot === 'inbox' && outcome.remainingVideos > 0) parts.push('Nezačaté videá ostali v Not Sorted.')
+      if (hasProblem) parts.push('Niektoré kroky zlyhali.')
+      return { text: parts.join(' '), hasProblem }
+    }
+    case 'undo': {
+      const { moved, deleted, restored, skipped, conflicts } = outcome.summary
+      return {
+        text: `${outcome.cancelled ? 'Zrušené' : 'Hotovo'}. Vrátené presuny: ${moved}, zmazané súbory: ${deleted}, obnovené zo zálohy: ${restored}, preskočené: ${skipped}, konflikty: ${conflicts}.`,
+        hasProblem: conflicts > 0,
+      }
+    }
+  }
 }
 
 export function outcomeSentence(summary: ReadonlyArray<readonly [PlanStatus, number]>): string {
@@ -77,7 +147,11 @@ export function failedRows(rows: readonly PlanRowView[]): PlanRowView[] {
 }
 
 export function stepText(row: PlanRowView): string {
-  return `${STEP_LABELS[row.action]}: ${fileName(row.destination || row.source)}`
+  return `${STEP_LABELS[row.action]}: ${rowFileName(row)}`
+}
+
+function rowFileName(row: PlanRowView): string {
+  return fileName(row.destination || row.source)
 }
 
 export function itemCountLabel(count: number): string {

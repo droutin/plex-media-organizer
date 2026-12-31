@@ -1,129 +1,115 @@
 import { useEffect, useRef, useState } from 'react'
+import { errorMessage } from '../../../core/errors.ts'
 import type { RunMode } from '../../../core/types.ts'
-import type { UndoRow } from '../../../core/undoPlan.ts'
 import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
-import type { ApplyEvent, PlanRowView, PlanSlot, UndoEvent } from '../../protocol.ts'
-import { startApply, startUndo, streamError } from '../api.ts'
+import type { PlanSlot } from '../../protocol.ts'
+import { cancelRun, pauseRun, resumeRun, startApply, startUndo } from '../api.ts'
+import { hasApiCode } from '../apiError.ts'
+import { RunSteps } from '../components/RunSteps.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
+import { followRunState, joinConnection, type RunConnection } from '../followRunState.ts'
 import { MODE_LABELS } from '../labels.ts'
-import { failedRows, fileName, outcomeSentence, stepText } from '../runText.ts'
+import { initialRunState } from '../runState.ts'
+import { controlText, fileName, runResult, stepText } from '../runText.ts'
 
-export type RunSpec = { kind: 'apply'; slot: PlanSlot; mode: RunMode; excludedSources: string[] } | { kind: 'undo' }
+/** How a plan's run gets on the screen: started by this page, or joined because it already runs. */
+export type ApplyStart = { kind: 'start'; excludedSources: string[] } | { kind: 'join' }
+
+export type RunSpec =
+  | { kind: 'apply'; slot: PlanSlot; mode: RunMode; start: ApplyStart }
+  | { kind: 'undo'; start: { kind: 'start' } | { kind: 'join' } }
 
 export interface RunProgressProps {
   run: RunSpec
-  /** Called when the run's stream has ended, before the user closes the result. */
+  /** Called when the run has ended, before the user closes the result. */
   onFinished: () => void
   onExit: () => void
+  /** Called when the run did not start or failed as a whole. */
   onError: (error: unknown) => void
 }
 
-type Outcome =
-  | { kind: 'apply'; logPath: string; summary: Extract<ApplyEvent, { type: 'done' }>['summary'] }
-  | { kind: 'undo'; summary: Extract<UndoEvent, { type: 'done' }>['summary'] }
-
-interface Progress {
-  index: number
-  total: number
-  recentRows: PlanRowView[]
-  failed: PlanRowView[]
-  recentUndoRows: UndoRow[]
-  outcome: Outcome | null
-}
-
-const RECENT_ROW_COUNT = 8
-
 export function RunProgress({ run, onFinished, onExit, onError }: RunProgressProps) {
-  const latestFinished = useRef(onFinished)
-  latestFinished.current = onFinished
-  const [progress, setProgress] = useState<Progress>({
-    index: 0,
-    total: 0,
-    recentRows: [],
-    failed: [],
-    recentUndoRows: [],
-    outcome: null,
-  })
+  const latest = useRef({ onFinished, onExit, onError })
+  latest.current = { onFinished, onExit, onError }
+  const [state, setState] = useState(() => initialRunState(run.kind))
+  const [attempt, setAttempt] = useState(0)
+  const [lostMessage, setLostMessage] = useState<string | null>(null)
+  const [isCancelRequested, setIsCancelRequested] = useState(false)
+  const [controlError, setControlError] = useState<string | null>(null)
 
   useEffect(() => {
-    let cancelled = false
-    function update(change: (current: Progress) => Progress) {
-      if (!cancelled) setProgress(change)
-    }
-
-    const finished =
-      run.kind === 'apply'
-        ? startApply(run.slot, run.excludedSources, (event) => {
-            switch (event.type) {
-              case 'row':
-                update((current) => ({
-                  ...current,
-                  index: event.index + 1,
-                  total: event.total,
-                  recentRows: [...current.recentRows, event.row].slice(-RECENT_ROW_COUNT),
-                  failed: [...current.failed, ...failedRows([event.row])],
-                }))
-                break
-              case 'step':
-              case 'activity':
-              case 'control':
-              case 'finishing':
-                break
-              case 'done':
-                update((current) => ({
-                  ...current,
-                  outcome: { kind: 'apply', logPath: event.logPath, summary: event.summary },
-                }))
-                break
-              case 'error':
-                throw streamError(event)
-            }
-          })
-        : startUndo((event) => {
-            switch (event.type) {
-              case 'row':
-                update((current) => ({
-                  ...current,
-                  index: event.index + 1,
-                  total: event.total,
-                  recentUndoRows: [...current.recentUndoRows, event.row].slice(-RECENT_ROW_COUNT),
-                }))
-                break
-              case 'control':
-                break
-              case 'done':
-                update((current) => ({ ...current, outcome: { kind: 'undo', summary: event.summary } }))
-                break
-              case 'error':
-                throw streamError(event)
-            }
-          })
+    let ignore = false
+    const isJoin = attempt > 0 || run.start.kind === 'join'
     // The session is idle again only when the stream has ended, so the caller's next request waits for that.
-    finished.then(
-      () => latestFinished.current(),
+    followRunState(isJoin ? joinConnection(run.kind) : startConnection(run), (change) => {
+      if (!ignore) setState(change)
+    }).then(
+      (end) => {
+        switch (end.kind) {
+          case 'finished':
+            latest.current.onFinished()
+            break
+          case 'failed':
+            if (!ignore) latest.current.onError(end.error)
+            break
+          case 'lost':
+            if (!ignore) setLostMessage(end.error.message)
+            break
+        }
+      },
       (error: unknown) => {
-        if (!cancelled) onError(error)
+        if (ignore) return
+        if (isJoin && hasApiCode(error, 'wrong-state')) {
+          // the run ended before it could be joined
+          latest.current.onFinished()
+          latest.current.onExit()
+        } else latest.current.onError(error)
       },
     )
-
     return () => {
-      cancelled = true
+      ignore = true
     }
-  }, [])
+  }, [attempt])
 
-  const { index, total, recentRows, failed, recentUndoRows, outcome } = progress
+  async function control(request: () => Promise<void>) {
+    setControlError(null)
+    try {
+      await request()
+    } catch (error) {
+      setIsCancelRequested(false)
+      // the run has just ended or is already being cancelled, and its events say so
+      if (!hasApiCode(error, 'wrong-state')) setControlError(errorMessage(error))
+    }
+  }
+
+  const { recentRows, failed, recentUndoRows, outcome } = state
   const finished = outcome !== null
+  const waitText = controlText(state)
+  const isPaused = state.control === 'paused'
+  const isEnding = isCancelRequested || state.control === 'cancelling' || state.isFinishing
+  const result = outcome === null ? null : runResult(outcome, run.kind === 'apply' ? run.slot : null)
   return (
     <section className="card">
-      <h2>{runTitle(run, finished)}</h2>
-      <progress value={index} max={Math.max(total, 1)} aria-label="Priebeh" />
-      <p className="muted">
-        Krok {index} z {total}
+      <h2>{runTitle(run, outcome === null ? 'running' : outcome.cancelled ? 'cancelled' : 'done')}</h2>
+      {lostMessage === null ? (
+        <RunSteps state={state} />
+      ) : (
+        <p role="alert" className="error-text">
+          {lostMessage}
+        </p>
+      )}
+      <p role="status" className="run-control">
+        {waitText}
       </p>
+      {controlError !== null && (
+        <p role="alert" className="error-text">
+          {controlError}
+        </p>
+      )}
       {!finished && recentRows.length > 0 && (
         <ul className="recent">
           {recentRows.map((row, position) => (
-            <li key={`${index}-${position}`}>
+            <li key={`${state.index}-${position}`}>
               <StatusBadge status={row.status} /> {stepText(row)}
             </li>
           ))}
@@ -139,9 +125,50 @@ export function RunProgress({ run, onFinished, onExit, onError }: RunProgressPro
           ))}
         </ul>
       )}
-      {outcome !== null && (
+      {lostMessage !== null && (
+        <div className="actions">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setLostMessage(null)
+              setAttempt(attempt + 1)
+            }}
+          >
+            Skúsiť znova
+          </button>
+        </div>
+      )}
+      {!finished && lostMessage === null && (
+        <div className="actions">
+          <button
+            type="button"
+            disabled={isEnding}
+            onClick={() => {
+              setIsCancelRequested(true)
+              void control(cancelRun)
+            }}
+          >
+            Zrušiť
+          </button>
+          <button
+            type="button"
+            className={isPaused ? 'primary' : undefined}
+            disabled={isEnding}
+            onClick={() => void control(isPaused ? resumeRun : pauseRun)}
+          >
+            {isPaused ? 'Pokračovať' : 'Pozastaviť'}
+          </button>
+        </div>
+      )}
+      {outcome !== null && result !== null && (
         <div className="done">
-          <OutcomeDetails outcome={outcome} />
+          <p className={result.hasProblem ? 'error-text' : 'success'}>{result.text}</p>
+          {outcome.kind === 'apply' && (
+            <p className="muted small">
+              Log: <span className="path" title={outcome.logPath}>{fileName(outcome.logPath)}</span>
+            </p>
+          )}
           {failed.length > 0 && (
             <>
               <h3>Zlyhané kroky</h3>
@@ -166,31 +193,15 @@ export function RunProgress({ run, onFinished, onExit, onError }: RunProgressPro
   )
 }
 
-function OutcomeDetails({ outcome }: { outcome: Outcome }) {
-  switch (outcome.kind) {
-    case 'apply':
-      return (
-        <>
-          <p className={outcome.summary.some(([status]) => status === 'Failed') ? 'error-text' : 'success'}>
-            {outcomeSentence(outcome.summary)}
-          </p>
-          <p className="muted small">
-            Log: <span className="path" title={outcome.logPath}>{fileName(outcome.logPath)}</span>
-          </p>
-        </>
-      )
-    case 'undo': {
-      const { moved, deleted, restored, skipped, conflicts } = outcome.summary
-      return (
-        <p className={conflicts > 0 ? 'error-text' : 'success'}>
-          Hotovo. Vrátené presuny: {moved}, zmazané súbory: {deleted}, obnovené zo zálohy: {restored}, preskočené: {skipped}, konflikty: {conflicts}.
-        </p>
-      )
-    }
-  }
+function startConnection(run: RunSpec): RunConnection {
+  if (run.kind === 'undo') return { kind: 'undo', connect: startUndo }
+  const { slot, start } = run
+  if (start.kind === 'join') return joinConnection('apply')
+  return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedSources, onEvent) }
 }
 
-function runTitle(run: RunSpec, finished: boolean): string {
-  const name = run.kind === 'apply' ? MODE_LABELS[run.mode] : 'Vrátiť beh'
-  return finished ? `${name}: dokončené` : `${name}: prebieha…`
+const PHASE_LABELS = { running: 'prebieha…', done: 'dokončené', cancelled: 'zrušené' }
+
+function runTitle(run: RunSpec, phase: keyof typeof PHASE_LABELS): string {
+  return `${run.kind === 'apply' ? MODE_LABELS[run.mode] : 'Vrátiť beh'}: ${PHASE_LABELS[phase]}`
 }

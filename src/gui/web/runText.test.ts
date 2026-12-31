@@ -16,6 +16,7 @@ import {
   withItemsExcluded,
   outcomeSentence,
   planningProgress,
+  runResult,
   stepText,
   stepsSentence,
 } from './runText.ts'
@@ -121,11 +122,29 @@ describe('stepsSentence for one item', () => {
 
 describe('planningProgress', () => {
   test('is indeterminate until the TMDb lookup reports its total', () => {
-    expect(planningProgress(null)).toEqual({ label: 'Prechádzam zdrojový priečinok…', value: null, max: null })
+    expect(planningProgress(null)).toMatchObject({ label: 'Prechádzam zdrojový priečinok…', bar: null })
   })
 
   test('is determinate once the lookup total is known', () => {
-    expect(planningProgress({ done: 5, total: 12 })).toEqual({ label: 'Hľadám názvy na TMDb: 5 z 12', value: 5, max: 12 })
+    expect(planningProgress({ done: 5, total: 12 })).toEqual({
+      label: 'Hľadám názvy na TMDb: 5 z 12',
+      announcement: 'Hľadám názvy na TMDb…',
+      bar: { value: 5, max: 12 },
+    })
+  })
+})
+
+describe('runResult', () => {
+  const cancelled = { kind: 'apply' as const, logPath: 'C:\\logs\\a.csv', cancelled: true, finishedVideos: 5, remainingVideos: 18 }
+  const undone = { moved: 2, deleted: 1, restored: 0, skipped: 3, conflicts: 0 }
+
+  test.each([
+    ['an organize run says the rest stayed', runResult({ ...cancelled, summary: [['Moved', 5]] }, 'inbox'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Nezačaté videá ostali v Not Sorted.', false],
+    ['a tag run does not mention Not Sorted', runResult({ ...cancelled, summary: [['Written', 5]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18.', false],
+    ['failed steps stay visible', runResult({ ...cancelled, summary: [['Failed', 1]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Niektoré kroky zlyhali.', true],
+    ['an undo reports the skipped rest', runResult({ kind: 'undo', cancelled: true, summary: undone }, null), 'Zrušené. Vrátené presuny: 2, zmazané súbory: 1, obnovené zo zálohy: 0, preskočené: 3, konflikty: 0.', false],
+  ])('after a cancel %s', (_case, result, text, hasProblem) => {
+    expect(result).toEqual({ text, hasProblem })
   })
 })
 

@@ -101,6 +101,9 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
   presunie do `<logsPath>\backup\<runId>\`.
 - MP4 s indexom na začiatku súboru (faststart) Windows pri zápise prepíše
   celé — pri veľkých súboroch to chvíľu trvá; náhľad na to upozorní.
+- Pri MKV sa po zápise tagov podľa možnosti upraví len hlavička na začiatku
+  súboru, čo je rýchle aj pri veľkých videách. Ak sa do nej údaje nezmestia
+  alebo má súbor neznáme usporiadanie, `mkvmerge` prepíše celý súbor.
 - Viac žánrov (napr. „Action / Science Fiction“) Icaros v Details zobrazí
   oddelené bodkočiarkou.
 - Zápis do MKV nahradí **všetky** globálne tagy súboru, aj tie, ktoré
@@ -172,9 +175,10 @@ vždy použi náhľad.
 ## GUI
 
 Dvojklik na `plexorg.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
-prehliadači. Hneď pripraví plán pre zdrojový priečinok (záložka Not Sorted) a
-popri tom prejde priečinky filmov, seriálov a nerozpoznaných súborov. Tento
-prechod je iba lokálny, číta `.nfo` a obrázky na disku a TMDb nevolá.
+prehliadači. Ak práve nič nebeží, hneď pripraví plán pre zdrojový priečinok
+(záložka Not Sorted) a popri tom prejde priečinky filmov, seriálov a
+nerozpoznaných súborov. Tento prechod je iba lokálny, číta `.nfo` a obrázky na
+disku a TMDb nevolá.
 
 - Seriály sú zoradené ako seriál, séria a epizóda, filmy po priečinkoch. Pri
   každej položke vidno stav `.nfo`, počet obrázkov a plagát.
@@ -189,6 +193,13 @@ prechod je iba lokálny, číta `.nfo` a obrázky na disku a TMDb nevolá.
   potvrdení.
 - Prepísaný súbor sa najprv presunie do `<logsPath>\backup\<runId>\` a
   `Vrátiť beh` ho vráti späť.
+- Počas behu vidno hotové kroky, aktuálny súbor a pri prepisovaní MKV aj
+  percentá. `Pozastaviť` dokončí aktuálny krok a počká na `Pokračovať`.
+- `Zrušiť` dokončí rozpracované video, ďalšie nezačne a uloží CSV log.
+  Nezačaté videá ostanú v Not Sorted. Zrušené vrátenie behu dokončí len
+  aktuálny krok. Zrušiť sa dá aj príprava plánu.
+- Beh pokračuje aj po obnovení alebo zatvorení stránky. Po otvorení sa stránka
+  k nemu pripojí a ukáže jeho priebeh od začiatku, aj keď je pozastavený.
 - V nastaveniach sa dá vymazať celá TMDb cache.
 
 - Server počúva iba na `127.0.0.1` na náhodnom porte. Adresa s jednorazovým

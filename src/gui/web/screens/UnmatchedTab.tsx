@@ -1,4 +1,5 @@
 import type { UnmatchedNode } from '../../../core/library/libraryTypes.ts'
+import { BusyBar } from '../components/BusyBar.tsx'
 import { ScanWarnings } from '../components/ScanWarnings.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import { fileName } from '../runText.ts'
@@ -12,10 +13,7 @@ export function UnmatchedTab({ scan, onRescan }: { scan: ScanState<UnmatchedNode
       return (
         <section className="card">
           <h2>{TAB_LABELS.unmatched}</h2>
-          <progress aria-label="Prechádzam priečinok" />
-          <p role="status" className="muted">
-            Prechádzam priečinok…
-          </p>
+          <BusyBar label="Prechádzam priečinok…" />
         </section>
       )
     case 'error':

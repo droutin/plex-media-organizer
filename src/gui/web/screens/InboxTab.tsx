@@ -10,34 +10,53 @@ import { excludedFromSelection } from '../tree.ts'
 import type { InboxState } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanTree } from './PlanTree.tsx'
-import { RunProgress } from './RunProgress.tsx'
+import { RunProgress, type ApplyStart } from './RunProgress.tsx'
 
 export interface InboxTabProps {
   state: InboxState
+  /** The run on the screen, or null while the plan is. */
+  run: ApplyStart | null
   onPlan: (refresh: boolean) => void
+  onApply: (excludedSources: string[]) => void
   onRunFinished: () => void
+  onRunClosed: () => void
+  onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
 }
 
-export function InboxTab({ state, onPlan, onRunFinished, onError }: InboxTabProps) {
-  const [excludedSources, setExcludedSources] = useState<string[] | null>(null)
-
-  if (excludedSources !== null) {
+export function InboxTab({ state, run, onPlan, onApply, onRunFinished, onRunClosed, onRunFailed, onError }: InboxTabProps) {
+  if (run !== null) {
     return (
       <RunProgress
-        run={{ kind: 'apply', slot: 'inbox', mode: 'Apply', excludedSources }}
+        run={{ kind: 'apply', slot: 'inbox', mode: 'Apply', start: run }}
         onFinished={onRunFinished}
-        onExit={() => setExcludedSources(null)}
-        onError={(error) => {
-          setExcludedSources(null)
-          onError(error)
-        }}
+        onExit={onRunClosed}
+        onError={onRunFailed}
       />
     )
   }
   switch (state.kind) {
     case 'planning':
-      return <PlanningProgress title="Not Sorted: príprava plánu" progress={state.progress} />
+      return <PlanningProgress title="Not Sorted: príprava plánu" progress={state.progress} onError={onError} />
+    case 'waiting':
+      return (
+        <section className="card">
+          <h2>Not Sorted</h2>
+          <p role="status">Plán sa pripraví, keď skončí bežiaca operácia.</p>
+        </section>
+      )
+    case 'cancelled':
+      return (
+        <section className="card">
+          <h2>Not Sorted</h2>
+          <p role="status">Príprava plánu je zrušená.</p>
+          <div className="actions">
+            <button type="button" className="primary" onClick={() => onPlan(false)}>
+              Prehľadať znova
+            </button>
+          </div>
+        </section>
+      )
     case 'error':
       return (
         <section className="card">
@@ -51,7 +70,7 @@ export function InboxTab({ state, onPlan, onRunFinished, onError }: InboxTabProp
         </section>
       )
     case 'ready':
-      return <InboxReview items={state.items} onPlan={onPlan} onApply={setExcludedSources} onError={onError} />
+      return <InboxReview items={state.items} onPlan={onPlan} onApply={onApply} onError={onError} />
   }
 }
 

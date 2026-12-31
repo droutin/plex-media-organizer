@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { CONFIG_FIELDS, CONFIG_SECTIONS, type ConfigDraft, type ConfigField } from '../../../core/configFields.ts'
 import { clearTmdbCache, getConfig, saveConfig } from '../api.ts'
+import { BusyBar } from '../components/BusyBar.tsx'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface SettingsFormProps {
@@ -32,7 +33,14 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
     }
   }, [])
 
-  if (draft === null) return <p className="muted">Načítavam nastavenia…</p>
+  if (draft === null) {
+    return (
+      <section className="card">
+        <h2>Nastavenia</h2>
+        <BusyBar label="Načítavam nastavenia…" />
+      </section>
+    )
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -62,6 +70,7 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
           ))}
         </fieldset>
       ))}
+      <div className="busy-slot">{saving && <BusyBar label="Ukladám nastavenia…" />}</div>
       <div className="actions">
         <button type="button" onClick={onBack} disabled={saving}>
           Zrušiť
@@ -78,15 +87,19 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
 function TmdbCacheControls({ file, onError }: { file: string | null; onError: (error: unknown) => void }) {
   const [confirming, setConfirming] = useState(false)
   const [cleared, setCleared] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
 
   async function clear() {
     setConfirming(false)
+    setCleared(false)
+    setIsClearing(true)
     try {
       await clearTmdbCache()
       setCleared(true)
     } catch (error) {
-      setCleared(false)
       onError(error)
+    } finally {
+      setIsClearing(false)
     }
   }
 
@@ -96,15 +109,18 @@ function TmdbCacheControls({ file, onError }: { file: string | null; onError: (e
         {file === null ? 'Súbor cache sa určí po uložení nastavení.' : <>Používaný súbor: <span className="path">{file}</span></>}
       </span>
       <div>
-        <button type="button" disabled={file === null} onClick={() => setConfirming(true)}>
+        <button type="button" disabled={file === null || isClearing} onClick={() => setConfirming(true)}>
           Vymazať TMDb cache
         </button>
       </div>
-      {cleared && (
-        <span role="status" className="success">
-          TMDb cache je vymazaná.
-        </span>
-      )}
+      <div className="busy-slot">
+        {isClearing && <BusyBar label="Mažem TMDb cache…" />}
+        {cleared && (
+          <span role="status" className="success">
+            TMDb cache je vymazaná.
+          </span>
+        )}
+      </div>
       {confirming && (
         <ConfirmModal title="Vymazať TMDb cache?" confirmLabel="Vymazať" onConfirm={() => void clear()} onCancel={() => setConfirming(false)}>
           <p>Nasledujúci plán znova vyhľadá všetky názvy na TMDb.</p>

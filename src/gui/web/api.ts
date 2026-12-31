@@ -15,10 +15,9 @@ import {
   statusSchema,
   undoEventSchema,
   undoPreviewSchema,
+  type ActiveRun,
   type ApplyEvent,
   type ConfigState,
-  type ErrorCode,
-  type ErrorMessage,
   type LibraryPlanRequest,
   type LibraryScan,
   type LibraryTab,
@@ -30,26 +29,10 @@ import {
   type UndoEvent,
   type UndoPreview,
 } from '../protocol.ts'
+import { ApiError, hasApiCode } from './apiError.ts'
+import type { Connect } from './followRun.ts'
 
 const token = new URLSearchParams(location.search).get('t')
-
-/** A failed API call; `forbidden` and `network` never come from the server's error body. */
-export class ApiError extends Error {
-  readonly code: ErrorCode | 'forbidden' | 'network'
-  readonly status: number
-
-  constructor(code: ApiError['code'], status: number, message: string, options?: ErrorOptions) {
-    super(message, options)
-    this.name = 'ApiError'
-    this.code = code
-    this.status = status
-  }
-}
-
-/** Turns the error member of a stream into the exception the caller's catch handles. */
-export function streamError(event: ErrorMessage): ApiError {
-  return new ApiError(event.code, 200, event.message)
-}
 
 export async function getStatus(): Promise<Status> {
   return statusSchema.parse(await (await request('GET', '/api/status')).json())
@@ -64,11 +47,11 @@ export async function saveConfig(draft: ConfigDraft): Promise<void> {
 }
 
 export async function startInboxPlan(refresh: boolean, onEvent: (event: PlanEvent) => void): Promise<void> {
-  await stream('/api/plan', { refresh }, planEventSchema, onEvent)
+  await stream('POST', '/api/plan', { refresh }, planEventSchema, onEvent)
 }
 
 export async function startLibraryPlan(plan: LibraryPlanRequest, onEvent: (event: PlanEvent) => void): Promise<void> {
-  await stream('/api/library/plan', plan, planEventSchema, onEvent)
+  await stream('POST', '/api/library/plan', plan, planEventSchema, onEvent)
 }
 
 export async function fetchPlanItems(slot: PlanSlot): Promise<PlanItems> {
@@ -84,7 +67,7 @@ export async function startApply(
   excludedSources: string[],
   onEvent: (event: ApplyEvent) => void,
 ): Promise<void> {
-  await stream('/api/apply', { slot, excludedSources }, applyEventSchema, onEvent)
+  await stream('POST', '/api/apply', { slot, excludedSources }, applyEventSchema, onEvent)
 }
 
 export async function fetchPlanDetail(slot: PlanSlot, source: string): Promise<PlanItemDetail> {
@@ -117,17 +100,66 @@ export async function previewUndo(logPath: string): Promise<UndoPreview> {
 }
 
 export async function startUndo(onEvent: (event: UndoEvent) => void): Promise<void> {
-  await stream('/api/undo/apply', undefined, undoEventSchema, onEvent)
+  await stream('POST', '/api/undo/apply', undefined, undoEventSchema, onEvent)
+}
+
+const joinRun =
+  <E>(schema: z.ZodType<E>): Connect<E> =>
+  (onEvent) =>
+    stream('GET', '/api/run/events', undefined, schema, onEvent)
+
+/** Each joins the active run and gets its events from the start; the caller knows from the status which kind it is. */
+export const joinPlanning = joinRun(planEventSchema)
+export const joinApply = joinRun(applyEventSchema)
+export const joinUndo = joinRun(undoEventSchema)
+
+/** Whether the server is still busy with a run that `isSame` recognizes; a server that is gone runs nothing. */
+export async function isRunActive(isSame: (run: ActiveRun) => boolean): Promise<boolean> {
+  try {
+    const { activeRun } = await getStatus()
+    return activeRun !== null && isSame(activeRun)
+  } catch (error) {
+    if (hasApiCode(error, 'network')) return false
+    throw error
+  }
+}
+
+export async function pauseRun(): Promise<void> {
+  await request('POST', '/api/run/pause')
+}
+
+export async function resumeRun(): Promise<void> {
+  await request('POST', '/api/run/resume')
+}
+
+export async function cancelRun(): Promise<void> {
+  await request('POST', '/api/run/cancel')
 }
 
 export async function quit(): Promise<void> {
   await request('POST', '/api/quit')
 }
 
-async function stream<E>(path: string, body: unknown, schema: z.ZodType<E>, onEvent: (event: E) => void): Promise<void> {
-  const response = await request('POST', path, body)
+async function stream<E>(
+  method: string,
+  path: string,
+  body: unknown,
+  schema: z.ZodType<E>,
+  onEvent: (event: E) => void,
+): Promise<void> {
+  const response = await request(method, path, body)
   if (response.body === null) throw new ApiError('network', response.status, 'Server neposlal žiadne dáta.')
-  for await (const event of readEvents(response.body, schema)) onEvent(event)
+  for await (const event of readUntilCut(response.body, schema)) onEvent(event)
+}
+
+async function* readUntilCut<E>(body: ReadableStream<Uint8Array>, schema: z.ZodType<E>): AsyncGenerator<E> {
+  try {
+    yield* readEvents(body, schema)
+  } catch (error) {
+    // fetch reports a body cut off in the middle as a TypeError
+    if (!(error instanceof TypeError)) throw error
+    throw new ApiError('network', 0, 'Spojenie so serverom sa prerušilo.', { cause: error })
+  }
 }
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {

@@ -342,6 +342,24 @@ progress {
   accent-color: var(--accent);
 }
 
+/* Keeps the place of a bar that comes and goes, so the buttons below stay put. */
+.busy-slot {
+  min-height: 60px;
+}
+
+.current-step {
+  min-height: 96px;
+}
+
+.current-step p,
+.busy p {
+  margin: 4px 0;
+}
+
+.run-control {
+  min-height: 1.5em;
+}
+
 .recent {
   margin: 8px 0;
   padding: 0;

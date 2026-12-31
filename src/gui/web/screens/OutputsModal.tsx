@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { PlanOutputs } from '../../protocol.ts'
 import { getConfig } from '../api.ts'
+import { BusyBar } from '../components/BusyBar.tsx'
 import { initialOutputs } from '../outputChoice.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
@@ -47,7 +48,13 @@ export function OutputsModal({ action, last, onConfirm, onCancel, onError }: Out
     }
   }, [])
 
-  if (settings === null || outputs === null) return null
+  if (settings === null || outputs === null) {
+    return (
+      <ConfirmModal title="Čo zapísať?" confirmLabel="Pripraviť plán" confirmDisabled onConfirm={() => {}} onCancel={onCancel}>
+        <BusyBar label="Načítavam nastavenia…" />
+      </ConfirmModal>
+    )
+  }
   const chosen = outputs
   return (
     <ConfirmModal

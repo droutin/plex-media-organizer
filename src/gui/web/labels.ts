@@ -35,6 +35,20 @@ export const STEP_LABELS: Record<PlanAction, string> = {
   None: 'Bez zmeny',
 }
 
+/** What a run is doing while it is in a step. */
+export const RUNNING_STEP_LABELS: Record<PlanAction, string> = {
+  Move: 'Presúvam video…',
+  MoveUnmatched: 'Presúvam do nerozpoznaných…',
+  MoveSidecar: 'Presúvam titulky a prílohy…',
+  WriteTags: 'Zapisujem tagy…',
+  WriteNfo: 'Zapisujem NFO…',
+  SaveArtwork: 'Ukladám obrázok…',
+  RemoveDirectory: 'Odstraňujem prázdny priečinok…',
+  Skip: 'Preskakujem…',
+  Review: 'Preskakujem…',
+  None: 'Bez zmeny…',
+}
+
 export const TAB_LABELS: Record<Tab, string> = {
   inbox: 'Not Sorted',
   movies: 'Filmy',

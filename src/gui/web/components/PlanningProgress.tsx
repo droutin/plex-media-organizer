@@ -1,18 +1,49 @@
+import { useState } from 'react'
+import { cancelRun } from '../api.ts'
+import { hasApiCode } from '../apiError.ts'
 import { planningProgress } from '../runText.ts'
+import { BusyBar } from './BusyBar.tsx'
 
-export function PlanningProgress({ title, progress }: { title: string; progress: { done: number; total: number } | null }) {
-  const { label, value, max } = planningProgress(progress)
+export interface PlanningProgressProps {
+  title: string
+  progress: { done: number; total: number } | null
+  onError: (error: unknown) => void
+}
+
+export function PlanningProgress({ title, progress, onError }: PlanningProgressProps) {
+  const [isCancelling, setIsCancelling] = useState(false)
+  const { label, announcement, bar } = planningProgress(progress)
+
+  async function cancel() {
+    setIsCancelling(true)
+    try {
+      await cancelRun()
+    } catch (error) {
+      setIsCancelling(false)
+      // a plan that has just finished has nothing left to cancel
+      if (!hasApiCode(error, 'wrong-state')) onError(error)
+    }
+  }
+
   return (
     <section className="card">
       <h2>{title}</h2>
-      {value === null || max === null ? (
-        <progress aria-label={label} />
+      {isCancelling || bar === null ? (
+        <BusyBar label={isCancelling ? 'Ruším prípravu plánu…' : label} />
       ) : (
-        <progress value={value} max={Math.max(max, 1)} aria-label={label} />
+        <div className="busy">
+          <progress value={bar.value} max={Math.max(bar.max, 1)} aria-label={announcement} />
+          <p className="muted">{label}</p>
+          <p role="status" className="visually-hidden">
+            {announcement}
+          </p>
+        </div>
       )}
-      <p role="status" className="muted">
-        {label}
-      </p>
+      <div className="actions">
+        <button type="button" disabled={isCancelling} onClick={() => void cancel()}>
+          Zrušiť
+        </button>
+      </div>
     </section>
   )
 }

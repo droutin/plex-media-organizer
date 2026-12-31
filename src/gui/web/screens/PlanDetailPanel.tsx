@@ -3,6 +3,7 @@ import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanStatus } from '../../../core/types.ts'
 import type { PlanSlot } from '../../protocol.ts'
 import { fetchImageBlobUrl, fetchPlanDetail } from '../api.ts'
+import { BusyBar } from '../components/BusyBar.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { lineDiff, type DiffLine } from '../lineDiff.ts'
 import { fileName } from '../runText.ts'
@@ -58,7 +59,7 @@ export function PlanDetailPanel({ slot, source, itemExcluded, excludedSources, o
           Zavrieť
         </button>
       </header>
-      {detail === null ? <p className="muted">Načítavam detail…</p> : <DetailBody detail={detail} excluded={itemExcluded} excludedSources={excludedSources} />}
+      {detail === null ? <BusyBar label="Načítavam detail…" /> : <DetailBody detail={detail} excluded={itemExcluded} excludedSources={excludedSources} />}
     </aside>
   )
 }

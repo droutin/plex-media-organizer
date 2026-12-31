@@ -2,17 +2,17 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import type { LibraryScanResult, UnmatchedNode } from '../../core/library/libraryTypes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import { ApiError, closePlan, fetchPlanItems, scanLibrary, startInboxPlan, startLibraryPlan, streamError } from './api.ts'
-import { startSequence, tabsTouchedBy, type Tab, type TabStatus } from './flow.ts'
+import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLibrary, startInboxPlan, startLibraryPlan } from './api.ts'
+import { hasApiCode } from './apiError.ts'
+import { LIBRARY_TABS, startDecision, tabsTouchedBy, type StartDecision, type Tab, type TabStatus } from './flow.ts'
+import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
 import { moviesView, showsView, type LibraryView } from './libraryRows.ts'
-import type { LibraryPlanRequest, PlanOutputs } from '../protocol.ts'
+import { planStateAfter, type PlanProgress, type PlanState } from './planState.ts'
+import type { ApplyStart } from './screens/RunProgress.tsx'
+import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
 
-export type PlanProgress = { done: number; total: number } | null
-
-export type InboxState =
-  | { kind: 'planning'; progress: PlanProgress }
-  | { kind: 'ready'; items: PlanItem[] }
-  | { kind: 'error'; message: string }
+/** `waiting`: another operation runs, the plan is made after it. */
+export type InboxState = PlanState | { kind: 'waiting' }
 
 export type ScanState<View> =
   | { kind: 'scanning' }
@@ -23,8 +23,17 @@ export type ScanState<View> =
 export interface LibraryPlanState {
   tab: 'movies' | 'shows'
   overwrite: LibraryPlanRequest['overwrite']
-  plan: { kind: 'planning'; progress: PlanProgress } | { kind: 'ready'; items: PlanItem[] }
+  plan:
+    | { kind: 'planning'; progress: PlanProgress }
+    | { kind: 'ready'; items: PlanItem[] }
+    | { kind: 'closing' }
+    | { kind: 'lost'; message: string }
 }
+
+type ApplyTab = 'inbox' | LibraryPlanState['tab']
+
+/** The apply run each tab shows, kept until the user closes its result. */
+type ApplyRuns = Record<ApplyTab, ApplyStart | null>
 
 type Run = Parameters<typeof tabsTouchedBy>[0]
 
@@ -36,118 +45,245 @@ const loadShows = () => scanLibrary('shows')
 const loadUnmatched = () => scanLibrary('unmatched')
 
 /** The Not Sorted plan, the three library scans and the library plan, with the actions that move them. */
-export function useWorkspace(onError: (error: unknown) => void) {
+export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: NonNullable<StartDecision['open']>) => void) {
   const [inbox, setInbox] = useState<InboxState>({ kind: 'planning', progress: null })
   const [libraryPlan, setLibraryPlan] = useState<LibraryPlanState | null>(null)
   const [lastOutputs, setLastOutputs] = useState<PlanOutputs | null>(null)
   const movies = useScan(loadMovies, moviesView)
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
-  const inboxReady = useRef(false)
-  inboxReady.current = inbox.kind === 'ready'
-  const openLibraryPlan = useRef<LibraryPlanState | null>(null)
-  openLibraryPlan.current = libraryPlan
-
-  const planInbox = useCallback((refresh: boolean) => {
-    setInbox({ kind: 'planning', progress: null })
-    startInboxPlan(refresh, (event) => {
-      switch (event.type) {
-        case 'progress':
-          setInbox({ kind: 'planning', progress: { done: event.done, total: event.total } })
-          break
-        case 'plan':
-          setInbox({ kind: 'ready', items: event.items })
-          break
-        case 'cancelled':
-          setInbox({ kind: 'error', message: 'Príprava plánu bola zrušená.' })
-          break
-        case 'error':
-          throw streamError(event)
-      }
-    }).catch((error: unknown) => setInbox({ kind: 'error', message: errorMessage(error) }))
-  }, [])
+  const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null })
+  const latest = useRef({ inbox, libraryPlan, onOpen })
+  latest.current = { inbox, libraryPlan, onOpen }
+  // Following a plan again replaces the earlier follower, whose late events are dropped.
+  const newestInboxPlan = useRef(0)
+  const newestLibraryPlan = useRef(0)
+  const isQuitting = useRef(false)
 
   const rescan = useMemo(
     () => ({ movies: movies.rescan, shows: shows.rescan, unmatched: unmatched.rescan }),
     [movies.rescan, shows.rescan, unmatched.rescan],
   )
 
-  const start = useCallback(() => {
-    setLibraryPlan(null)
-    for (const step of startSequence()) {
-      switch (step.kind) {
-        case 'inboxPlan':
-          planInbox(false)
-          break
-        case 'scan':
-          rescan[step.tab]()
-          break
+  const { start, runFailed, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox } = useMemo(() => {
+    async function followInboxPlan(connect: Connect<PlanEvent>) {
+      const id = ++newestInboxPlan.current
+      const update = (state: InboxState) => {
+        if (id === newestInboxPlan.current) setInbox(state)
+      }
+      const end = await followPlan('inbox', connect, update)
+      if (end.kind === 'lost') update({ kind: 'error', message: end.error.message })
+    }
+
+    function showInbox(state: InboxState) {
+      newestInboxPlan.current += 1
+      setInbox(state)
+    }
+
+    async function planOrJoin(refresh: boolean, isRetry: boolean): Promise<void> {
+      try {
+        await followInboxPlan((onEvent) => startInboxPlan(refresh, onEvent))
+      } catch (error) {
+        if (!hasApiCode(error, 'busy')) throw error
+        if (await joinActiveRun()) return
+        // the operation in the way has ended meanwhile
+        if (isRetry) throw error
+        await planOrJoin(refresh, true)
       }
     }
-  }, [planInbox, rescan])
 
-  const planLibrary = useCallback(
-    (tab: LibraryPlanState['tab'], request: LibraryPlanRequest) => {
-      setLastOutputs(request.outputs)
-      setLibraryPlan({ tab, overwrite: request.overwrite, plan: { kind: 'planning', progress: null } })
-      startLibraryPlan(request, (event) => {
-        switch (event.type) {
-          case 'progress':
-            setLibraryPlan({ tab, overwrite: request.overwrite, plan: { kind: 'planning', progress: { done: event.done, total: event.total } } })
-            break
-          case 'plan':
-            setLibraryPlan({ tab, overwrite: request.overwrite, plan: { kind: 'ready', items: event.items } })
-            break
-          case 'cancelled':
-            setLibraryPlan(null)
-            break
-          case 'error':
-            throw streamError(event)
-        }
-      }).catch((error: unknown) => {
-        setLibraryPlan(null)
-        onError(error)
+    function planInbox(refresh: boolean) {
+      // a plan started now would keep the server from ending
+      if (isQuitting.current) return
+      planOrJoin(refresh, false).catch((error: unknown) => showInbox({ kind: 'error', message: errorMessage(error) }))
+    }
+
+    function joinInboxPlan() {
+      followInboxPlan(joinPlanning).catch((error: unknown) => {
+        if (hasApiCode(error, 'wrong-state')) planInbox(false)
+        else showInbox({ kind: 'error', message: errorMessage(error) })
       })
-    },
-    [onError],
-  )
+    }
+
+    function planWaitingInbox() {
+      if (latest.current.inbox.kind === 'waiting') planInbox(false)
+    }
+
+    async function followLibraryPlan(place: Omit<LibraryPlanState, 'plan'>, connect: Connect<PlanEvent>) {
+      const id = ++newestLibraryPlan.current
+      const update = (plan: LibraryPlanState['plan'] | null) => {
+        if (id === newestLibraryPlan.current) setLibraryPlan(plan === null ? null : { ...place, plan })
+      }
+      try {
+        const end = await followPlan('library', connect, (state) => update(state.kind === 'planning' || state.kind === 'ready' ? state : null))
+        if (end.kind === 'lost') {
+          update({ kind: 'lost', message: end.error.message })
+          return
+        }
+        if (end.kind === 'failed') onError(end.error)
+      } catch (error) {
+        update(null)
+        throw error
+      }
+      planWaitingInbox()
+    }
+
+    function joinLibraryPlan(place: Omit<LibraryPlanState, 'plan'>) {
+      followLibraryPlan(place, joinPlanning).catch((error: unknown) => {
+        if (!hasApiCode(error, 'wrong-state')) onError(error)
+        planWaitingInbox()
+      })
+    }
+
+    function planLibrary(tab: LibraryPlanState['tab'], request: LibraryPlanRequest) {
+      setLastOutputs(request.outputs)
+      followLibraryPlan({ tab, overwrite: request.overwrite }, (onEvent) => startLibraryPlan(request, onEvent)).catch(runFailed)
+    }
+
+    function retryLibraryPlan() {
+      joinActiveRun().then((isJoined) => {
+        if (isJoined) return
+        setLibraryPlan(null)
+        planWaitingInbox()
+      }, onError)
+    }
+
+    function applyDecision({ inbox: inboxStep, library, open }: StartDecision) {
+      switch (inboxStep) {
+        case 'plan':
+          planInbox(false)
+          break
+        case 'joinPlanning':
+          joinInboxPlan()
+          break
+        case 'joinApply':
+          setApplyRuns((runs) => ({ ...runs, inbox: runs.inbox ?? { kind: 'join' } }))
+          waitWithInbox()
+          break
+        case 'wait':
+          waitWithInbox()
+          break
+      }
+      if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
+      if (library?.kind === 'applying') setApplyRuns((runs) => ({ ...runs, [library.tab]: runs[library.tab] ?? { kind: 'join' } }))
+      if (open !== null) latest.current.onOpen(open)
+    }
+
+    function waitWithInbox() {
+      // a plan that is already on the screen stays valid
+      if (latest.current.inbox.kind === 'planning') showInbox({ kind: 'waiting' })
+    }
+
+    /** Shows the operation the server is busy with; resolves to false when it is idle. */
+    async function joinActiveRun(): Promise<boolean> {
+      const { activeRun } = await getStatus()
+      if (activeRun === null) return false
+      applyDecision(startDecision(activeRun))
+      return true
+    }
+
+    function start(activeRun: ActiveRun | null) {
+      setLibraryPlan(null)
+      for (const tab of LIBRARY_TABS) rescan[tab]()
+      applyDecision(startDecision(activeRun))
+    }
+
+    /** Handles a run that did not start or failed: one that another run blocked shows that run instead. */
+    async function runFailed(error: unknown) {
+      try {
+        if (hasApiCode(error, 'busy') && (await joinActiveRun())) return
+        onError(error)
+      } catch (statusError) {
+        onError(statusError)
+      }
+      planWaitingInbox()
+    }
+
+    return { start, runFailed, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox }
+  }, [rescan, onError])
+
+  const startApply = useCallback((tab: ApplyTab, excludedSources: string[]) => {
+    setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedSources } }))
+  }, [])
+
+  const closeApply = useCallback((tab: ApplyTab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
+
+  const setQuitting = useCallback((next: boolean) => {
+    isQuitting.current = next
+  }, [])
 
   const cancelLibraryPlan = useCallback(async () => {
+    const open = latest.current.libraryPlan
+    if (open === null) return
+    setLibraryPlan({ ...open, plan: { kind: 'closing' } })
     try {
       await closePlan('library')
       setLibraryPlan(null)
     } catch (error) {
+      setLibraryPlan(open)
       onError(error)
     }
   }, [onError])
 
   const refreshAfter = useCallback(
     (run: Run) => {
+      if (isQuitting.current) return
       for (const tab of tabsTouchedBy(run)) {
         if (tab === 'inbox') planInbox(false)
         else rescan[tab]()
       }
       if (run.kind === 'libraryApply') {
         setLibraryPlan(null)
-        if (inboxReady.current) {
+        planWaitingInbox()
+        if (latest.current.inbox.kind === 'ready') {
           fetchPlanItems('inbox').then(({ items }) => setInbox({ kind: 'ready', items }), onError)
         }
         return
       }
-      const open = openLibraryPlan.current
+      const open = latest.current.libraryPlan
       if (open?.plan.kind !== 'ready') return
       fetchPlanItems('library').then(
         ({ items }) => setLibraryPlan({ ...open, plan: { kind: 'ready', items } }),
         (error: unknown) => {
           setLibraryPlan(null)
-          onError(error instanceof ApiError && error.code === 'wrong-state' ? new Error('Plán knižnice sa zrušil, lebo sa súbory zmenili.') : error)
+          onError(hasApiCode(error, 'wrong-state') ? new Error('Plán knižnice sa zrušil, lebo sa súbory zmenili.') : error)
         },
       )
     },
-    [planInbox, rescan, onError],
+    [planInbox, planWaitingInbox, rescan, onError],
   )
 
-  return { inbox, movies: movies.state, shows: shows.state, unmatched: unmatched.state, libraryPlan, lastOutputs, rescan, start, planInbox, planLibrary, cancelLibraryPlan, refreshAfter }
+  return {
+    inbox,
+    movies: movies.state,
+    shows: shows.state,
+    unmatched: unmatched.state,
+    libraryPlan,
+    lastOutputs,
+    applyRuns,
+    rescan,
+    start,
+    planInbox,
+    planLibrary,
+    retryLibraryPlan,
+    cancelLibraryPlan,
+    startApply,
+    closeApply,
+    runFailed,
+    refreshAfter,
+    setQuitting,
+  }
+}
+
+function followPlan(slot: PlanSlot, connect: Connect<PlanEvent>, update: (state: PlanState) => void): Promise<RunEnd> {
+  return followToEnd({
+    connect,
+    join: joinPlanning,
+    isActive: () => isRunActive((active) => active.kind === 'planning' && active.slot === slot),
+    onConnect: () => update({ kind: 'planning', progress: null }),
+    onEvent: (event) => update(planStateAfter(event)),
+    wait: delay,
+  })
 }
 
 export function tabStatusOf(tab: Tab, workspace: Pick<Workspace, 'inbox' | 'movies' | 'shows' | 'unmatched'>): TabStatus {
@@ -164,7 +300,10 @@ export function tabStatusOf(tab: Tab, workspace: Pick<Workspace, 'inbox' | 'movi
 function inboxStatus(state: InboxState): TabStatus {
   switch (state.kind) {
     case 'planning':
+    case 'waiting':
       return { kind: 'busy' }
+    case 'cancelled':
+      return { kind: 'none' }
     case 'error':
       return { kind: 'error', reason: state.message }
     case 'ready':
