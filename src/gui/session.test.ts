@@ -16,7 +16,7 @@ import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
 import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
 import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
-import type { TmdbClient } from '../core/tmdbClient.ts'
+import { TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../core/tmdbSchemas.ts'
 import type { ApplyEvent, LibraryPlanRequest, PlanEvent, RunEvent, UndoEvent } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
@@ -498,15 +498,6 @@ describe('status', () => {
 })
 
 describe('undo', () => {
-  test('keeps the crash log folder when a saved draft does not load yet', async () => {
-    const target = await session()
-    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
-    await target.saveConfig(draft({ moveUnmatched: true, unmatchedPath: '' }))
-    expect(crashLog.events.some((event) => event.startsWith('dir'))).toBe(false)
-    expect(warned).toHaveBeenCalledTimes(1)
-    warned.mockRestore()
-  })
-
   test('moves the crash log to the logs folder a saved config names', async () => {
     const target = await session()
     await target.saveConfig(draft({ logsPath: join(dir, 'other-logs') }))
@@ -1003,11 +994,184 @@ describe('config', () => {
     expect(await target.configState()).toMatchObject({ exists: true, tmdbCacheFile: null })
   })
 
-  test('saveConfig is busy while a plan is being built', async () => {
+  test('saveConfig refuses a wrong draft, writes nothing and keeps the plan', async () => {
     const target = await session()
-    const running = target.buildInboxPlan({ refresh: false }, () => undefined)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+    const result = await target.saveConfig(draft({ sourcePath: join(dir, 'missing'), minimumVideoSizeMB: 7 }))
+
+    expect(result).toMatchObject({ kind: 'invalid', errors: [{ key: 'sourcePath' }] })
+    expect((await target.configState()).draft).toEqual(draft())
+    expect(() => target.planItems('inbox')).not.toThrow()
+  })
+
+  test('saveConfig cancels a plan in preparation, and no plan starts before the new settings are written', async () => {
+    const target = await session()
+    const plan = collector<PlanEvent>()
+    const building = target.buildInboxPlan({ refresh: false }, plan.emit)
+
+    const saving = target.saveConfig(draft({ minimumVideoSizeMB: 7 }))
+    await building
+
+    expect(plan.events.at(-1)).toEqual({ type: 'cancelled' })
+    await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toMatchObject({ code: 'busy' })
+    expect(await saving).toEqual({ kind: 'saved' })
+    expect((await target.configState()).draft.minimumVideoSizeMB).toBe(7)
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+  })
+
+  test('saveConfig is busy while a run writes', async () => {
+    const target = await session()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+    const running = target.apply('inbox', [], () => undefined)
     await expect(target.saveConfig(draft())).rejects.toMatchObject({ code: 'busy' })
     await running
+  })
+})
+
+describe('assign', () => {
+  const VIDEO = 'pulp_cz_final'
+  const MOVIE = { kind: 'movie', tmdbId: 603 } as const
+  const MATRIX = () => join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999)')
+  const review = (name: string) => join(dir, 'Review', name)
+  const nothing = () => undefined
+
+  async function assignSession(overrides: Partial<TmdbClient> = {}, config: Partial<ConfigDraft> = {}) {
+    await mkdir(join(dir, 'Review'), { recursive: true })
+    await writeFile(review(`${VIDEO}.mkv`), 'video')
+    await writeFile(review(`${VIDEO}.srt`), 'subtitle')
+    await saveConfigDraft(configPath(), draft({ unmatchedPath: join(dir, 'Review'), ...config }))
+    const client = fakeTmdbClient({
+      getMovieDetails: async () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json')),
+      getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
+      getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
+      ...overrides,
+    })
+    const target = new GuiSession({ configPath: configPath(), planOptions: { client, cache: fakeTmdbCache() }, createWriter: () => fakeMetadataWriter(), crashLog })
+    await target.scanLibrary('unmatched')
+    return target
+  }
+
+  const previewMovie = (target: GuiSession) => target.previewAssign({ video: review(`${VIDEO}.mkv`), media: MOVIE })
+
+  async function readyPreview(target: GuiSession) {
+    const preview = await previewMovie(target)
+    if (preview.kind !== 'ready') throw new Error(`expected a ready preview, got ${preview.kind}`)
+    return preview
+  }
+
+  /** A TMDb whose answer waits for `answer`, so something else can happen during a preview. */
+  function slowTmdb() {
+    const asked = Promise.withResolvers<void>()
+    const answered = Promise.withResolvers<void>()
+    const getMovieDetails: TmdbClient['getMovieDetails'] = async () => {
+      asked.resolve()
+      await answered.promise
+      return TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json'))
+    }
+    return { asked: asked.promise, answer: () => answered.resolve(), getMovieDetails }
+  }
+
+  test('moves the video with its subtitle, shows the run in Procesy and undo puts both back', async () => {
+    const target = await assignSession()
+    const preview = await readyPreview(target)
+    expect(preview).toMatchObject({ source: review(`${VIDEO}.mkv`), destination: `${MATRIX()}.mkv`, conflicts: [], companions: 1, episodeCount: null, episodeName: null })
+
+    const apply = collector<ApplyEvent>()
+    await target.applyAssign(preview.previewId, apply.emit)
+
+    expect(readFileSync(`${MATRIX()}.mkv`, 'utf8')).toBe('video')
+    expect(readFileSync(`${MATRIX()}.srt`, 'utf8')).toBe('subtitle')
+    const done = apply.events.at(-1)
+    if (done?.type !== 'done') throw new Error('expected a done event')
+    expect((await target.processes()).map((run) => [run.logPath, run.mode])).toEqual([[done.logPath, 'Assign']])
+
+    expect((await target.previewUndo(done.logPath)).mode).toBe('Assign')
+    await target.applyUndo(done.logPath, nothing)
+    expect(readFileSync(review(`${VIDEO}.mkv`), 'utf8')).toBe('video')
+    expect(readFileSync(review(`${VIDEO}.srt`), 'utf8')).toBe('subtitle')
+  })
+
+  test('does not overwrite a target that appeared after the preview', async () => {
+    const target = await assignSession()
+    const { previewId } = await readyPreview(target)
+    await mkdir(dirname(MATRIX()), { recursive: true })
+    await writeFile(`${MATRIX()}.mkv`, 'older')
+
+    const apply = collector<ApplyEvent>()
+    await target.applyAssign(previewId, apply.emit)
+
+    expect(readFileSync(`${MATRIX()}.mkv`, 'utf8')).toBe('older')
+    expect(readFileSync(review(`${VIDEO}.mkv`), 'utf8')).toBe('video')
+    expect(applyRowsOf(apply.events)[0]?.row.status).toBe('Conflict')
+  })
+
+  test('names the taken targets of the video and its subtitle', async () => {
+    const target = await assignSession()
+    await mkdir(dirname(MATRIX()), { recursive: true })
+    await writeFile(`${MATRIX()}.srt`, 'older')
+    expect(await readyPreview(target)).toMatchObject({ conflicts: [`${MATRIX()}.srt`], companions: 0 })
+  })
+
+  test('puts an episode into the folder the library has for the show, without a scan before', async () => {
+    const show = join(dir, 'TV Shows', 'Hra o tróny')
+    await mkdir(join(show, 'Season 01'), { recursive: true })
+    await writeFile(join(show, 'Season 01', 'Hra o tróny - S01E01.mkv'), '')
+    await writeFile(join(show, 'tvshow.nfo'), '<tvshow><title>Hra o tróny</title><uniqueid type="tmdb" default="true">1399</uniqueid></tvshow>')
+    const target = await assignSession()
+
+    const media = { kind: 'episode', tmdbId: 1399, season: 1, episode: 2, query: 'thrones' } as const
+    expect(await target.previewAssign({ video: review(`${VIDEO}.mkv`), media })).toMatchObject({
+      destination: join(show, 'Season 01', 'Hra o tróny - S01E02 - The Kingsroad.mkv'),
+      episodeCount: 3,
+      episodeName: 'The Kingsroad',
+    })
+  })
+
+  test('runs only the newest preview', async () => {
+    const target = await assignSession()
+    const older = await readyPreview(target)
+    await readyPreview(target)
+
+    await expect(target.applyAssign(older.previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(target.applyAssign('foreign', nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    expect(await exists(review(`${VIDEO}.mkv`))).toBe(true)
+  })
+
+  test.each<[string, (target: GuiSession) => Promise<unknown>]>([
+    ['the settings were saved', (target) => target.saveConfig(draft({ unmatchedPath: join(dir, 'Review') }))],
+    ['a run wrote', (target) => planAndApply(target)],
+  ])('drops a preview that ends after %s', async (_case, change) => {
+    const slow = slowTmdb()
+    const target = await assignSession({ getMovieDetails: slow.getMovieDetails })
+    const preview = previewMovie(target)
+    await slow.asked
+    await change(target)
+    slow.answer()
+    await expect(preview).rejects.toMatchObject({ code: 'wrong-state' })
+  })
+
+  test('refuses a video outside the last scan of unmatched files', async () => {
+    const target = await assignSession()
+    const video = join(dir, 'inbox', 'Heat.1995.mkv')
+    await expect(target.previewAssign({ video, media: MOVIE })).rejects.toMatchObject({ code: 'unknown-source' })
+  })
+
+  test('tells a TMDb that does not answer from one that is off', async () => {
+    const down = await assignSession({ searchMovie: () => Promise.reject(new TmdbNetworkError('TMDb neodpovedá')) })
+    await expect(down.searchTmdb('movie', 'matrix')).rejects.toMatchObject({ code: 'tmdb-failed' })
+    const off = await assignSession({}, { enableOnlineLookup: false })
+    await expect(off.searchTmdb('movie', 'matrix')).rejects.toMatchObject({ code: 'tmdb-off' })
+  })
+
+  test('closing a preview forgets it and saves no log', async () => {
+    const target = await assignSession()
+    const { previewId } = await readyPreview(target)
+
+    expect(await target.closePlan('unmatched')).toBe('nothing-to-save')
+
+    expect(await exists(join(dir, 'logs'))).toBe(false)
+    await expect(target.applyAssign(previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
   })
 })
 

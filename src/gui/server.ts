@@ -5,6 +5,9 @@ import type { CrashLog } from '../core/crashLog.ts'
 import { createMetadataWriter } from '../core/metadata/metadataWriter.ts'
 import {
   applyRequestSchema,
+  assignApplyRequestSchema,
+  assignPreviewRequestSchema,
+  assignSearchRequestSchema,
   configDraftSchema,
   encodeEvent,
   libraryPlanRequestSchema,
@@ -13,7 +16,7 @@ import {
   planCloseRequestSchema,
   planDetailRequestSchema,
   planRequestSchema,
-  planSlotSchema,
+  preparedSlotSchema,
   presenceLeaveRequestSchema,
   undoRequestSchema,
   videoRequestSchema,
@@ -111,8 +114,7 @@ export function createGuiFetchHandler(
       case 'GET /api/config':
         return Response.json(await session.configState())
       case 'PUT /api/config':
-        await session.saveConfig(await parseBody(request, configDraftSchema))
-        return new Response(null, { status: 204 })
+        return Response.json(await session.saveConfig(await parseBody(request, configDraftSchema)))
       case 'POST /api/plan': {
         const plan = await parseBody(request, planRequestSchema)
         return streamRun<PlanEvent>((emit, gone) => session.buildInboxPlan(plan, emit, gone))
@@ -132,6 +134,18 @@ export function createGuiFetchHandler(
       case 'POST /api/apply': {
         const { slot, excludedKeys } = await parseBody(request, applyRequestSchema)
         return streamRun<ApplyEvent>((emit, gone) => session.apply(slot, excludedKeys, emit, gone))
+      }
+      case 'POST /api/assign/search': {
+        const { kind, query } = await parseBody(request, assignSearchRequestSchema)
+        return Response.json(await session.searchTmdb(kind, query))
+      }
+      case 'POST /api/assign/preview': {
+        const { assignment } = await parseBody(request, assignPreviewRequestSchema)
+        return Response.json(await session.previewAssign(assignment))
+      }
+      case 'POST /api/assign/apply': {
+        const { previewId } = await parseBody(request, assignApplyRequestSchema)
+        return streamRun<ApplyEvent>((emit, gone) => session.applyAssign(previewId, emit, gone))
       }
       case 'GET /api/library/image':
         return imageResponse(session, url.searchParams.get('path'))
@@ -194,7 +208,7 @@ export function createGuiFetchHandler(
   async function routeWithParameter(request: Request, pathname: string): Promise<Response> {
     const planItems = /^\/api\/plan\/([^/]+)\/items$/.exec(pathname)
     if (request.method === 'GET' && planItems !== null) {
-      return Response.json(session.planItems(parseParameter(planSlotSchema, planItems[1])))
+      return Response.json(session.planItems(parseParameter(preparedSlotSchema, planItems[1])))
     }
     const library = /^\/api\/library\/([^/]+)$/.exec(pathname)
     if (request.method === 'GET' && library !== null) {
@@ -417,7 +431,10 @@ function statusOf(code: ErrorCode): number {
     case 'unknown-source':
     case 'unknown-log':
     case 'tag-not-configured':
+    case 'tmdb-off':
       return 400
+    case 'tmdb-failed':
+      return 502
     case 'internal':
       return 500
   }

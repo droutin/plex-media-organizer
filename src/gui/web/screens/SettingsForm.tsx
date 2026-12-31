@@ -10,12 +10,15 @@ import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface SettingsFormProps {
   firstRun: boolean
+  /** A run that writes goes on, so the settings cannot be saved. */
+  isRunning: boolean
+  /** Called once the settings are on the disk. */
   onSaved: () => void
   onBack: () => void
   onError: (error: unknown) => void
 }
 
-export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFormProps) {
+export function SettingsForm({ firstRun, isRunning, onSaved, onBack, onError }: SettingsFormProps) {
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
   const [tmdbCacheFile, setTmdbCacheFile] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -53,10 +56,22 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
     if (draft === null) return
     setSaving(true)
     try {
-      await saveConfig(draft)
-      onSaved()
+      const result = await saveConfig(draft)
+      switch (result.kind) {
+        case 'invalid':
+          onError(new Error(result.errors.map(({ message }) => message).join(' ')))
+          break
+        case 'saved': {
+          onSaved()
+          const state = await getConfig()
+          setDraft(state.draft)
+          setTmdbCacheFile(state.tmdbCacheFile)
+          break
+        }
+      }
     } catch (error) {
       onError(error)
+    } finally {
       setSaving(false)
     }
   }
@@ -71,7 +86,7 @@ export function SettingsForm({ firstRun, onSaved, onBack, onError }: SettingsFor
             <Button onClick={onBack} disabled={saving}>
               Zrušiť
             </Button>
-            <Button type="submit" kind="primary" icon={Check} disabled={saving}>
+            <Button type="submit" kind="primary" icon={Check} disabled={saving || isRunning}>
               {firstRun ? 'Uložiť a pokračovať' : 'Uložiť'}
             </Button>
           </>

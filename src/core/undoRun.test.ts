@@ -34,6 +34,7 @@ function restoreRow(status: UndoRow['status'] = 'Pending'): UndoRow {
 describe('describeRunLog', () => {
   test('labels a run log with its timestamp and mode', () => {
     expect(describeRunLog('C:\\logs\\plex-organizer-20260101-120000-apply.csv')).toBe('1. 1. 2026 12:00:00 · Usporiadať')
+    expect(describeRunLog('logs/plex-organizer-20260101-120000-assign.csv')).toBe('1. 1. 2026 12:00:00 · Priradiť video')
   })
 
   test('falls back to the file name for an unknown name', () => {
@@ -42,9 +43,10 @@ describe('describeRunLog', () => {
 })
 
 describe('isUndoableLog', () => {
-  test('accepts apply and tag logs only', () => {
+  test('accepts the logs of runs that change files only', () => {
     expect(isUndoableLog('logs/plex-organizer-20260101-000000-apply.csv')).toBe(true)
     expect(isUndoableLog('logs/plex-organizer-20260101-000000-tag.csv')).toBe(true)
+    expect(isUndoableLog('logs/plex-organizer-20260101-000000-assign.csv')).toBe(true)
     expect(isUndoableLog('logs/plex-organizer-20260101-000000-preview.csv')).toBe(false)
   })
 })

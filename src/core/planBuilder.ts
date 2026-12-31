@@ -3,7 +3,7 @@ import type { Stats } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { ResolvedConfig } from './config.ts'
-import { metadataOutputsEnabled } from './config.ts'
+import { metadataOutputsEnabled, onlineLookupEnabled } from './config.ts'
 import { parseMovie } from './parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from './parseTvEpisode.ts'
 import { samePath } from './paths.ts'
@@ -18,7 +18,7 @@ import type { MediaMetadata } from './metadata/mediaMetadata.ts'
 
 export type { SourceFile } from './parseTvEpisode.ts'
 
-const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx', '.smi'])
+export const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx', '.smi'])
 const SIDECAR_SEPARATORS = new Set(['.', '-'])
 const EXACT_SIDECAR_EXTENSIONS = new Set(['.nfo', '.xml', '.jpg', '.jpeg', '.png'])
 
@@ -122,8 +122,9 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
   const plannedTargets = new Set<string>()
   const filesByDirectory = groupByDirectory(allFiles)
 
-  const excludedRoots = [config.moviesPath, config.tvShowsPath]
-  if (config.unmatchedPath !== '') excludedRoots.push(config.unmatchedPath)
+  // an assigned video is chosen by hand, also when the unmatched folder lies inside the library
+  const excludedRoots =
+    mode === 'Assign' ? [] : [config.moviesPath, config.tvShowsPath, config.unmatchedPath].filter((path) => path !== '')
 
   const videoFiles = allFiles.filter(
     (file) => VIDEO_EXTENSIONS.has(file.extension) && !isExcluded(file, excludedRoots, config.sourcePath),
@@ -144,9 +145,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
 
     let parsed = null
     if (config.contentType === 'TV' || config.contentType === 'Auto') {
-      const tvOverride =
-        match?.kind === 'tv' ? { title: match.title, year: match.year, episodeTitle: match.episodeTitle } : undefined
-      parsed = parseTvEpisode(file, config.sourcePath, config.keepQualityTags, tvOverride)
+      parsed = parseTvEpisode(file, config.sourcePath, config.keepQualityTags, match?.kind === 'tv' ? match : undefined)
     }
     if (!parsed && (config.contentType === 'Movies' || config.contentType === 'Auto')) {
       const movieOverride = match?.kind === 'movie' ? { title: match.title, year: match.year } : undefined
@@ -348,7 +347,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
 }
 
 /** The longest name of a video next to the subtitle that the subtitle's name equals or continues. */
-function closestVideoName(subtitle: SourceFile, siblings: readonly SourceFile[]): string | null {
+export function closestVideoName(subtitle: SourceFile, siblings: readonly SourceFile[]): string | null {
   const baseName = subtitle.baseName.toLowerCase()
   const names = siblings
     .filter((file) => VIDEO_EXTENSIONS.has(file.extension))
@@ -400,12 +399,10 @@ async function openTmdbLookup(
   options: BuildPlanOptions,
   refresh: boolean,
 ): Promise<TmdbLookup | null> {
-  if (!config.enableOnlineLookup || config.tmdbApiKey === '') return null
+  if (!onlineLookupEnabled(config)) return null
   const client = options.client ?? createTmdbClient(config.tmdbApiKey, options.signal)
   const cache = options.cache ?? openTmdbCache(config.tmdbCachePath)
-  const metadataEnvironment = metadataOutputsEnabled(config)
-    ? (options.metadataEnvironment ?? (await detectMetadataEnvironment(config)))
-    : undefined
+  const metadataEnvironment = await metadataEnvironmentFor(config, options)
   return {
     match: (files, passConfig, tmdbIds) =>
       matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress, {
@@ -419,6 +416,15 @@ async function openTmdbLookup(
     },
     metadataEnvironment,
   }
+}
+
+/** Undefined when the config writes no metadata. */
+export async function metadataEnvironmentFor(
+  config: ResolvedConfig,
+  options: Pick<BuildPlanOptions, 'metadataEnvironment'>,
+): Promise<MetadataEnvironment | undefined> {
+  if (!metadataOutputsEnabled(config)) return undefined
+  return options.metadataEnvironment ?? (await detectMetadataEnvironment(config))
 }
 
 export async function buildPlan(

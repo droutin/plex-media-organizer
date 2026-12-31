@@ -2,7 +2,7 @@ import { Check, type LucideIcon } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { canExclude, countVideos, isVideoItem } from '../../../core/planSummary.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
-import type { PlanSlot } from '../../protocol.ts'
+import type { PreparedSlot } from '../../protocol.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
@@ -42,7 +42,7 @@ const NO_SEARCH: PlanSearch = { query: '', filter: 'all' }
 const NO_GROUPS: PlanGroups = { itemKeys: '', expanded: new Set() }
 
 export interface PlanRunViewProps {
-  slot: PlanSlot
+  slot: PreparedSlot
   title: string
   /** The line under the title before a run. */
   subtitle: (counts: VideoCounts) => string

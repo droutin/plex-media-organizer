@@ -1,10 +1,13 @@
 import type { z } from 'zod'
 import type { ConfigDraft } from '../../core/configFields.ts'
+import type { Assignment, TmdbTitle } from '../../core/assignPlan.ts'
 import type { PlanItemDetail } from '../../core/planDetail.ts'
 import type { LibraryScanResult, MovieNode, ShowNode, UnmatchedNode } from '../../core/library/libraryTypes.ts'
 import type { VideoTags } from '../../core/library/videoTags.ts'
 import {
   applyEventSchema,
+  assignPreviewSchema,
+  configSaveResultSchema,
   configStateSchema,
   errorMessageSchema,
   libraryScanSchemas,
@@ -17,11 +20,15 @@ import {
   processEntrySchema,
   readEvents,
   statusSchema,
+  tmdbTitlesSchema,
   undoEventSchema,
   undoPreviewSchema,
   videoTagsSchema,
   type ActiveRun,
   type ApplyEvent,
+  type AssignPreview,
+  type AssignSearchRequest,
+  type ConfigSaveResult,
   type ConfigState,
   type LibraryPlanRequest,
   type LibraryScan,
@@ -29,6 +36,7 @@ import {
   type PlanEvent,
   type PlanItems,
   type PlanSlot,
+  type PreparedSlot,
   type Status,
   type UndoEvent,
   type UndoPreview,
@@ -47,8 +55,8 @@ export async function getConfig(): Promise<ConfigState> {
   return configStateSchema.parse(await (await request('GET', '/api/config')).json())
 }
 
-export async function saveConfig(draft: ConfigDraft): Promise<void> {
-  await request('PUT', '/api/config', draft)
+export async function saveConfig(draft: ConfigDraft): Promise<ConfigSaveResult> {
+  return configSaveResultSchema.parse(await (await request('PUT', '/api/config', draft)).json())
 }
 
 export async function startInboxPlan(refresh: boolean, onEvent: (event: PlanEvent) => void): Promise<void> {
@@ -59,7 +67,7 @@ export async function startLibraryPlan(plan: LibraryPlanRequest, onEvent: (event
   await stream('POST', '/api/library/plan', plan, planEventSchema, onEvent)
 }
 
-export async function fetchPlanItems(slot: PlanSlot): Promise<PlanItems> {
+export async function fetchPlanItems(slot: PreparedSlot): Promise<PlanItems> {
   return planItemsSchema.parse(await (await request('GET', `/api/plan/${slot}/items`)).json())
 }
 
@@ -75,8 +83,21 @@ export async function startApply(
   await stream('POST', '/api/apply', { slot, excludedKeys }, applyEventSchema, onEvent)
 }
 
-export async function fetchPlanDetail(slot: PlanSlot, source: string): Promise<PlanItemDetail> {
+export async function fetchPlanDetail(slot: PreparedSlot, source: string): Promise<PlanItemDetail> {
   return planItemDetailSchema.parse(await (await request('POST', '/api/plan/detail', { slot, source })).json())
+}
+
+export async function searchTmdb(search: AssignSearchRequest, signal: AbortSignal): Promise<TmdbTitle[]> {
+  return tmdbTitlesSchema.parse(await (await request('POST', '/api/assign/search', search, { signal })).json())
+}
+
+export async function previewAssign(assignment: Assignment, signal: AbortSignal): Promise<AssignPreview> {
+  return assignPreviewSchema.parse(await (await request('POST', '/api/assign/preview', { assignment }, { signal })).json())
+}
+
+/** Runs the plan of the preview; refused with `wrong-state` once that preview is out of date. */
+export async function startAssign(previewId: string, onEvent: (event: ApplyEvent) => void): Promise<void> {
+  await stream('POST', '/api/assign/apply', { previewId }, applyEventSchema, onEvent)
 }
 
 export async function scanLibrary(tab: 'movies'): Promise<LibraryScanResult<MovieNode>>

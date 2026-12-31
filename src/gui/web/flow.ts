@@ -15,24 +15,35 @@ export const LIBRARY_TABS: readonly LibraryTab[] = ['movies', 'shows', 'unmatche
 
 /**
  * What the page does when it opens: `inbox` says how the source folder gets its plan, `library` which library
- * plan or run to join, `open` where the run is shown. Only one operation runs at a time, so the inbox
+ * plan or run to join, `assign` the run of an assigned video, `open` where the run is shown. Only one operation runs at a time, so the inbox
  * waits for a run that is not its own.
  */
 export interface StartDecision {
   inbox: 'plan' | 'joinPlanning' | 'joinApply' | 'wait'
   library: Extract<ActiveRun, { slot: 'library' }> | null
+  assign: Extract<ActiveRun, { slot: 'unmatched' }> | null
   open: Tab | 'processes' | null
 }
 
 export function startDecision(run: ActiveRun | null): StartDecision {
-  if (run === null) return { inbox: 'plan', library: null, open: null }
-  if (run.kind === 'undoing') return { inbox: 'wait', library: null, open: 'processes' }
-  if (run.slot === 'library') return { inbox: 'wait', library: run, open: run.tab }
-  return { inbox: run.kind === 'planning' ? 'joinPlanning' : 'joinApply', library: null, open: 'inbox' }
+  const nothing = { library: null, assign: null }
+  if (run === null) return { ...nothing, inbox: 'plan', open: null }
+  if (run.kind === 'undoing') return { ...nothing, inbox: 'wait', open: 'processes' }
+  switch (run.slot) {
+    case 'inbox':
+      return { ...nothing, inbox: run.kind === 'planning' ? 'joinPlanning' : 'joinApply', open: 'inbox' }
+    case 'library':
+      return { ...nothing, inbox: 'wait', library: run, open: run.tab }
+    case 'unmatched':
+      return { ...nothing, inbox: 'wait', assign: run, open: 'unmatched' }
+  }
 }
 
-/** A run this page followed. */
-export type FollowedRun = { kind: 'inboxApply' } | { kind: 'libraryApply'; tab: 'movies' | 'shows' } | { kind: 'undo' }
+/** A run this page followed; the tab of an assigned video is the library it goes to. */
+export type FollowedRun =
+  | { kind: 'inboxApply' }
+  | { kind: 'libraryApply' | 'assignApply'; tab: 'movies' | 'shows' }
+  | { kind: 'undo' }
 
 /** What the page loads again: `plan` builds a new plan, `reload` reads the items of the open one, `drop` closes it. */
 export interface RefreshDecision {
@@ -71,5 +82,7 @@ export function tabsTouchedBy(run: FollowedRun): Tab[] {
       return [...TABS]
     case 'libraryApply':
       return [run.tab]
+    case 'assignApply':
+      return ['unmatched', run.tab]
   }
 }

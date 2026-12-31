@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorMessage } from '../../../core/errors.ts'
 import type { ProcessEntry } from '../../../core/runHistory.ts'
 import { undoRowPath } from '../../../core/undoRowPath.ts'
-import type { UndoPreview } from '../../protocol.ts'
+import type { PlanSlot, UndoPreview } from '../../protocol.ts'
 import { fetchProcesses, previewUndo } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
@@ -12,7 +12,7 @@ import { EmptyState } from '../components/EmptyState.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { ProcessCard, type ProcessControls } from '../components/ProcessCard.tsx'
-import type { Tab } from '../flow.ts'
+import { TABS, type Tab } from '../flow.ts'
 import { delay } from '../followRun.ts'
 import { planControls } from '../planControls.ts'
 import { processList, undoConfirm, undoFile, undoWaitText, type RunningCard } from '../processView.ts'
@@ -31,7 +31,8 @@ export interface ProcessesScreenProps {
 
 type List = { kind: 'loading' } | { kind: 'error'; message: string; entries: ProcessEntry[] } | { kind: 'ready'; entries: ProcessEntry[] }
 
-const APPLY_TABS = ['inbox', 'movies', 'shows'] as const
+/** The plan the run of each page applies. */
+const TAB_SLOTS: Record<Tab, PlanSlot> = { inbox: 'inbox', movies: 'library', shows: 'library', unmatched: 'unmatched' }
 // a starting guess, not measured
 const BUSY_RETRY_MS = 500
 
@@ -226,10 +227,10 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
 function runningProcess(workspace: Workspace, runs: Runs): RunningProcess | null {
   const isOn = (run: Runs['undo']) => run.state.outcome === null && !run.hasEndedUnseen
   if (workspace.undoRun !== null && isOn(runs.undo)) return { operation: { kind: 'undo', state: runs.undo.state }, run: runs.undo }
-  for (const tab of APPLY_TABS) {
+  for (const tab of TABS) {
     const run = runs[tab]
     if (workspace.applyRuns[tab] !== null && isOn(run)) {
-      return { operation: { kind: 'apply', slot: tab === 'inbox' ? 'inbox' : 'library', state: run.state }, run, tab }
+      return { operation: { kind: 'apply', slot: TAB_SLOTS[tab], state: run.state }, run, tab }
     }
   }
   const { inbox, libraryPlan } = workspace

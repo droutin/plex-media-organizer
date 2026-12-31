@@ -90,6 +90,9 @@ export function App() {
       case 'libraryApply':
         workspace.closeApply(run.tab)
         break
+      case 'assignApply':
+        workspace.closeApply('unmatched')
+        break
       case 'undo':
         workspace.closeUndo()
         break
@@ -251,8 +254,9 @@ export function App() {
         return (
           <SettingsForm
             firstRun={screen.firstRun}
+            isRunning={workspace.isRunning}
             onSaved={() => {
-              exitSettings()
+              if (screen.firstRun) exitSettings()
               workspace.start(null)
             }}
             onBack={exitSettings}

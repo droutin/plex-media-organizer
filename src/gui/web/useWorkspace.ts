@@ -4,7 +4,7 @@ import { isVideoItem } from '../../core/planSummary.ts'
 import type { LibraryScanResult, UnmatchedNode } from '../../core/library/libraryTypes.ts'
 import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLibrary, startInboxPlan, startLibraryPlan } from './api.ts'
 import { hasApiCode } from './apiError.ts'
-import { LIBRARY_TABS, refreshDecision, startDecision, type FollowedRun, type StartDecision, type Tab, type TabStatus } from './flow.ts'
+import { LIBRARY_TABS, refreshDecision, startDecision, TABS, type FollowedRun, type StartDecision, type Tab, type TabStatus } from './flow.ts'
 import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
 import type { LibraryViewMode } from './components/ViewSwitch.tsx'
 import { moviesView, showsView } from './libraryView.ts'
@@ -20,8 +20,8 @@ import {
   type PlanState,
 } from './planState.ts'
 import type { PlanSelection } from './tree.ts'
-import type { ApplyStart, UndoStart } from './useRun.ts'
-import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
+import type { ApplyStart, AssignStart, UndoStart } from './useRun.ts'
+import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PreparedSlot } from '../protocol.ts'
 
 export type ScanState<View> =
   | { kind: 'scanning' }
@@ -38,7 +38,7 @@ export interface LibraryPlanState {
 type ApplyTab = 'inbox' | LibraryPlanState['tab']
 
 /** The apply run each tab shows, kept until the user closes its result or it is undone. */
-type ApplyRuns = Record<ApplyTab, ApplyStart | null>
+type ApplyRuns = Record<ApplyTab, ApplyStart | null> & { unmatched: AssignStart | null }
 
 export type Workspace = ReturnType<typeof useWorkspace>
 
@@ -59,11 +59,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const movies = useScan(loadMovies, moviesView)
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
-  const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null })
+  const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null, unmatched: null })
   // kept here, not on the process page, so leaving that page does not lose the run
   const [undoRun, setUndoRun] = useState<UndoStart | null>(null)
   // an apply run stays on the screen after its end, until the user closes the result
-  const [endedRuns, setEndedRuns] = useState<ReadonlySet<ApplyStart | UndoStart>>(new Set())
+  const [endedRuns, setEndedRuns] = useState<ReadonlySet<ApplyStart | AssignStart | UndoStart>>(new Set())
   // counts the ends of runs, so a list of runs knows when to load again
   const [runEnds, setRunEnds] = useState(0)
   const isRunning = [...Object.values(applyRuns), undoRun].some((run) => run !== null && !endedRuns.has(run))
@@ -175,7 +175,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       }, onError)
     }
 
-    function applyDecision({ inbox: inboxStep, library, open }: StartDecision) {
+    function applyDecision({ inbox: inboxStep, library, assign, open }: StartDecision) {
       switch (inboxStep) {
         case 'plan':
           planInbox(false)
@@ -193,6 +193,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       }
       if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
       if (library?.kind === 'applying') joinApplyRun(library.tab)
+      if (assign !== null) joinAssignRun(assign.tab)
       if (open === 'processes') joinUndo()
     }
 
@@ -202,6 +203,14 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       setApplyRuns((runs) => {
         const run = runs[tab]
         return { ...runs, [tab]: run === null || endedRuns.has(run) ? { kind: 'join' } : run }
+      })
+    }
+
+    function joinAssignRun(tab: AssignStart['tab']) {
+      const { endedRuns } = latest.current
+      setApplyRuns((runs) => {
+        const run = runs.unmatched
+        return { ...runs, unmatched: run === null || endedRuns.has(run) ? { kind: 'join', tab } : run }
       })
     }
 
@@ -314,11 +323,15 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     return { start, refreshAfter, requestFailed, runFailed, followActiveRun, planInbox, planLibrary, retryLibraryPlan }
   }, [rescan, onError, updateInbox, changeLibraryPlan])
 
+  const startAssign = useCallback((tab: AssignStart['tab'], previewId: string) => {
+    setApplyRuns((runs) => ({ ...runs, unmatched: { kind: 'start', previewId, tab } }))
+  }, [])
+
   const startApply = useCallback((tab: ApplyTab, excludedKeys: string[]) => {
     setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedKeys } }))
   }, [])
 
-  const closeApply = useCallback((tab: ApplyTab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
+  const closeApply = useCallback((tab: Tab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
 
   const startUndo = useCallback((logPath: string) => setUndoRun({ kind: 'start', logPath }), [])
 
@@ -367,6 +380,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     retryLibraryPlan,
     cancelLibraryPlan,
     startApply,
+    startAssign,
     closeApply,
     undoRun,
     startUndo,
@@ -381,11 +395,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 }
 
 /** The log of the result each tab shows, null without one. */
-export type ResultLogs = Record<ApplyTab, string | null>
+export type ResultLogs = Record<Tab, string | null>
 
-export function tabsShowing(results: ResultLogs, logPath: string | null): ApplyTab[] {
+export function tabsShowing(results: ResultLogs, logPath: string | null): Tab[] {
   if (logPath === null) return []
-  return (['inbox', 'movies', 'shows'] as const).filter((tab) => results[tab] === logPath)
+  return TABS.filter((tab) => results[tab] === logPath)
 }
 
 /** The number at Procesy: the one run or plan in the making, or null. */
@@ -393,18 +407,20 @@ export function processCount({ isRunning, inbox, libraryPlan }: Pick<Workspace, 
   return isRunning || inbox.kind === 'planning' || libraryPlan?.plan.kind === 'planning' ? 1 : null
 }
 
-function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: UndoStart | null }): ApplyStart | UndoStart | null {
+function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: UndoStart | null }): ApplyStart | AssignStart | UndoStart | null {
   switch (run.kind) {
     case 'inboxApply':
       return runs.applyRuns.inbox
     case 'libraryApply':
       return runs.applyRuns[run.tab]
+    case 'assignApply':
+      return runs.applyRuns.unmatched
     case 'undo':
       return runs.undoRun
   }
 }
 
-function followPlan(slot: PlanSlot, connect: Connect<PlanEvent>, update: (state: PlanState) => void): Promise<RunEnd> {
+function followPlan(slot: PreparedSlot, connect: Connect<PlanEvent>, update: (state: PlanState) => void): Promise<RunEnd> {
   let state: PlanState = PLANNING_STARTED
   return followToEnd({
     connect,

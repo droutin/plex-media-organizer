@@ -4,7 +4,7 @@ import type { ControlState } from '../../core/runControl.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import { canExclude, countVideos, isVideoItem } from '../../core/planSummary.ts'
-import type { ActiveRun, PlanRowView, PlanSlot } from '../protocol.ts'
+import type { ActiveRun, PlanRowView, PlanSlot, PreparedSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
@@ -17,7 +17,7 @@ export function isItemExcluded(item: PlanItem, excludedKeys: ReadonlySet<string>
 }
 
 /** What leaving an item out of a run over the plan in `slot` means. */
-export function leftOutSentence(kind: PlanItem['kind'], slot: PlanSlot): string {
+export function leftOutSentence(kind: PlanItem['kind'], slot: PreparedSlot): string {
   if (kind !== 'video') return 'Vynechané z behu. Kroky tejto položky sa nespravia.'
   switch (slot) {
     case 'inbox':
@@ -195,7 +195,7 @@ const LIBRARY_RUN_SUBTITLES: Record<RunStatus, string> = {
 }
 
 /** The line under the page title during and after a run. */
-export function runSubtitle(status: RunStatus, slot: PlanSlot): string {
+export function runSubtitle(status: RunStatus, slot: PreparedSlot): string {
   switch (slot) {
     case 'inbox':
       return RUN_STATUS_TEXTS[status].subtitle
@@ -204,7 +204,7 @@ export function runSubtitle(status: RunStatus, slot: PlanSlot): string {
   }
 }
 
-export const RUN_TITLES: Record<PlanSlot, string> = { inbox: 'Usporiadať videá', library: 'Zapísať metadáta' }
+export const RUN_TITLES: Record<PlanSlot, string> = { inbox: 'Usporiadať videá', library: 'Zapísať metadáta', unmatched: 'Priradiť video' }
 
 export function runStatus(state: RunState): RunStatus {
   switch (runPhase(state)) {
@@ -376,6 +376,8 @@ export function quitDialogText(activeRun: ActiveRun | null): { title: string; te
           return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú na pôvodnom mieste a hotové sa nevrátia.')
         case 'library':
           return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.')
+        case 'unmatched':
+          return dialog('Priraďované video sa dokončí a ostane v knižnici.')
       }
     case 'undoing':
       return dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')
@@ -424,6 +426,8 @@ export function stoppingText(video: string, slot: PlanSlot): string {
       return `Dokončí sa ešte ${video}. Ostatné videá ostanú v zdrojovom priečinku.`
     case 'library':
       return `Dokončí sa ešte ${video}. Ostatné videá ostanú bez zmeny a zapísané metadáta ostanú.`
+    case 'unmatched':
+      return `Dokončí sa ešte ${video}.`
   }
 }
 
@@ -434,6 +438,7 @@ export function stoppedText(finished: number, remaining: number, slot: PlanSlot)
   const [stayed, later] = {
     inbox: ['v zdrojovom priečinku', 'usporiadať'],
     library: ['bez zmeny', 'zapísať'],
+    unmatched: ['v priečinku nerozpoznaných', 'priradiť'],
   }[slot]
   const rest =
     remaining === 1
@@ -450,7 +455,7 @@ export function leftBehindText(leftOut: number, review: number, slot: PlanSlot):
     ...(leftOut > 0 ? [`${counted(leftOut)} ${leftOutWord(leftOut)}`] : []),
     ...(review > 0 ? [`${counted(review)} na kontrolu`] : []),
   ]
-  const where = { inbox: 'V zdrojovom priečinku', library: 'Bez zmeny' }[slot]
+  const where = { inbox: 'V zdrojovom priečinku', library: 'Bez zmeny', unmatched: 'V priečinku nerozpoznaných' }[slot]
   return `${where} ${isFew(total) ? 'ostali' : 'ostalo'} ${videoCountLabel(total)}: ${parts.join(', ')}.`
 }
 

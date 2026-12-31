@@ -54,7 +54,7 @@ export type PlanStatus =
   | 'Written'
   | 'Restored'
 
-export type RunMode = 'Apply' | 'Tag'
+export type RunMode = 'Apply' | 'Tag' | 'Assign'
 
 export type PlanScope = 'organize' | 'tagInPlace'
 
@@ -132,7 +132,17 @@ export interface EpisodeRef {
 
 export type TmdbMatch =
   | { kind: 'movie'; title: string; year: number; metadata: MovieMetadata | null }
-  | { kind: 'tv'; title: string; year: number | null; episodeTitle?: string; metadata: EpisodeMetadata | null }
+  | {
+      kind: 'tv'
+      title: string
+      year: number | null
+      episodeTitle?: string
+      /** Stand in for the numbers of the file name, which then needs none. */
+      numbers?: Pick<EpisodeRef, 'season' | 'episode'>
+      /** The show's folder that is already on disk, used as it is. */
+      folderName?: string
+      metadata: EpisodeMetadata | null
+    }
 
 export interface EnrichmentProgress {
   done: number

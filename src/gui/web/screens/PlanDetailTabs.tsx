@@ -4,7 +4,7 @@ import { canExclude } from '../../../core/planSummary.ts'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { PlanStatus } from '../../../core/types.ts'
-import type { PlanSlot } from '../../protocol.ts'
+import type { PreparedSlot } from '../../protocol.ts'
 import { fetchPlanDetail } from '../api.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
@@ -16,7 +16,7 @@ import { Tabs } from '../components/Tabs.tsx'
 import { episodeSubtitle, fileName, leftOutSentence } from '../runText.ts'
 
 export interface PlanDetailTabsProps {
-  slot: PlanSlot
+  slot: PreparedSlot
   item: PlanItem
   isLeftOut: boolean
   excludedKeys: ReadonlySet<string>

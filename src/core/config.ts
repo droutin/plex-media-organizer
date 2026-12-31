@@ -1,7 +1,8 @@
 import { readFile, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { z } from 'zod'
-import { DEFAULT_TMDB_CACHE_PATH } from './configFields.ts'
+import { configLoadProblems, resolveConfiguredPath } from './configCheck.ts'
+import { CONFIG_FIELDS, DEFAULT_TMDB_CACHE_PATH } from './configFields.ts'
 
 const ConfigSchema = z.object({
   sourcePath: z.string(),
@@ -52,19 +53,6 @@ export interface ResolvedConfig {
   mkvToolNixPath: string
 }
 
-function expandEnvironmentVariables(value: string): string {
-  return value.replace(/%([^%]+)%/g, (match, name) => process.env[name] ?? match)
-}
-
-function resolveConfiguredPath(pathValue: string, baseDirectory: string): string {
-  const expanded = expandEnvironmentVariables(pathValue.trim())
-  if (expanded.includes('CHANGE_ME')) {
-    throw new Error(`V konfigurácii zostal zástupný text CHANGE_ME: ${pathValue}`)
-  }
-  if (isAbsolute(expanded)) return resolve(expanded)
-  return resolve(join(baseDirectory, expanded))
-}
-
 // The cache was a JSON file before it became a SQLite database; the old file is never read.
 function resolveCachePath(pathValue: string, baseDirectory: string): string {
   return resolveConfiguredPath(pathValue, baseDirectory).replace(/\.json$/i, '.sqlite')
@@ -83,16 +71,18 @@ export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
 
   const raw: unknown = JSON.parse(await readFile(configPath, 'utf8'))
   const parsed = ConfigSchema.parse(raw)
+  const [problem] = configLoadProblems(parsed, configPath)
+  if (problem !== undefined) {
+    const { key, message } = problem
+    const label = CONFIG_FIELDS.find((field) => field.key === key)?.label ?? 'Nastavenie'
+    throw new Error(`${label} (${key} "${parsed[key]}"): ${message}`)
+  }
   const configDirectory = dirname(resolve(configPath))
 
   const unmatchedPath =
     parsed.unmatchedPath.trim() === '' ? '' : resolveConfiguredPath(parsed.unmatchedPath, configDirectory)
 
-  if (parsed.moveUnmatched && unmatchedPath === '') {
-    throw new Error('moveUnmatched=true vyžaduje nastavený unmatchedPath.')
-  }
-
-  const resolved: ResolvedConfig = {
+  return {
     sourcePath: resolveConfiguredPath(parsed.sourcePath, configDirectory),
     moviesPath: resolveConfiguredPath(parsed.moviesPath, configDirectory),
     tvShowsPath: resolveConfiguredPath(parsed.tvShowsPath, configDirectory),
@@ -115,21 +105,12 @@ export async function loadConfig(configPath: string): Promise<ResolvedConfig> {
     embedCoverArt: parsed.embedCoverArt,
     mkvToolNixPath: resolveConfiguredPath(parsed.mkvToolNixPath, configDirectory),
   }
+}
 
-  try {
-    const sourceStat = await stat(resolved.sourcePath)
-    if (!sourceStat.isDirectory()) throw new Error()
-  } catch {
-    throw new Error(`Zdrojový priečinok neexistuje: ${resolved.sourcePath}`)
-  }
-
-  return resolved
+export function onlineLookupEnabled(config: ResolvedConfig): boolean {
+  return config.enableOnlineLookup && config.tmdbApiKey !== ''
 }
 
 export function metadataOutputsEnabled(config: ResolvedConfig): boolean {
-  return (
-    config.enableOnlineLookup &&
-    config.tmdbApiKey !== '' &&
-    (config.writeFileTags || config.writeNfo || config.downloadArtwork)
-  )
+  return onlineLookupEnabled(config) && (config.writeFileTags || config.writeNfo || config.downloadArtwork)
 }

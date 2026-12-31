@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
-import type { PlanSlot } from '../protocol.ts'
-import { cancelRun, pauseRun, resumeRun, startApply, startUndo } from './api.ts'
+import type { LibraryPlanRequest, PreparedSlot } from '../protocol.ts'
+import { cancelRun, pauseRun, resumeRun, startApply, startAssign, startUndo } from './api.ts'
 import { hasApiCode } from './apiError.ts'
 import type { FollowedRun } from './flow.ts'
 import { followRunState, joinConnection, type RunConnection } from './followRunState.ts'
@@ -10,10 +10,14 @@ import { initialRunState, type RunState } from './runState.ts'
 /** How a run gets on the screen: started by this page, or joined because it already runs. */
 export type ApplyStart = { kind: 'start'; excludedKeys: string[] } | { kind: 'join' }
 
+/** The run that puts an unrecognised video in the library of `tab`. */
+export type AssignStart = ({ kind: 'start'; previewId: string } | { kind: 'join' }) & { tab: LibraryPlanRequest['tab'] }
+
 export type UndoStart = { kind: 'start'; logPath: string } | { kind: 'join' }
 
 export type RunSpec =
-  | { kind: 'apply'; slot: PlanSlot; start: ApplyStart }
+  | { kind: 'apply'; slot: PreparedSlot; start: ApplyStart }
+  | { kind: 'assign'; start: AssignStart }
   | { kind: 'undo'; start: UndoStart }
 
 export interface RunCallbacks {
@@ -53,7 +57,7 @@ export function useRun(spec: RunSpec | null, callbacks: RunCallbacks): RunContro
   const latest = useRef(callbacks)
   latest.current = callbacks
   const [followed, setFollowed] = useState(spec)
-  const [state, setState] = useState(() => initialRunState(spec?.kind ?? 'apply'))
+  const [state, setState] = useState(() => initialRunState(eventsOf(spec)))
   const [attempt, setAttempt] = useState(0)
   const [lostMessage, setLostMessage] = useState<string | null>(null)
   const [isCancelRequested, setIsCancelRequested] = useState(false)
@@ -63,7 +67,7 @@ export function useRun(spec: RunSpec | null, callbacks: RunCallbacks): RunContro
   // reset while rendering, so the next run is never drawn with the last one's result
   if (spec !== followed) {
     setFollowed(spec)
-    setState(initialRunState(spec?.kind ?? 'apply'))
+    setState(initialRunState(eventsOf(spec)))
     setAttempt(0)
     setLostMessage(null)
     setIsCancelRequested(false)
@@ -76,7 +80,7 @@ export function useRun(spec: RunSpec | null, callbacks: RunCallbacks): RunContro
     let ignore = false
     const isJoin = attempt > 0 || spec.start.kind === 'join'
     // The session is idle again only when the stream has ended, so the caller's next request waits for that.
-    followRunState(isJoin ? joinConnection(spec.kind) : startConnection(spec), (change) => {
+    followRunState(isJoin ? joinConnection(eventsOf(spec)) : startConnection(spec), (change) => {
       if (!ignore) setState(change)
     }).then(
       (end) => {
@@ -138,13 +142,27 @@ export function useRun(spec: RunSpec | null, callbacks: RunCallbacks): RunContro
   }
 }
 
+/** An assign run sends the events of an apply. */
+function eventsOf(spec: RunSpec | null): 'apply' | 'undo' {
+  return spec?.kind === 'undo' ? 'undo' : 'apply'
+}
+
 function startConnection(run: RunSpec): RunConnection {
-  if (run.kind === 'undo') {
-    const { start } = run
-    if (start.kind === 'join') return joinConnection('undo')
-    return { kind: 'undo', connect: (onEvent) => startUndo(start.logPath, onEvent) }
+  switch (run.kind) {
+    case 'undo': {
+      const { start } = run
+      if (start.kind === 'join') return joinConnection('undo')
+      return { kind: 'undo', connect: (onEvent) => startUndo(start.logPath, onEvent) }
+    }
+    case 'assign': {
+      const { start } = run
+      if (start.kind === 'join') return joinConnection('apply')
+      return { kind: 'apply', connect: (onEvent) => startAssign(start.previewId, onEvent) }
+    }
+    case 'apply': {
+      const { slot, start } = run
+      if (start.kind === 'join') return joinConnection('apply')
+      return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedKeys, onEvent) }
+    }
   }
-  const { slot, start } = run
-  if (start.kind === 'join') return joinConnection('apply')
-  return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedKeys, onEvent) }
 }

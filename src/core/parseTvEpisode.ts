@@ -8,7 +8,7 @@ import {
   removeReleaseNoise,
 } from './naming.ts'
 import { isUnderPath, stripTrailingSep } from './paths.ts'
-import type { ParsedTvEpisode } from './types.ts'
+import type { ParsedTvEpisode, TmdbMatch } from './types.ts'
 
 export interface SourceFile {
   fullPath: string
@@ -18,11 +18,7 @@ export interface SourceFile {
   sizeBytes: number
 }
 
-export interface TvTitleOverride {
-  title: string
-  year: number | null
-  episodeTitle?: string
-}
+export type TvTitleOverride = Omit<Extract<TmdbMatch, { kind: 'tv' }>, 'kind' | 'metadata'>
 
 const EPISODE_PATTERN =
   /^(?<show>.*?)(?:[\s._-]+)?S(?<season>\d{1,2})[\s._-]*E(?<ep1>\d{1,3})(?:[\s._-]*-?E(?<ep2>\d{1,3}))?(?<after>.*)$/i
@@ -66,10 +62,11 @@ export function parseTvEpisode(
   override?: TvTitleOverride,
 ): ParsedTvEpisode | null {
   const stem = file.baseName
-  const match = EPISODE_PATTERN.exec(stem) ?? ALT_EPISODE_PATTERN.exec(stem)
-  if (!match?.groups) return null
+  const named = numbersFromName(stem)
+  const numbers = override?.numbers === undefined ? named : { ...override.numbers, episodeEnd: null, show: '', after: '' }
+  if (numbers === null) return null
 
-  let showRaw = match.groups.show ?? ''
+  let showRaw = numbers.show
   if (showRaw.replace(/[\s._-]/g, '') === '') {
     showRaw = getSeriesNameFromParents(file, sourceRoot)
   }
@@ -97,21 +94,18 @@ export function parseTvEpisode(
     warning = year === null ? 'Rok seriálu sa nenašiel; Plex ho odporúča uviesť.' : ''
   }
 
-  const season = Number(match.groups.season)
-  const episodeStart = Number(match.groups.ep1)
-  const episodeEnd = match.groups.ep2 ? Number(match.groups.ep2) : null
+  const { season, episode: episodeStart, episodeEnd } = numbers
 
   let episodeTitle: string
   if (override?.episodeTitle && override.episodeTitle.trim() !== '') {
     episodeTitle = override.episodeTitle.trim()
   } else {
-    episodeTitle = removeReleaseNoise(match.groups.after ?? '').replace(/^[\s._-]+|[\s._-]+$/g, '')
+    episodeTitle = removeReleaseNoise(numbers.after).replace(/^[\s._-]+|[\s._-]+$/g, '')
     if (episodeTitle === 'Unknown') episodeTitle = ''
   }
 
-  let folderTitle = showTitle
-  if (year !== null) folderTitle += ` (${year})`
-  folderTitle += getPlexTags(`${file.directoryName} ${stem}`)
+  const yearText = year === null ? '' : ` (${year})`
+  const folderTitle = override?.folderName ?? `${showTitle}${yearText}${getPlexTags(`${file.directoryName} ${stem}`)}`
 
   let episodeCode = `S${pad2(season)}E${pad2(episodeStart)}`
   if (episodeEnd !== null) episodeCode += `-E${pad2(episodeEnd)}`
@@ -127,10 +121,22 @@ export function parseTvEpisode(
     season,
     episode: episodeStart,
     episodeEnd,
-    folderName: removeInvalidNameCharacters(folderTitle),
+    folderName: override?.folderName ?? removeInvalidNameCharacters(folderTitle),
     seasonFolder: `Season ${pad2(season)}`,
     targetBaseName: removeInvalidNameCharacters(fileTitle),
     confidence: year !== null ? 'High' : 'Medium',
     warning,
+  }
+}
+
+function numbersFromName(stem: string) {
+  const groups = (EPISODE_PATTERN.exec(stem) ?? ALT_EPISODE_PATTERN.exec(stem))?.groups
+  if (!groups) return null
+  return {
+    season: Number(groups.season),
+    episode: Number(groups.ep1),
+    episodeEnd: groups.ep2 ? Number(groups.ep2) : null,
+    show: groups.show ?? '',
+    after: groups.after ?? '',
   }
 }

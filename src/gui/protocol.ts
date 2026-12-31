@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { Assignment, TmdbTitle } from '../core/assignPlan.ts'
+import type { ConfigProblem } from '../core/configCheck.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
 import { unfinishedRunSchema } from '../core/unfinishedRun.ts'
 import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
@@ -42,7 +44,7 @@ const PLAN_ACTIONS = [
 const planActionsComplete: AssertComplete<PlanAction, typeof PLAN_ACTIONS> = true
 const planActionSchema = z.enum(PLAN_ACTIONS)
 
-const RUN_MODES = ['Apply', 'Tag'] as const satisfies readonly RunMode[]
+const RUN_MODES = ['Apply', 'Tag', 'Assign'] as const satisfies readonly RunMode[]
 const runModesComplete: AssertComplete<RunMode, typeof RUN_MODES> = true
 const runModeSchema = z.enum(RUN_MODES)
 
@@ -139,15 +141,19 @@ export const configDraftSchema = z.object({
   mkvToolNixPath: z.string(),
 }) satisfies z.ZodType<ConfigDraft>
 
-const PLAN_SLOTS = ['inbox', 'library'] as const
+export const PLAN_SLOTS = ['inbox', 'library', 'unmatched'] as const
 export const planSlotSchema = z.enum(PLAN_SLOTS)
 export type PlanSlot = z.infer<typeof planSlotSchema>
+
+/** The slots whose plan a run prepares and the user reviews; an assigned video has only a preview. */
+export const preparedSlotSchema = planSlotSchema.exclude(['unmatched'])
+export type PreparedSlot = z.infer<typeof preparedSlotSchema>
 
 const LIBRARY_TABS = ['movies', 'shows', 'unmatched'] as const
 export const libraryTabSchema = z.enum(LIBRARY_TABS)
 export type LibraryTab = z.infer<typeof libraryTabSchema>
 
-/** The tabs a library plan can be asked from. */
+/** The tabs a library plan can be asked from, and the ones an assigned video can go to. */
 const planTabSchema = libraryTabSchema.exclude(['unmatched'])
 
 /** The overwrite modes the GUI can ask for; `own` is what an organize plan uses. */
@@ -179,12 +185,63 @@ export const presenceLeaveRequestSchema = presenceSchema
 
 export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
 
-export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedKeys: z.array(z.string()) })
+export const applyRequestSchema = z.object({ slot: preparedSlotSchema, excludedKeys: z.array(z.string()) })
 
 /** A run log to show, preview or undo; the undo names it so it never runs another log's preview. */
 export const undoRequestSchema = z.object({ logPath: z.string() })
 
-export const planDetailRequestSchema = z.object({ slot: planSlotSchema, source: z.string() })
+export const planDetailRequestSchema = z.object({ slot: preparedSlotSchema, source: z.string() })
+
+const tmdbIdSchema = z.int().positive()
+const querySchema = z.string().trim().min(1)
+
+const assignmentSchema = z.object({
+  video: z.string(),
+  media: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('movie'), tmdbId: tmdbIdSchema }),
+    z.object({
+      kind: z.literal('episode'),
+      tmdbId: tmdbIdSchema,
+      season: z.int().nonnegative(),
+      episode: z.int().nonnegative(),
+      query: querySchema,
+    }),
+  ]),
+}) satisfies z.ZodType<Assignment>
+
+export const assignSearchRequestSchema = z.object({ kind: z.enum(['movie', 'episode']), query: querySchema })
+export type AssignSearchRequest = z.infer<typeof assignSearchRequestSchema>
+
+export const tmdbTitlesSchema = z.array(
+  z.object({ id: z.number(), title: z.string(), originalTitle: z.string().nullable(), year: z.number().nullable() }),
+) satisfies z.ZodType<TmdbTitle[]>
+
+export const assignPreviewRequestSchema = z.object({ assignment: assignmentSchema })
+
+/** The plan of an assigned video, or why TMDb has not enough to name it. */
+export const assignPreviewSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('ready'),
+    previewId: z.string(),
+    /** Full paths of the video. */
+    source: z.string(),
+    destination: z.string(),
+    /** Taken targets of the video and its companions; a companion with a taken one stays where it is. */
+    conflicts: z.array(z.string()),
+    /** Files that move with the video. */
+    companions: z.number(),
+    episodeCount: z.number().nullable(),
+    episodeName: z.string().nullable(),
+  }),
+  z.object({ kind: z.literal('notFound') }),
+  z.object({ kind: z.literal('noYear') }),
+  z.object({ kind: z.literal('noSeason') }),
+  z.object({ kind: z.literal('noEpisode'), episodeCount: z.number() }),
+])
+export type AssignPreview = z.infer<typeof assignPreviewSchema>
+
+/** The preview is named, so a run never moves another video than the one on the screen. */
+export const assignApplyRequestSchema = z.object({ previewId: z.string() })
 
 const nfoIdsSchema = z.object({ tmdb: z.string().optional(), tvdb: z.string().optional(), imdb: z.string().optional() })
 
@@ -257,6 +314,8 @@ const unmatchedNodeSchema = z.object({
   id: z.string(),
   path: z.string(),
   sizeBytes: z.number(),
+  reason: z.enum(['noPattern', 'otherType', 'recognized']),
+  titleGuess: z.string(),
 }) satisfies z.ZodType<UnmatchedNode>
 
 function scanResultSchema<Node extends z.ZodType>(node: Node) {
@@ -342,7 +401,8 @@ export const videoTagsSchema = z.discriminatedUnion('kind', [
 ]) satisfies z.ZodType<VideoTags>
 
 export const errorCodeSchema = z.enum([
-  'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log', 'internal',
+  'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log',
+  'tmdb-off', 'tmdb-failed', 'internal',
 ])
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 
@@ -443,15 +503,23 @@ export type UndoEvent = z.infer<typeof undoEventSchema>
 
 export type RunEvent = PlanEvent | ApplyEvent | UndoEvent
 
-/** Which plan a run builds or applies, and for a library plan the tab and mode it was asked with. */
-const planPlaceSchema = z.discriminatedUnion('slot', [
+/** Which plan a run builds, and for a library plan the tab and mode it was asked with. */
+const preparedPlaceSchema = z.discriminatedUnion('slot', [
   z.object({ slot: z.literal('inbox') }),
   z.object({ slot: z.literal('library'), tab: planTabSchema, overwrite: guiOverwriteSchema }),
+])
+export type PreparedPlace = z.infer<typeof preparedPlaceSchema>
+
+/** Which plan a run applies; the tab of an assigned video is the library it goes to. */
+const planPlaceSchema = z.discriminatedUnion('slot', [
+  ...preparedPlaceSchema.options,
+  z.object({ slot: z.literal('unmatched'), tab: planTabSchema }),
 ])
 export type PlanPlace = z.infer<typeof planPlaceSchema>
 
 const activeRunSchema = z.union([
-  z.intersection(z.object({ kind: z.enum(['planning', 'applying']) }), planPlaceSchema),
+  z.intersection(z.object({ kind: z.literal('planning') }), preparedPlaceSchema),
+  z.intersection(z.object({ kind: z.literal('applying') }), planPlaceSchema),
   z.object({ kind: z.literal('undoing') }),
 ])
 export type ActiveRun = z.infer<typeof activeRunSchema>
@@ -502,6 +570,15 @@ export type Status = z.infer<typeof statusSchema>
 /** `tmdbCacheFile` is the resolved cache path of the saved config, null when that config does not load. */
 export const configStateSchema = z.object({ exists: z.boolean(), draft: configDraftSchema, tmdbCacheFile: z.string().nullable() })
 export type ConfigState = z.infer<typeof configStateSchema>
+
+const configProblemSchema = z.object({ key: configDraftSchema.keyof(), message: z.string() }) satisfies z.ZodType<ConfigProblem>
+
+/** An `invalid` draft was not written. */
+export const configSaveResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('saved') }),
+  z.object({ kind: z.literal('invalid'), errors: z.array(configProblemSchema) }),
+])
+export type ConfigSaveResult = z.infer<typeof configSaveResultSchema>
 
 export function toPlanRowView(row: PlanRow): PlanRowView {
   return {

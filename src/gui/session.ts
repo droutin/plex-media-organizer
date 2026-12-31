@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import {
   applyRows,
   assertTagConfigured,
@@ -12,21 +12,24 @@ import {
   TagNotConfiguredError,
   WriterDisposeError,
 } from '../core/applyRun.ts'
-import { loadConfig, type ResolvedConfig } from '../core/config.ts'
+import { buildAssignPlan, searchTmdbTitles, type Assignment, type TmdbTitle } from '../core/assignPlan.ts'
+import { loadConfig, onlineLookupEnabled, type ResolvedConfig } from '../core/config.ts'
+import { checkConfigDraft } from '../core/configCheck.ts'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
 import { errorMessages } from '../core/errors.ts'
 import { takeUnfinishedRun, type CrashLog, type UnfinishedRun } from '../core/crashLog.ts'
 import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
 import { scanMovies, scanShows, scanUnmatched } from '../core/library/libraryScan.ts'
-import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode } from '../core/library/libraryTypes.ts'
+import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode, UnmatchedNode } from '../core/library/libraryTypes.ts'
 import { createVideoReader, type VideoCover, type VideoReader, type VideoTags } from '../core/library/videoTags.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
 import type { WholeNodes } from '../core/metadata/metadataRows.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { mkvToolNixPaths, type MkvToolNixPaths } from '../core/metadata/mkvToolNix.ts'
+import { isUnderPath, samePath } from '../core/paths.ts'
 import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
-import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
+import { buildTagPlan, metadataEnvironmentFor, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
 import { canExclude, countVideos, isVideoItem, skipExcludedItems, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
@@ -43,6 +46,7 @@ import {
 } from '../core/runHistory.ts'
 import type { RunStart } from '../core/runRecord.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
+import { createTmdbClient, TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { readUndoneSteps, withUndoJournal } from '../core/undoJournal.ts'
 import { buildUndoPlan, countRetainedTagWrites } from '../core/undoPlan.ts'
@@ -59,9 +63,12 @@ import {
 import { groupRowsByVideo } from '../core/videoOrder.ts'
 import { RunFeed } from './runFeed.ts'
 import {
+  PLAN_SLOTS,
   toPlanRowView,
   type ActiveRun,
   type ApplyEvent,
+  type AssignPreview,
+  type ConfigSaveResult,
   type ConfigState,
   type ErrorCode,
   type LibraryPlanRequest,
@@ -71,6 +78,8 @@ import {
   type PlanItems,
   type PlanPlace,
   type PlanSlot,
+  type PreparedPlace,
+  type PreparedSlot,
   type RunEvent,
   type Status,
   type UndoEvent,
@@ -108,15 +117,15 @@ type Plan = {
   config: ResolvedConfig
 }
 
+type AssignedPlan = Plan & { previewId: string }
+
 /** The one thing the session is doing; `place` names the plan it works on. */
 type Run =
   | { kind: 'idle' }
-  | { kind: 'planning'; place: PlanPlace; abort: AbortController; control: RunControl; feed: RunFeed<PlanEvent> }
-  | { kind: 'closing'; slot: PlanSlot }
+  | { kind: 'planning'; place: PreparedPlace; abort: AbortController; control: RunControl; feed: RunFeed<PlanEvent> }
+  | { kind: 'closing'; slot: PreparedSlot }
   | { kind: 'applying'; place: PlanPlace; logPath: string; control: RunControl; feed: RunFeed<ApplyEvent> }
   | { kind: 'undoing'; logPath: string; control: RunControl; feed: RunFeed<UndoEvent> }
-
-const PLAN_SLOTS: readonly PlanSlot[] = ['inbox', 'library']
 
 // a starting guess: a killed helper program ends at once, so this long means Windows cannot end it
 const STOP_READS_LIMIT_MS = 10_000
@@ -129,15 +138,20 @@ const IMAGE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
   ['.webp', 'image/webp'],
 ])
 
-/** Holds an inbox plan and a library plan for review, one run at a time, and drives apply and undo. */
+/** Holds an inbox plan and a library plan for review and the previewed plan of one assigned video, one run at a time, and drives apply and undo. */
 export class GuiSession {
-  private plans: Record<PlanSlot, Plan | null> = { inbox: null, library: null }
+  private plans: Record<PreparedSlot, Plan | null> & { unmatched: AssignedPlan | null } = { inbox: null, library: null, unmatched: null }
+  /** Counts what makes the preview of an assigned video out of date; one that ends under another number is dropped. */
+  private previewRound = 0
+  /** Set while settings are saved, from the cancel of a plan in preparation on; nothing starts meanwhile. */
+  private isSaving = false
   private undoReview: UndoPreview | null = null
   private run: Run = { kind: 'idle' }
-  private lastScans: { movies: LibraryScanResult<MovieNode> | null; shows: LibraryScanResult<ShowNode> | null } = {
-    movies: null,
-    shows: null,
-  }
+  private lastScans: {
+    movies: LibraryScanResult<MovieNode> | null
+    shows: LibraryScanResult<ShowNode> | null
+    unmatched: LibraryScanResult<UnmatchedNode> | null
+  } = { movies: null, shows: null, unmatched: null }
   private readonly videoReader: VideoReader
   /** Video reads in progress; a run stops them before it writes, as a held file makes the write fail. */
   private reads = new Set<{ abort: AbortController; done: Promise<unknown> }>()
@@ -167,8 +181,9 @@ export class GuiSession {
     const { run } = this
     switch (run.kind) {
       case 'planning':
+        return { kind: 'planning', ...run.place }
       case 'applying':
-        return { kind: run.kind, ...run.place }
+        return { kind: 'applying', ...run.place }
       case 'undoing':
         return { kind: 'undoing' }
       case 'idle':
@@ -242,20 +257,34 @@ export class GuiSession {
     return { exists, draft: loadConfigDraft(this.options.configPath), tmdbCacheFile: exists ? await this.resolvedCacheFile() : null }
   }
 
-  async saveConfig(draft: ConfigDraft): Promise<void> {
-    for (const slot of PLAN_SLOTS) {
-      // Checked before each close: a quit saves the other slot itself.
-      this.requireIdle()
-      await this.closeSlot(slot)
-    }
-    this.requireIdle()
-    await saveConfigDraft(this.options.configPath, draft)
-    // A changed logs folder is where the next run's marker goes, so the next start looks there.
-    // A draft that does not load yet keeps the old folder; the plan reports what is wrong with it.
+  /** Writes a draft that has no problem; a plan in preparation is cancelled first, as it is made of the old settings. */
+  async saveConfig(draft: ConfigDraft): Promise<ConfigSaveResult> {
+    const { run } = this
+    if (run.kind !== 'planning' || this.quitting !== null || this.isSaving) this.requireIdle()
+    const errors = checkConfigDraft(draft, this.options.configPath)
+    if (errors.length > 0) return { kind: 'invalid', errors }
+    this.isSaving = true
+    this.previewRound += 1
     try {
+      if (run.kind === 'planning') {
+        const ended = run.feed.follow(() => undefined)
+        this.cancelRun()
+        await ended
+      }
+      for (const slot of PLAN_SLOTS) {
+        // Checked before each close: a quit saves the other slot itself.
+        this.requireNotQuitting()
+        await this.closeSlot(slot)
+      }
+      this.requireNotQuitting()
+      await saveConfigDraft(this.options.configPath, draft)
+      // A changed logs folder is where the next run's marker goes, so the next start looks there.
       this.options.crashLog.setDir((await loadConfig(this.options.configPath)).logsPath)
-    } catch (error) {
-      console.warn('Uložený config sa zatiaľ nedá načítať; log chýb ostáva v doterajšom priečinku.', error)
+      return { kind: 'saved' }
+    } finally {
+      this.isSaving = false
+      this.previewRound += 1
+      this.releaseIdleWaiters()
     }
   }
 
@@ -304,20 +333,70 @@ export class GuiSession {
     return this.closeSlot(slot)
   }
 
-  planItems(slot: PlanSlot): PlanItems {
+  planItems(slot: PreparedSlot): PlanItems {
     return planItemsOf(this.requirePlan(slot))
   }
 
-  planDetail(slot: PlanSlot, source: string): PlanItemDetail {
+  planDetail(slot: PreparedSlot, source: string): PlanItemDetail {
     const { rows } = this.requirePlan(slot)
     const detail = buildPlanItemDetail(rows, source)
     if (detail === null) throw new SessionError('unknown-source', `Zdroj nie je v pláne: ${source}`)
     return withPreviousFiles(detail, rows, { readText: readTextOrNull, exists: existsSync })
   }
 
-  async apply(slot: PlanSlot, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
+  async apply(slot: PreparedSlot, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
     this.requireIdle()
-    const plan = this.requirePlan(slot)
+    await this.applyPlan(this.requirePlan(slot), excludedKeys, emit, gone)
+  }
+
+  async searchTmdb(kind: Assignment['media']['kind'], query: string): Promise<TmdbTitle[]> {
+    const { client } = await this.tmdbAccess()
+    return askTmdb(() => searchTmdbTitles(kind, query, client))
+  }
+
+  /** Plans the move of an unrecognized video and holds the plan for {@link applyAssign}; writes nothing, so it answers while a run is going on. */
+  async previewAssign({ video, media }: Assignment): Promise<AssignPreview> {
+    const round = ++this.previewRound
+    this.plans.unmatched = null
+    const { config, client } = await this.tmdbAccess()
+    const source = this.scannedUnmatched(video, config)
+    const runId = makeRunId(new Date())
+    const timestamp = new Date().toISOString()
+    const lookup = {
+      client,
+      metadataEnvironment: await metadataEnvironmentFor(config, this.options.planOptions),
+      showFolder: media.kind === 'episode' ? await this.knownShowFolder(media.tmdbId, config.tvShowsPath) : null,
+    }
+    const built = await askTmdb(() => buildAssignPlan(config, runId, timestamp, { video: source, media }, lookup))
+    if (round !== this.previewRound) throw this.wrongState('Náhľad už neplatí, medzitým sa niečo zmenilo.')
+    if (built.kind !== 'plan') return built
+    const { rows, episodeCount, episodeName } = built
+    const [videoRow] = rows
+    if (videoRow === undefined) throw new SessionError('unknown-source', `Video už v priečinku nerozpoznaných nie je: ${source}`)
+    const previewId = crypto.randomUUID()
+    const tab = media.kind === 'movie' ? 'movies' : 'shows'
+    this.plans.unmatched = { previewId, place: { slot: 'unmatched', tab }, mode: 'Assign', runId, timestamp, rows, config }
+    const companions = rows.filter((row) => row.action === 'MoveSidecar')
+    return {
+      kind: 'ready',
+      previewId,
+      source,
+      destination: videoRow.destination,
+      conflicts: [videoRow, ...companions].filter((row) => row.status === 'Conflict').map((row) => row.destination),
+      companions: companions.filter((row) => row.status === 'Planned').length,
+      episodeCount,
+      episodeName,
+    }
+  }
+
+  async applyAssign(previewId: string, emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
+    this.requireIdle()
+    const plan = this.plans.unmatched
+    if (plan?.previewId !== previewId) throw this.wrongState('Náhľad priradenia už neplatí.')
+    await this.applyPlan(plan, [], emit, gone)
+  }
+
+  private async applyPlan(plan: Plan, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone: AbortSignal | undefined): Promise<void> {
     const { items } = planItemsOf(plan)
     const planned = new Set(items.map((item) => item.key))
     const unknown = excludedKeys.filter((key) => !planned.has(key))
@@ -409,7 +488,9 @@ export class GuiSession {
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
-      this.plans[slot] = null
+      const { slot } = plan.place
+      // another preview may have taken the slot while the run went on
+      if (this.plans[slot] === plan) this.plans[slot] = null
       this.finishRun()
       feed.close()
     }
@@ -501,9 +582,12 @@ export class GuiSession {
         this.lastScans.shows = scan
         return scan
       }
-      case 'unmatched':
+      case 'unmatched': {
         if (config.unmatchedPath === '') return { kind: 'error', reason: 'Priečinok Unmatched nie je nastavený.' }
-        return scanUnmatched(config.unmatchedPath)
+        const scan = await scanUnmatched(config.unmatchedPath, config.contentType)
+        this.lastScans.unmatched = scan
+        return scan
+      }
     }
   }
 
@@ -588,12 +672,12 @@ export class GuiSession {
   }
 
   whenIdle(): Promise<void> {
-    if (this.run.kind === 'idle') return Promise.resolve()
+    if (this.isIdle()) return Promise.resolve()
     return new Promise((resolve) => this.idleWaiters.push(resolve))
   }
 
   private async buildPlan(
-    place: PlanPlace,
+    place: PreparedPlace,
     mode: RunMode,
     configFor: (saved: ResolvedConfig) => ResolvedConfig,
     build: (
@@ -652,6 +736,20 @@ export class GuiSession {
     this.finishRun()
     feed.publish(plan === null ? { type: 'cancelled' } : { type: 'plan', ...planItemsOf(plan) })
     feed.close()
+  }
+
+  private async tmdbAccess(): Promise<{ config: ResolvedConfig; client: TmdbClient }> {
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    const config = await loadConfig(this.options.configPath)
+    if (!onlineLookupEnabled(config)) throw new SessionError('tmdb-off', 'Hľadanie na TMDb je vypnuté alebo chýba API kľúč.')
+    return { config, client: this.options.planOptions.client ?? createTmdbClient(config.tmdbApiKey) }
+  }
+
+  /** The folder the show already has right in the shows library, so its episodes do not end up in two folders. */
+  private async knownShowFolder(tmdbId: number, tvShowsPath: string): Promise<string | null> {
+    if (this.lastScans.shows === null) await this.scanLibrary('shows')
+    const show = okNodes(this.lastScans.shows).find((node) => tmdbIdOf(node.nfo) === tmdbId && samePath(dirname(node.directory), tvShowsPath))
+    return show === undefined ? null : basename(show.directory)
   }
 
   private async readVideo<T>(read: (tools: MkvToolNixPaths, signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -714,6 +812,11 @@ export class GuiSession {
 
   /** Saves the slot's plan log and empties the slot; a failed save keeps the plan so a retry works. */
   private async closeSlot(slot: PlanSlot): Promise<'saved' | 'nothing-to-save'> {
+    if (slot === 'unmatched') {
+      // a preview nobody ran is no run to keep a log of
+      this.plans.unmatched = null
+      return 'nothing-to-save'
+    }
     const plan = this.plans[slot]
     if (plan === null) return 'nothing-to-save'
     this.setRun({ kind: 'closing', slot })
@@ -730,16 +833,24 @@ export class GuiSession {
 
   /** Ends a run; what the run did to the disk is checked against the plans that are still open first. */
   private finishRun(): void {
-    for (const slot of PLAN_SLOTS) {
-      const plan = this.plans[slot]
-      if (plan !== null) this.plans[slot] = { ...plan, rows: revalidatePlanRows(plan.rows, existsSync) }
-    }
+    const { inbox, library, unmatched } = this.plans
+    this.plans = { inbox: revalidated(inbox), library: revalidated(library), unmatched: revalidated(unmatched) }
     this.setRun({ kind: 'idle' })
   }
 
   private setRun(next: Run): void {
+    // what a preview read before a write may no longer be on the disk after it
+    if (isWriting(this.run) || isWriting(next)) this.previewRound += 1
     this.run = next
-    if (next.kind !== 'idle') return
+    this.releaseIdleWaiters()
+  }
+
+  private isIdle(): boolean {
+    return this.run.kind === 'idle' && !this.isSaving
+  }
+
+  private releaseIdleWaiters(): void {
+    if (!this.isIdle()) return
     const waiters = this.idleWaiters
     this.idleWaiters = []
     for (const resolve of waiters) resolve()
@@ -747,8 +858,12 @@ export class GuiSession {
 
   /** Guards everything that starts or prepares work. */
   private requireIdle(): void {
+    this.requireNotQuitting()
+    if (!this.isIdle()) throw new SessionError('busy', 'Práve beží iná operácia.')
+  }
+
+  private requireNotQuitting(): void {
     if (this.quitting !== null) throw this.wrongState('Program sa ukončuje.')
-    if (this.run.kind !== 'idle') throw new SessionError('busy', 'Práve beží iná operácia.')
   }
 
   private requirePausableRun(): Extract<Run, { kind: 'planning' | 'applying' | 'undoing' }> {
@@ -764,7 +879,7 @@ export class GuiSession {
     }
   }
 
-  private requirePlan(slot: PlanSlot): Plan {
+  private requirePlan(slot: PreparedSlot): Plan {
     const plan = this.plans[slot]
     if (plan === null) throw this.wrongState(`Plán ${slot} neexistuje.`)
     return plan
@@ -842,6 +957,13 @@ export class GuiSession {
     return found
   }
 
+  /** The path as scanned; a scan of a folder the settings no longer name does not count. */
+  private scannedUnmatched(video: string, { unmatchedPath }: ResolvedConfig): string {
+    const found = okNodes(this.lastScans.unmatched).find((node) => samePath(node.path, video) && isUnderPath(node.path, unmatchedPath))
+    if (found === undefined) throw new SessionError('unknown-source', `Video nie je v poslednom skene nerozpoznaných: ${video}`)
+    return found.path
+  }
+
   private scannedNfoPaths(): string[] {
     const movies = okNodes(this.lastScans.movies).flatMap((movie) => movie.videos)
     const shows = okNodes(this.lastScans.shows)
@@ -882,6 +1004,24 @@ export class GuiSession {
 function planItemsOf(plan: Plan): PlanItems {
   const { config } = plan
   return { mode: plan.mode, items: buildPlanItems(plan.rows, [config.moviesPath, config.tvShowsPath, config.unmatchedPath]) }
+}
+
+function revalidated<P extends Plan>(plan: P | null): P | null {
+  return plan === null ? null : { ...plan, rows: revalidatePlanRows(plan.rows, existsSync) }
+}
+
+function isWriting(run: Run): boolean {
+  return run.kind === 'applying' || run.kind === 'undoing'
+}
+
+/** Tells a TMDb that does not answer from a title it does not have. */
+async function askTmdb<T>(ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask()
+  } catch (error) {
+    if (!(error instanceof TmdbNetworkError)) throw error
+    throw new SessionError('tmdb-failed', error.message, { cause: error })
+  }
 }
 
 function readStopped(): SessionError {

@@ -71,6 +71,13 @@ export interface UnmatchedNode {
   id: string
   path: string
   sizeBytes: number
+  /**
+   * Why it was not organized: its name fits no pattern, it fits the content type the settings leave out, or
+   * it is recognized now.
+   */
+  reason: 'noPattern' | 'otherType' | 'recognized'
+  /** A title read from the file name, empty when there is none. */
+  titleGuess: string
 }
 
 /** A scan of one library folder: the nodes plus per-entry problems, or why the folder could not be scanned. */

@@ -1,8 +1,9 @@
 import { dirname, join, relative, sep } from 'node:path'
+import type { ResolvedConfig } from '../config.ts'
 import { episodeTitleFromName } from '../episodeTitle.ts'
 import { FOLDER_ART_FILES, plexSeasonPosterFileName, seasonPosterFileName } from '../metadata/artwork.ts'
 import { getYearMatch } from '../naming.ts'
-import { parseMovie } from '../parseMovie.ts'
+import { guessMovieTitle, parseMovie } from '../parseMovie.ts'
 import { parseTvEpisode, type SourceFile } from '../parseTvEpisode.ts'
 import { scanSourceFiles, type SourceScan } from '../planBuilder.ts'
 import { isSample, VIDEO_EXTENSIONS } from '../videoFiles.ts'
@@ -128,13 +129,35 @@ export async function scanMovies(root: string, keepQualityTags: boolean): Promis
   return { kind: 'ok', nodes: nodes.sort(byName), warnings }
 }
 
-export async function scanUnmatched(root: string): Promise<LibraryScanResult<UnmatchedNode>> {
+export async function scanUnmatched(root: string, contentType: ResolvedConfig['contentType']): Promise<LibraryScanResult<UnmatchedNode>> {
   const listing = await listLibrary(root)
   if (listing.kind === 'error') return listing
   const nodes = listing.videos
-    .map((file): UnmatchedNode => ({ kind: 'unmatched', id: file.fullPath, path: file.fullPath, sizeBytes: file.sizeBytes }))
+    .map((file): UnmatchedNode => {
+      const guess = guessMovieTitle(file)
+      return {
+        kind: 'unmatched', id: file.fullPath, path: file.fullPath, sizeBytes: file.sizeBytes,
+        reason: unmatchedReason(file, contentType), titleGuess: guess === 'Unknown' ? '' : guess,
+      }
+    })
     .sort((a, b) => a.path.localeCompare(b.path, 'sk'))
   return { kind: 'ok', nodes, warnings: listing.warnings }
+}
+
+function unmatchedReason(file: SourceFile, contentType: ResolvedConfig['contentType']): UnmatchedNode['reason'] {
+  // the user moves the file back alone, so the name of the folder it lies in must not count
+  const alone = { ...file, directoryName: '' }
+  const isEpisode = parseTvEpisode(alone, '', false) !== null
+  const isMovie = parseMovie(alone, false) !== null
+  if (!isEpisode && !isMovie) return 'noPattern'
+  switch (contentType) {
+    case 'Auto':
+      return 'recognized'
+    case 'Movies':
+      return isMovie ? 'recognized' : 'otherType'
+    case 'TV':
+      return isEpisode ? 'recognized' : 'otherType'
+  }
 }
 
 async function listLibrary(root: string): Promise<({ kind: 'ok' } & Listing) | { kind: 'error'; reason: string }> {

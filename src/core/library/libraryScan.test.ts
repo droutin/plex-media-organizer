@@ -158,8 +158,24 @@ describe('scanUnmatched', () => {
     await touch('a.mp4')
     await touch('b', 'notes.txt')
 
-    const nodes = okNodes(await scanUnmatched(root))
+    const nodes = okNodes(await scanUnmatched(root, 'Auto'))
 
     expect(nodes.map((node) => node.path)).toEqual([join(root, 'a.mp4'), join(root, 'b', 'two.mkv')])
+  })
+
+  test.each([
+    ['VTS_01_1.mkv', 'Auto', 'noPattern'],
+    ['Heat.1995.mkv', 'Auto', 'recognized'],
+    ['Heat.1995.mkv', 'TV', 'otherType'],
+    ['Show.S01E02.mkv', 'TV', 'recognized'],
+    ['Show.S01E02.mkv', 'Movies', 'otherType'],
+  ] as const)('says why %s was left when the settings organize %s', async (name, contentType, reason) => {
+    await touch('Unmatched', name)
+    expect(okNodes(await scanUnmatched(root, contentType)).map((node) => node.reason)).toEqual([reason])
+  })
+
+  test('guesses the title from the file name', async () => {
+    await touch('pulp_fiction.mkv')
+    expect(okNodes(await scanUnmatched(root, 'Auto')).map((node) => node.titleGuess)).toEqual(['pulp fiction'])
   })
 })

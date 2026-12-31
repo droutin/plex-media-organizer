@@ -26,5 +26,6 @@ test.each([
 })
 
 test('an undo closes only the result of the run it undid', () => {
-  expect(tabsShowing({ inbox: 'a.csv', movies: 'b.csv', shows: null }, 'b.csv')).toEqual(['movies'])
+  expect(tabsShowing({ inbox: 'a.csv', movies: 'b.csv', shows: null, unmatched: 'c.csv' }, 'b.csv')).toEqual(['movies'])
+  expect(tabsShowing({ inbox: 'a.csv', movies: 'b.csv', shows: null, unmatched: 'c.csv' }, 'c.csv')).toEqual(['unmatched'])
 })

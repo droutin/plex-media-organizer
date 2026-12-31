@@ -3,7 +3,7 @@ import type { ProcessDetail, ProcessEntry, ProcessRun } from '../../core/runHist
 import type { PlanAction, RunMode } from '../../core/types.ts'
 import type { UndoRow } from '../../core/undoPlan.ts'
 import { undoRowPath } from '../../core/undoRowPath.ts'
-import type { PlanPlace, PlanSlot, UndoPreview } from '../protocol.ts'
+import type { PlanSlot, PreparedPlace, UndoPreview } from '../protocol.ts'
 import { STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
@@ -35,7 +35,7 @@ import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView } from './runView.
 export type ProcessOperation =
   | { kind: 'apply'; slot: PlanSlot; state: RunState }
   | { kind: 'undo'; state: RunState }
-  | { kind: 'planning'; place: PlanPlace; progress: PlanProgress; control: ControlState }
+  | { kind: 'planning'; place: PreparedPlace; progress: PlanProgress; control: ControlState }
 
 export type ProcessTone = 'active' | 'success' | 'danger' | 'muted'
 
@@ -99,7 +99,11 @@ const TAGS_ONLY_REASON = 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'
 const UNREADABLE_REASON = 'Nedá sa prečítať, čo sa už z behu vrátilo. Skús to neskôr.'
 const NOTHING_WRITTEN_REASON = 'Beh nezapísal nič, čo sa dá vrátiť.'
 
-const UNDO_TITLES: Record<RunMode, string> = { Apply: 'Vrátiť usporiadanie', Tag: 'Vrátiť zápis metadát' }
+const UNDO_TITLES: Record<RunMode, string> = {
+  Apply: 'Vrátiť usporiadanie',
+  Tag: 'Vrátiť zápis metadát',
+  Assign: 'Vrátiť priradenie',
+}
 
 const STATUS_TONES: Record<RunStatus, ProcessTone> = {
   running: 'active',
@@ -242,6 +246,8 @@ function slotOf(mode: RunMode): PlanSlot {
       return 'inbox'
     case 'Tag':
       return 'library'
+    case 'Assign':
+      return 'unmatched'
   }
 }
 
@@ -412,7 +418,7 @@ function finishedDetail({ mode, run, undo }: ProcessEntry, now: Date): string {
   if (run.kind !== 'stopped' || (undo !== null && undo.kind !== 'running')) return when
   const remaining = run.videosTotal - run.videosFinished
   if (remaining === 0) return when
-  const where = { inbox: 'na pôvodnom mieste', library: 'bez zmeny' }[slotOf(mode)]
+  const where = { inbox: 'na pôvodnom mieste', library: 'bez zmeny', unmatched: 'na pôvodnom mieste' }[slotOf(mode)]
   return `${when}, ${videoCountLabel(remaining)} ${isFew(remaining) ? 'ostali' : 'ostalo'} ${where}`
 }
 

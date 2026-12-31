@@ -193,7 +193,7 @@ describe('config', () => {
     const saved = draft({ tmdbApiKey: 'from-the-browser' })
     const response = await call(handlerFor(newSession()), '/api/config', { method: 'PUT', body: JSON.stringify(saved) })
 
-    expect(response.status).toBe(204)
+    expect(await response.json()).toEqual({ kind: 'saved' })
     expect(loadConfigDraft(configPath())).toEqual(saved)
   })
 

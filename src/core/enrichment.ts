@@ -53,7 +53,8 @@ function computeSeed(file: SourceFile, config: ResolvedConfig): Seed | null {
   return null
 }
 
-function fileKeyOf(file: SourceFile): string {
+/** The key of a video in the matches {@link matchFilesOnTmdb} returns. */
+export function fileKeyOf(file: SourceFile): string {
   return `${file.directoryName}|${file.baseName}`.toLowerCase()
 }
 
@@ -77,7 +78,7 @@ function comparableTitle(title: string): string {
     .trim()
 }
 
-function isOriginalTitleOf(result: TmdbTvResult, fileTitle: string): boolean {
+function isOriginalTitleOf(result: Pick<TmdbTvResult, 'originalName'>, fileTitle: string): boolean {
   return comparableTitle(result.originalName) === comparableTitle(fileTitle)
 }
 
@@ -89,7 +90,7 @@ function pickTvMatch(results: TmdbTvResult[], fileTitle: string, year: number | 
   return candidates.find((result) => isOriginalTitleOf(result, fileTitle)) ?? candidates[0]
 }
 
-function showFolderTitle(match: TmdbTvResult, fileTitle: string): string {
+export function showFolderTitle(match: Pick<TmdbTvResult, 'name' | 'originalName'>, fileTitle: string): string {
   return isOriginalTitleOf(match, fileTitle) ? match.originalName : match.name
 }
 

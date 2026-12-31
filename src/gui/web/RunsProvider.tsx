@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
-import type { PlanSlot } from '../protocol.ts'
-import type { FollowedRun } from './flow.ts'
+import type { PreparedSlot } from '../protocol.ts'
+import type { FollowedRun, Tab } from './flow.ts'
 import { useRun, type ApplyStart, type FollowedRunCallbacks, type RunCallbacks, type RunControls, type RunSpec, type UndoStart } from './useRun.ts'
 import type { ResultLogs, Workspace } from './useWorkspace.ts'
 
 /** The run of every place that can show one. */
-export type Runs = Record<'inbox' | 'movies' | 'shows' | 'undo', RunControls>
+export type Runs = Record<Tab | 'undo', RunControls>
 
 export interface RunsProviderProps {
   applyRuns: Workspace['applyRuns']
@@ -28,13 +28,24 @@ export function RunsProvider({ applyRuns, undoRun, callbacks, onUndoEnded, child
   const inbox = useRun(useApplySpec('inbox', applyRuns.inbox), callbacksOf({ kind: 'inboxApply' }))
   const movies = useRun(useApplySpec('library', applyRuns.movies), callbacksOf({ kind: 'libraryApply', tab: 'movies' }))
   const shows = useRun(useApplySpec('library', applyRuns.shows), callbacksOf({ kind: 'libraryApply', tab: 'shows' }))
+  // without a run nothing calls back, so the tab in its place does not matter
+  const assignRun = applyRuns.unmatched
+  const assignSpec = useMemo<RunSpec | null>(() => (assignRun === null ? null : { kind: 'assign', start: assignRun }), [assignRun])
+  const assignTab = assignRun?.tab ?? 'movies'
+  const unmatched = useRun(assignSpec, callbacksOf({ kind: 'assignApply', tab: assignTab }))
   const undoSpec = useMemo<RunSpec | null>(() => (undoRun === null ? null : { kind: 'undo', start: undoRun }), [undoRun])
   const undo = useRun(undoSpec, callbacksOf({ kind: 'undo' }))
   const isUndoOver = undo.state.outcome !== null || undo.hasEndedUnseen
   useEffect(() => {
-    if (isUndoOver) onUndoEnded(undo.state.undo?.logPath ?? null, { inbox: resultLog(inbox), movies: resultLog(movies), shows: resultLog(shows) })
+    if (!isUndoOver) return
+    onUndoEnded(undo.state.undo?.logPath ?? null, {
+      inbox: resultLog(inbox),
+      movies: resultLog(movies),
+      shows: resultLog(shows),
+      unmatched: resultLog(unmatched),
+    })
   }, [isUndoOver])
-  return <RunsContext.Provider value={{ inbox, movies, shows, undo }}>{children}</RunsContext.Provider>
+  return <RunsContext.Provider value={{ inbox, movies, shows, unmatched, undo }}>{children}</RunsContext.Provider>
 }
 
 export function useRuns(): Runs {
@@ -47,6 +58,6 @@ function resultLog({ state }: RunControls): string | null {
   return state.outcome?.kind === 'apply' ? state.outcome.logPath : null
 }
 
-function useApplySpec(slot: PlanSlot, start: ApplyStart | null): RunSpec | null {
+function useApplySpec(slot: PreparedSlot, start: ApplyStart | null): RunSpec | null {
   return useMemo(() => (start === null ? null : { kind: 'apply', slot, start }), [slot, start])
 }
