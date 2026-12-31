@@ -1,14 +1,18 @@
-import { mkdir, rename, rm } from 'node:fs/promises'
-import { dirname, extname, parse } from 'node:path'
+import { mkdir, readdir, rename, rm } from 'node:fs/promises'
+import { dirname, extname, join, parse } from 'node:path'
 import { isPlexmoNfoFile } from './metadata/kodiNfo.ts'
-import { moveFileNoClobber, pathExists } from './paths.ts'
+import { hasErrorCode, moveFileNoClobber, pathExists } from './paths.ts'
 import type { PlanAction, PlanRow } from './types.ts'
 import { undoRowPath } from './undoRowPath.ts'
+import { VIDEO_EXTENSIONS } from './videoFiles.ts'
 
-/** One reversible step of an undo run: move a file back, delete a file the run created, or put a replaced file back from its backup. */
+/**
+ * One reversible step of an undo run: move a file back, delete a file the run created, or put a replaced file back
+ * from its backup. `folder` is set on a file that serves its whole folder, which stays while a video is there.
+ */
 export type UndoRow =
   | { kind: 'move'; source: string; destination: string; status: UndoStatus; reason: string }
-  | { kind: 'delete'; path: string; status: UndoStatus; reason: string }
+  | { kind: 'delete'; path: string; status: UndoStatus; reason: string; folder?: string }
   | { kind: 'restore'; target: string; backupPath: string; status: UndoStatus; reason: string }
 
 type UndoStatus = 'Pending' | 'Skipped' | 'Conflict' | 'Moved' | 'Deleted' | 'Restored' | 'Failed'
@@ -19,19 +23,35 @@ const NFO_EXTENSION = '.nfo'
 
 /** `undone` holds the keys of the steps earlier undos of this log have finished; those are left out. */
 export function buildUndoPlan(logRows: PlanRow[], undone: ReadonlySet<string>): UndoRow[] {
+  const videoNames = new Set(logRows.filter((row) => !CREATED_FILE_ACTIONS.has(row.action)).map((row) => withoutExtension(row.destination)))
+  // a metadata run moves no video, so its files would never go
+  const isOfFolder = (row: PlanRow) => row.mode !== 'Tag' && !videoNames.has(withoutExtension(row.destination))
   const createdFiles = logRows
     .filter((row) => row.status === 'Written' && CREATED_FILE_ACTIONS.has(row.action))
     .reverse()
     .map((row): UndoRow =>
       row.backupPath === undefined
-        ? { kind: 'delete', path: row.destination, status: 'Pending', reason: '' }
+        ? { kind: 'delete', path: row.destination, status: 'Pending', reason: '', ...(isOfFolder(row) ? { folder: dirname(row.destination) } : {}) }
         : { kind: 'restore', target: row.destination, backupPath: row.backupPath, status: 'Pending', reason: '' },
     )
   const moves = logRows
     .filter((row) => row.status === 'Moved' && REVERSIBLE_ACTIONS.has(row.action))
     .reverse()
     .map((row): UndoRow => ({ kind: 'move', source: row.destination, destination: row.source, status: 'Pending', reason: '' }))
-  return [...createdFiles, ...moves].filter((row) => !undone.has(undoStepKey(row)))
+  const [ofVideos, ofFolders] = [createdFiles.filter((row) => !hasFolder(row)), createdFiles.filter(hasFolder)]
+  // the folder files wait for the moves, as only then it is known which videos stay
+  return [...ofVideos, ...moves, ...ofFolders].filter((row) => !undone.has(undoStepKey(row)))
+}
+
+/** The rows without the files that stay because their folder keeps a video none of the rows moves back. */
+export async function withoutKeptFiles(rows: UndoRow[]): Promise<UndoRow[]> {
+  const movedBack = new Set(rows.filter((row) => row.kind === 'move').map((row) => row.source.toLowerCase()))
+  const carriedOut: UndoRow[] = []
+  for (const row of rows) {
+    const videos = hasFolder(row) ? await videosIn(row.folder) : []
+    if (videos.every((video) => movedBack.has(video.toLowerCase()))) carriedOut.push(row)
+  }
+  return carriedOut
 }
 
 /** Names a step of one run log, the same in every undo of it. */
@@ -46,6 +66,9 @@ export function countRetainedTagWrites(logRows: PlanRow[]): number {
 export async function checkUndoRow(row: UndoRow): Promise<UndoRow> {
   switch (row.kind) {
     case 'delete':
+      if (hasFolder(row) && (await videosIn(row.folder)).length > 0) {
+        return { ...row, status: 'Skipped', reason: 'Ostáva, v priečinku je ďalšie video.' }
+      }
       if (!(await pathExists(row.path))) {
         // on a drive that is not there the file only looks deleted
         const { root } = parse(row.path)
@@ -83,6 +106,24 @@ export async function applyUndoRow(row: UndoRow): Promise<UndoRow> {
     }
   } catch (error) {
     return { ...row, status: 'Failed', reason: errorText(error) }
+  }
+}
+
+function hasFolder(row: UndoRow): row is Extract<UndoRow, { kind: 'delete' }> & { folder: string } {
+  return row.kind === 'delete' && row.folder !== undefined
+}
+
+function withoutExtension(path: string): string {
+  return path.slice(0, path.length - extname(path).length).toLowerCase()
+}
+
+async function videosIn(folder: string): Promise<string[]> {
+  try {
+    const names = await readdir(folder, { recursive: true })
+    return names.filter((name) => VIDEO_EXTENSIONS.has(extname(name).toLowerCase())).map((name) => join(folder, name))
+  } catch (error) {
+    if (hasErrorCode(error, 'ENOENT')) return []
+    throw error
   }
 }
 

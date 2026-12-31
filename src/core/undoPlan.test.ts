@@ -81,12 +81,12 @@ describe('buildUndoPlan for metadata rows', () => {
       row({ action: 'SaveArtwork', status: 'Written', destination: 'C:\\Library\\poster.jpg' }),
     ]
     expect(buildUndoPlan(rows, new Set())).toEqual([
-      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '' },
       { kind: 'restore', target: 'C:\\Library\\a.nfo', backupPath: 'C:\\Backup\\Library\\a.nfo', status: 'Pending', reason: '' },
+      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '', folder: 'C:\\Library' },
     ])
   })
 
-  test('deletes created NFO and artwork files before undoing moves', () => {
+  test('deletes the files of the video before its move and those of the whole folder after it', () => {
     const rows = [
       row({ source: 'C:\\Inbox\\a.mkv', destination: 'C:\\Library\\a.mkv' }),
       row({ action: 'WriteTags', status: 'Written', destination: 'C:\\Library\\a.mkv' }),
@@ -95,10 +95,15 @@ describe('buildUndoPlan for metadata rows', () => {
       row({ action: 'SaveArtwork', status: 'Skipped', source: 'C:\\Library', destination: 'C:\\Library\\fanart.jpg' }),
     ]
     expect(buildUndoPlan(rows, new Set())).toEqual([
-      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '' },
       { kind: 'delete', path: 'C:\\Library\\a.nfo', status: 'Pending', reason: '' },
       { kind: 'move', source: 'C:\\Library\\a.mkv', destination: 'C:\\Inbox\\a.mkv', status: 'Pending', reason: '' },
+      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '', folder: 'C:\\Library' },
     ])
+  })
+
+  test('deletes the folder files of a metadata run although its videos stay', () => {
+    const rows = [row({ mode: 'Tag', action: 'SaveArtwork', status: 'Written', source: 'C:\\Library', destination: 'C:\\Library\\poster.jpg' })]
+    expect(buildUndoPlan(rows, new Set())).toEqual([{ kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '' }])
   })
 
   test('counts tag writes that undo keeps', () => {
