@@ -6,18 +6,18 @@ export type SeekHeadCheck = SeekHeadTarget[] | 'unknown'
 
 const EBML_ID = 0x1a45dfa3
 const SEGMENT_ID = 0x18538067
-const SEEK_HEAD_ID = 0x114d9b74
-const SEEK_ID = 0x4dbb
-const SEEK_ID_ID = 0x53ab
-const VOID_ID = 0xec
-const TARGET_IDS: ReadonlyArray<readonly [SeekHeadTarget, number]> = [
+export const SEEK_HEAD_ID = 0x114d9b74
+export const SEEK_ID = 0x4dbb
+export const SEEK_ID_ID = 0x53ab
+export const VOID_ID = 0xec
+export const REQUIRED_TARGETS: ReadonlyArray<readonly [SeekHeadTarget, number]> = [
   ['Info', 0x1549a966],
   ['Tracks', 0x1654ae6b],
   ['Cues', 0x1c53bb6b],
 ]
 const MAX_VINT_BYTES = 8
-const MAX_ID_BYTES = 4
-const MAX_SEEK_HEAD_BYTES = 64 * 1024
+export const MAX_ID_BYTES = 4
+export const MAX_SEEK_HEAD_BYTES = 64 * 1024
 
 interface Vint {
   value: number
@@ -35,19 +35,41 @@ function readVint(buffer: Buffer, offset: number, keepMarker: boolean): Vint | n
   return { value, length }
 }
 
-interface ElementHeader {
+/** An EBML element header; `size` is the payload size and means nothing when `isUnknownSize` is set. */
+export interface ElementHeader {
   id: number
   size: number
+  isUnknownSize: boolean
   headerLength: number
 }
 
-function readHeader(read: ByteReader, offset: number): ElementHeader | null {
+export function readHeader(read: ByteReader, offset: number): ElementHeader | null {
   const bytes = read(offset, 2 * MAX_VINT_BYTES)
   const id = readVint(bytes, 0, true)
   if (!id) return null
   const size = readVint(bytes, id.length, false)
   if (!size) return null
-  return { id: id.value, size: size.value, headerLength: id.length + size.length }
+  return {
+    id: id.value,
+    size: size.value,
+    // all size bits set; an 8-byte one rounds up to 2 ** 56, which the comparison still catches
+    isUnknownSize: size.value >= 2 ** (7 * size.length) - 1,
+    headerLength: id.length + size.length,
+  }
+}
+
+/** The Segment element; seek positions count from `dataStart`. */
+export interface Segment {
+  header: ElementHeader
+  dataStart: number
+}
+
+export function readSegment(read: ByteReader): Segment | null {
+  const ebml = readHeader(read, 0)
+  if (ebml?.id !== EBML_ID) return null
+  const offset = ebml.headerLength + ebml.size
+  const header = readHeader(read, offset)
+  return header?.id === SEGMENT_ID ? { header, dataStart: offset + header.headerLength } : null
 }
 
 function seekIds(payload: Buffer): Set<number> {
@@ -73,23 +95,20 @@ function seekIds(payload: Buffer): Set<number> {
 }
 
 export function missingSeekHeadTargets(read: ByteReader, fileSize: number): SeekHeadCheck {
-  const ebml = readHeader(read, 0)
-  if (ebml?.id !== EBML_ID) return 'unknown'
-  const segmentOffset = ebml.headerLength + ebml.size
-  const segment = readHeader(read, segmentOffset)
-  if (segment?.id !== SEGMENT_ID) return 'unknown'
-  let offset = segmentOffset + segment.headerLength
+  const segment = readSegment(read)
+  if (!segment) return 'unknown'
+  let offset = segment.dataStart
   let child = readHeader(read, offset)
   while (child?.id === VOID_ID) {
     offset += child.headerLength + child.size
     child = readHeader(read, offset)
   }
   if (!child) return 'unknown'
-  if (child.id !== SEEK_HEAD_ID) return TARGET_IDS.map(([name]) => name)
+  if (child.id !== SEEK_HEAD_ID) return REQUIRED_TARGETS.map(([name]) => name)
   const payloadStart = offset + child.headerLength
   if (child.size > MAX_SEEK_HEAD_BYTES || payloadStart + child.size > fileSize) return 'unknown'
   const found = seekIds(read(payloadStart, child.size))
-  return TARGET_IDS.filter(([, id]) => !found.has(id)).map(([name]) => name)
+  return REQUIRED_TARGETS.filter(([, id]) => !found.has(id)).map(([name]) => name)
 }
 
 export function readMissingSeekHeadTargets(path: string): SeekHeadCheck {

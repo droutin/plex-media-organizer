@@ -1,19 +1,28 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { baseConfig } from '../testing/baseConfig.ts'
+import { CLUSTER } from '../testing/matroskaBytes.ts'
 import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes.ts'
 import type { MatroskaTagsPayload } from '../types.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { fixturePath } from './fixtures/fixtures.ts'
+import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { buildMatroskaTagsXml } from './matroskaTags.ts'
 import type { MediaMetadata } from './mediaMetadata.ts'
 import { detectMetadataEnvironment } from './metadataEnvironment.ts'
 import { createMetadataWriter, type MetadataWriter } from './metadataWriter.ts'
-import { attachmentNamesFromIdentify, isMkvToolNixAvailable, mkvToolNixPaths, remuxMatroska } from './mkvToolNix.ts'
+import {
+  attachmentNamesFromIdentify,
+  embedCover,
+  isMkvToolNixAvailable,
+  mkvToolNixPaths,
+  remuxMatroska,
+  writeTags,
+} from './mkvToolNix.ts'
 import { runProcess } from './runProcess.ts'
 import {
   mp4PropertyValues,
@@ -65,6 +74,26 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     return readFile(output, 'utf8')
   }
 
+  async function addChapter(video: string, name: string): Promise<void> {
+    const chapters = join(dir, `chapters-${copies}.txt`)
+    await writeFile(chapters, `CHAPTER01=00:00:00.000\nCHAPTER01NAME=${name}\n`)
+    expect((await runProcess(tools.mkvpropedit, [video, '--chapters', chapters])).exitCode).toBe(0)
+  }
+
+  // chapters and an attachment sized to fill the padding mkvmerge left before the first Cluster of clip.mkv
+  async function copyWithFullHeader(): Promise<string> {
+    const video = await copyFixture('clip.mkv')
+    await addChapter(video, 'c'.repeat(3900))
+    const filler = join(dir, 'filler.bin')
+    await writeFile(filler, Buffer.alloc(1050))
+    expect((await runProcess(tools.mkvpropedit, [video, '--add-attachment', filler])).exitCode).toBe(0)
+    return video
+  }
+
+  async function firstClusterOffset(video: string): Promise<number> {
+    return (await readFile(video)).indexOf(Buffer.from(CLUSTER))
+  }
+
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'plexorg-real-media-'))
     writer = createMetadataWriter(config, { backupDir: join(dir, 'backup') })
@@ -110,13 +139,62 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(existsSync(`${video}.remux.tmp`)).toBe(false)
   }, REAL_MEDIA_TIMEOUT_MS)
 
-  test('keeps the edited MKV and warns when the remux cannot write its output', async () => {
+  test('completes the SeekHead in place and keeps tracks, chapters, cover, title, tags and media offsets', async () => {
     const video = await copyFixture('clip.mkv')
+    const metadata = matrixMetadata()
+    const tagsPath = join(dir, 'in-place-tags.xml')
+    await writeFile(tagsPath, buildMatroskaTagsXml(metadata, buildExplorerFields(metadata)), 'utf8')
+    await addChapter(video, 'Intro')
+    await embedCover(tools, video, fixturePath('cover.jpg'))
+    await writeTags(tools, video, 'The Matrix', tagsPath)
+    expect(readMissingSeekHeadTargets(video)).not.toEqual([])
+    const inspect = async () => ({
+      identify: JSON.parse((await runProcess(tools.mkvmerge, ['-J', video])).stdout),
+      tags: await extractedTags(video),
+      clusterOffset: await firstClusterOffset(video),
+      size: (await stat(video)).size,
+    })
+    const before = await inspect()
+
+    expect(rebuildSeekHeadInPlace(video)).toEqual({ kind: 'rebuilt', warning: '' })
+
+    expect(readMissingSeekHeadTargets(video)).toEqual([])
+    expect(await inspect()).toEqual(before)
+    expect(before.identify).toMatchObject({
+      container: { properties: { title: 'The Matrix' } },
+      chapters: [{ num_entries: 1 }],
+      attachments: [{ file_name: 'cover.jpg' }],
+    })
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('completes the SeekHead without a remux when the header fits', async () => {
+    const video = await copyFixture('clip.mkv')
+    // a remux could not write its output here and would surface as a warning
     await mkdir(`${video}.remux.tmp`)
-    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))
+    expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))).toEqual({
+      status: 'Written',
+      reason: '',
+      backupPath: null,
+    })
+    expect(readMissingSeekHeadTargets(video)).toEqual([])
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('remuxes when the header does not fit before the first Cluster', async () => {
+    const video = await copyWithFullHeader()
+    const clusterOffset = await firstClusterOffset(video)
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
+    expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
+    expect(readMissingSeekHeadTargets(video)).toEqual([])
+    expect(await firstClusterOffset(video)).not.toBe(clusterOffset)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('keeps the edited MKV and warns when the remux cannot write its output', async () => {
+    const video = await copyWithFullHeader()
+    await mkdir(`${video}.remux.tmp`)
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
     expect(outcome.status).toBe('Written')
     expect(outcome.reason).toContain('SeekHead sa neopravil')
-    expect(await attachments(video)).toEqual(['cover.jpg'])
+    expect(await attachments(video)).toEqual(['filler.bin'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'The Matrix' })
   }, REAL_MEDIA_TIMEOUT_MS)
 

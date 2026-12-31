@@ -8,6 +8,7 @@ import { backupPathFor, isFileExistsError, moveFileNoClobber } from '../paths.ts
 import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, NfoPayload, PlanStatus } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
 import { isPlexorgNfoFile } from './kodiNfo.ts'
+import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { embedCover, mkvToolNixPaths, remuxMatroska, writeTags } from './mkvToolNix.ts'
 import { openWindowsPropertySession, type WindowsPropertySession } from './windowsPropertyStore.ts'
@@ -113,11 +114,25 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
       const missing = readMissingSeekHeadTargets(videoPath)
       if (missing === 'unknown') return 'SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.'
       if (missing.length === 0) return ''
-      const remux = await remuxMatroska(tools, videoPath)
-      return remux.ok ? remux.warning : `SeekHead sa neopravil: ${remux.error}`
+      const rebuild = rebuildSeekHeadInPlace(videoPath)
+      switch (rebuild.kind) {
+        case 'rebuilt':
+          return rebuild.warning
+        case 'damaged':
+          return `Hlavička videa je poškodená, obnov súbor z vlastnej zálohy: ${rebuild.error}`
+        case 'restored':
+          return `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}. ${await remuxWarning(videoPath)}`.trim()
+        case 'notPossible':
+          return await remuxWarning(videoPath)
+      }
     } catch (error) {
       return `SeekHead sa neopravil: ${errorMessage(error)}`
     }
+  }
+
+  async function remuxWarning(videoPath: string): Promise<string> {
+    const remux = await remuxMatroska(tools, videoPath)
+    return remux.ok ? remux.warning : `SeekHead sa neopravil: ${remux.error}`
   }
 
   return {
@@ -128,8 +143,8 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
         await writeFile(tagsPath, payload.tagsXml, 'utf8')
         const tags = await writeTags(tools, videoPath, payload.segmentTitle, tagsPath)
         if (!tags.ok) return failed(tags.error)
-        const remuxWarning = await rebuildSeekHeadWarning(videoPath)
-        return written(coverWarning, tags.warning, remuxWarning, await verifyTitle(videoPath, payload.segmentTitle))
+        const seekHeadWarning = await rebuildSeekHeadWarning(videoPath)
+        return written(coverWarning, tags.warning, seekHeadWarning, await verifyTitle(videoPath, payload.segmentTitle))
       } catch (error) {
         return failed(`Zápis MKV tagov zlyhal: ${errorMessage(error)}`)
       }
