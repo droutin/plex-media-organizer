@@ -16,7 +16,7 @@ import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
 import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { TmdbClient } from '../core/tmdbClient.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../core/tmdbSchemas.ts'
-import type { ApplyEvent, LibraryPlanRequest, PlanEvent, UndoEvent } from './protocol.ts'
+import type { ApplyEvent, LibraryPlanRequest, PlanEvent, RunEvent, UndoEvent } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 
 let dir: string
@@ -146,6 +146,32 @@ describe('buildInboxPlan', () => {
     expect(await target.closePlan('inbox')).toBe('nothing-to-save')
     logged.mockRestore()
   })
+})
+
+test('a plan that breaks for its own reason after a cancel reports the error', async () => {
+  // one lookup only: another one would end with the cancel first
+  for (const name of MOVIES.slice(1)) await rm(join(dir, 'inbox', name))
+  await saveConfigDraft(configPath(), draft())
+  const reported = spyOn(console, 'error').mockImplementation(() => undefined)
+  const target: GuiSession = new GuiSession({
+    configPath: configPath(),
+    planOptions: {
+      cache: fakeTmdbCache(),
+      client: fakeTmdbClient({
+        searchMovie: async () => {
+          target.cancelRun()
+          throw new Error('cache je poškodená')
+        },
+      }),
+    },
+    createWriter: () => fakeMetadataWriter(),
+    crashLog,
+  })
+  const plan = collector<PlanEvent>()
+  await target.buildInboxPlan({ refresh: false }, plan.emit)
+  expect(plan.events.at(-1)).toMatchObject({ type: 'error', message: 'cache je poškodená' })
+  expect(reported).toHaveBeenCalledTimes(1)
+  reported.mockRestore()
 })
 
 describe('apply', () => {
@@ -859,6 +885,21 @@ describe('library flow', () => {
 
     await expect(rejection).rejects.toBeInstanceOf(SessionError)
     await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
+  })
+
+  test('a client that joined a library plan without metadata output gets the error, the one that started it only the rejection', async () => {
+    const target = await librarySession({ config: { writeNfo: false } })
+    await target.scanLibrary('movies')
+    const started = collector<PlanEvent>()
+    const joined = collector<RunEvent>()
+
+    const rejection = target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), started.emit)
+    const following = target.followRun(joined.emit)
+
+    await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
+    await following
+    expect(joined.events).toEqual([{ type: 'error', code: 'tag-not-configured', message: expect.any(String) }])
+    expect(started.events).toEqual([])
   })
 
   describe('choosing the outputs of a library plan', () => {

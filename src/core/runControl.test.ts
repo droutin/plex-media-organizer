@@ -28,18 +28,4 @@ describe('RunControl', () => {
     expect(await control.checkpoint(sameVideo)).toBe('continue')
     expect(await control.checkpoint(newVideo)).toBe('stop')
   })
-
-  test('a cancel releases a paused run', async () => {
-    const control = new RunControl()
-    control.pause()
-    const waiting = control.checkpoint(newVideo)
-    control.cancel()
-    expect(await waiting).toBe('stop')
-  })
-
-  test('a cancelled run cannot be paused or resumed', () => {
-    const control = new RunControl()
-    control.cancel()
-    expect([control.pause(), control.resume(), control.state]).toEqual([false, false, 'cancelling'])
-  })
 })

@@ -43,7 +43,8 @@ export class RunFeed<Event extends RunEvent> {
     }
   }
 
-  private release(emit: (event: Event) => void): void {
+  /** Lets a follower go; it gets no more events. */
+  release(emit: (event: Event) => void): void {
     this.followers.get(emit)?.()
     this.followers.delete(emit)
   }

@@ -496,9 +496,13 @@ export class GuiSession {
       })
       if (!abort.signal.aborted) plan = { place, mode, runId, timestamp, rows, config }
     } catch (error) {
-      if (!abort.signal.aborted) {
+      // an abort rejects with its own reason; any other error is a failure, also after a cancel
+      if (!abort.signal.aborted || error !== abort.signal.reason) {
         this.finishRun()
         if (error instanceof TagNotConfiguredError) {
+          // the client that started the plan learns it from the rejection
+          feed.release(emit)
+          feed.publish({ type: 'error', code: 'tag-not-configured', message: error.message })
           feed.close()
           throw new SessionError('tag-not-configured', error.message, { cause: error })
         }

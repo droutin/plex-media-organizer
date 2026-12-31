@@ -9,10 +9,6 @@ export class RunControl {
   private current: ControlState = 'running'
   private released = Promise.withResolvers<void>()
 
-  get state(): ControlState {
-    return this.current
-  }
-
   /** False when the run is already being cancelled. */
   pause(): boolean {
     if (this.current === 'cancelling') return false

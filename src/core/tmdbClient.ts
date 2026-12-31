@@ -37,11 +37,20 @@ interface TmdbRequestInit {
 }
 
 async function fetchJson(url: string, init: TmdbRequestInit): Promise<unknown> {
+  try {
+    return await requestJson(url, init)
+  } catch (error) {
+    // the request, the wait and the body each reject an abort with an error of their own
+    init.signal?.throwIfAborted()
+    throw error
+  }
+}
+
+async function requestJson(url: string, init: TmdbRequestInit): Promise<unknown> {
   let response: Response
   try {
     response = await fetch(url, init)
   } catch (error) {
-    init.signal?.throwIfAborted()
     throw new TmdbNetworkError(`TMDb požiadavka zlyhala: ${error instanceof Error ? error.message : String(error)}`)
   }
 
@@ -50,7 +59,6 @@ async function fetchJson(url: string, init: TmdbRequestInit): Promise<unknown> {
     try {
       response = await fetch(url, init)
     } catch (error) {
-      init.signal?.throwIfAborted()
       throw new TmdbNetworkError(`TMDb požiadavka zlyhala: ${error instanceof Error ? error.message : String(error)}`)
     }
   }

@@ -43,6 +43,20 @@ describe('createTmdbClient', () => {
     await expect(search).rejects.toBe(abort.signal.reason)
   })
 
+  test('an abort during the wait after HTTP 429 ends the request with the abort reason', async () => {
+    const limited = Promise.withResolvers<void>()
+    globalThis.fetch = (async () => {
+      limited.resolve()
+      return new Response('', { status: 429 })
+    }) as unknown as typeof fetch
+    const abort = new AbortController()
+    const search = createTmdbClient('test-key', abort.signal).searchMovie('Heat', 1995)
+    await limited.promise
+    await Bun.sleep(5)
+    abort.abort()
+    await expect(search).rejects.toBe(abort.signal.reason)
+  })
+
   describe('searchMovie', () => {
     test('maps TMDb results to TmdbMovieResult with a parsed release year', async () => {
       mockFetchOnce(200, { results: [{ id: 27205, title: 'Inception', release_date: '2010-07-15' }] })
