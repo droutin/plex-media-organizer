@@ -178,10 +178,10 @@ vždy použi náhľad.
 ## GUI
 
 Dvojklik na `plexorg.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
-prehliadači. Ak práve nič nebeží, hneď pripraví plán pre zdrojový priečinok
-(záložka Not Sorted) a popri tom prejde priečinky filmov, seriálov a
-nerozpoznaných súborov. Tento prechod je iba lokálny, číta `.nfo` a obrázky na
-disku a TMDb nevolá.
+prehliadači. Hneď prejde priečinky filmov, seriálov a nerozpoznaných súborov,
+aj keď práve beží iná operácia. Tento prechod je iba lokálny, číta `.nfo` a
+obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový priečinok
+(záložka Not Sorted); ak beží iná operácia, plán počká na jej koniec.
 
 - Seriály sú zoradené ako seriál, séria a epizóda, filmy po priečinkoch. Pri
   každej položke vidno stav `.nfo`, počet obrázkov a plagát.
@@ -255,7 +255,8 @@ Súbor bez roku zámerne neháda a označí ho ako `NeedsReview`.
 
 ### Titulky
 
-Titulky musia začínať rovnakým základom názvu ako video:
+Titulky musia začínať rovnakým základom názvu ako video a za ním musí nasledovať
+oddeľovač (bodka, medzera, zátvorka a podobne) alebo koniec názvu:
 
 ```text
 Movie.2024.mkv
@@ -264,6 +265,10 @@ Movie.2024.en.forced.srt
 ```
 
 Jazykové a `forced`/`sdh` prípony zostanú zachované.
+
+Ak sa hodí viac videí v priečinku, titulky patria k tomu s najdlhším zhodným
+názvom, aj keď sa to video nepresúva; vtedy ostanú na mieste. Na mieste ostanú aj
+titulky, ku ktorým sa nehodí žiadne video.
 
 ## Undo
 
