@@ -202,15 +202,22 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 - `Zrušiť` dokončí rozpracované video, ďalšie nezačne a uloží CSV log.
   Nezačaté videá ostanú v Not Sorted. Zrušené vrátenie behu dokončí len
   aktuálny krok. Zrušiť sa dá aj príprava plánu.
-- Beh pokračuje aj po obnovení alebo zatvorení stránky. Po otvorení sa stránka
-  k nemu pripojí a ukáže jeho priebeh od začiatku, aj keď je pozastavený.
+- Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
+  priebeh od začiatku, aj keď je pozastavený.
 - V nastaveniach sa dá vymazať celá TMDb cache.
 
-- Server počúva iba na `127.0.0.1` na náhodnom porte. Adresa s jednorazovým
-  tokenom je vypísaná v konzolovom okne, bez tokenu API odmietne požiadavku.
-- Konzolové okno nechaj otvorené. GUI ukončíš tlačidlom `Ukončiť`, cez Ctrl+C
-  alebo zatvorením okna. `Ukončiť` aj prvé Ctrl+C dokončia rozpracované
-  video a zapíšu CSV log, ďalšie Ctrl+C ukončí program okamžite.
+- Program beží bez okna terminálu. Vypne sa pár sekúnd po zatvorení poslednej
+  karty alebo tlačidlom `Ukončiť`. Ak práve beží operácia, najprv dokončí
+  rozpracované video a uloží CSV log, ďalšie video už nezačne. `Ukončiť` sa
+  vtedy najprv opýta.
+- Ak prehliadač kartu iba uspí alebo spadne, beh sa dokončí celý. Program sa
+  vypne až po 30 minútach bez pripojenej karty.
+- Druhé spustenie s tým istým configom otvorí stránku programu, ktorý už beží.
+- Keď program nevie naštartovať alebo spadne, ukáže okno s chybou a s cestou k
+  logu chýb.
+- Server počúva iba na `127.0.0.1` na náhodnom porte a bez jednorazového tokenu
+  z adresy API odmietne požiadavku. Adresu bežiaceho programu si pamätá súbor v
+  dočasnom priečinku používateľa, pri skončení sa zmaže.
 
 ## Použitie
 
