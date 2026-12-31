@@ -1,5 +1,6 @@
 import { Check, Search, X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
+import { useSlashFocus } from '../useSlashFocus.ts'
 
 export interface PlanToolbarProps<Filter extends string> {
   query: string
@@ -11,25 +12,12 @@ export interface PlanToolbarProps<Filter extends string> {
   resultText?: string
 }
 
-const TYPING_TARGETS = 'input:not([type=checkbox], [type=radio]), textarea, select, [contenteditable]'
-
 /** The search field and filters over a table; `/` moves to the field. */
 export function PlanToolbar<Filter extends string>(props: PlanToolbarProps<Filter>) {
   const { query, onQueryChange, filters, filter, onFilterChange, resultText } = props
   const field = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    function focusField(event: KeyboardEvent) {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
-      if (event.target instanceof Element && event.target.matches(TYPING_TARGETS)) return
-      // the toolbar stays mounted while another page is shown
-      if (!field.current?.checkVisibility() || document.querySelector('[aria-modal="true"]') !== null) return
-      event.preventDefault()
-      field.current.focus()
-    }
-    document.addEventListener('keydown', focusField)
-    return () => document.removeEventListener('keydown', focusField)
-  }, [])
+  useSlashFocus(field)
 
   return (
     <div className="plan-toolbar">

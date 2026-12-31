@@ -43,6 +43,8 @@ export type RunPanelProps = {
   | { onUndo: ((logPath: string) => void) | null; onDone: () => void }
   /** On the process page, where the run is steered from its card. */
   | { footer: ReactNode; onClose: () => void }
+  /** On the page of unrecognized videos: the name of the one video, whose run is steered from the process page. */
+  | { video: string }
 )
 
 export const STATUS_ICONS: Record<RunStatus, LucideIcon> = {
@@ -91,8 +93,9 @@ export function RunPanel(props: RunPanelProps) {
   const StatusIcon = STATUS_ICONS[status]
   const isPaused = state.control === 'paused'
   const step = currentStepView(state)
+  const isSteeredElsewhere = !('onUndo' in props)
   const subtitle =
-    startedAt === null ? undefined : endedAt === null ? startedText(startedAt, now) : ranText(startedAt, endedAt, now)
+    'video' in props ? props.video : startedAt === null ? undefined : endedAt === null ? startedText(startedAt, now) : ranText(startedAt, endedAt, now)
   const written = PLAN_COLUMNS.filter((column) => view.written[column] > 0)
   const announcement = outcome?.kind === 'apply' ? runResult(outcome, slot).text : (step?.announcement ?? '')
   return (
@@ -118,7 +121,7 @@ export function RunPanel(props: RunPanelProps) {
         </Notice>
       )}
       {view.current !== null ? (
-        <CurrentVideo current={view.current} />
+        <CurrentVideo current={view.current} isNamed={!('video' in props)} />
       ) : (
         step !== null &&
         !state.isFinishing && (
@@ -129,8 +132,8 @@ export function RunPanel(props: RunPanelProps) {
         )
       )}
       {outcome === null ? (
-        // the hint of a run that goes on points to the page this one already is
-        !('footer' in props && state.control === 'running' && !state.isFinishing) && <p className="muted small">{hintOf(state, view, slot)}</p>
+        // the hint of a run that goes on points to the page this one already is; an assigned video shows only its steps
+        !(isSteeredElsewhere && state.control === 'running' && !state.isFinishing) && <p className="muted small">{hintOf(state, view, slot)}</p>
       ) : (
         outcome.kind === 'apply' && outcome.cancelled && <p className="muted panel-keep">{stoppedText(outcome.finishedVideos, outcome.remainingVideos, slot)}</p>
       )}
@@ -180,6 +183,7 @@ export function RunPanel(props: RunPanelProps) {
 
   function footer(): ReactNode {
     if ('footer' in props) return props.footer
+    if ('video' in props) return undefined
     const { onUndo, onDone } = props
     // the keys keep a focused Pozastaviť from turning into Vrátiť under a key press
     if (outcome === null) {
@@ -234,10 +238,10 @@ function DoneButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function CurrentVideo({ current }: { current: NonNullable<RunView['current']> }) {
+function CurrentVideo({ current, isNamed }: { current: NonNullable<RunView['current']>; isNamed: boolean }) {
   return (
     <section>
-      <h3>{current.label}</h3>
+      {isNamed && <h3>{current.label}</h3>}
       <ul className="panel-steps">
         {current.steps.map((step) => {
           const Icon = STEP_ICONS[step.state]

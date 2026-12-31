@@ -18,7 +18,7 @@ import { LibraryScreen } from './screens/LibraryScreen.tsx'
 import { ProcessesScreen } from './screens/ProcessesScreen.tsx'
 import { QuitProgress } from './screens/QuitProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
-import { UnmatchedTab } from './screens/UnmatchedTab.tsx'
+import { UnmatchedScreen } from './screens/UnmatchedScreen.tsx'
 import type { FollowedRunCallbacks } from './useRun.ts'
 import { processCount, tabStatusOf, useWorkspace } from './useWorkspace.ts'
 
@@ -242,7 +242,18 @@ export function App() {
           />
         )
       case 'unmatched':
-        return <UnmatchedTab scan={workspace.unmatched} onRescan={workspace.rescan.unmatched} />
+        return (
+          <UnmatchedScreen
+            scan={workspace.unmatched}
+            run={workspace.applyRuns.unmatched}
+            runEnds={workspace.runEnds}
+            blocker={workspace.isRunning ? 'run' : processCount(workspace) === null ? null : 'planning'}
+            onRescan={workspace.rescan.unmatched}
+            onMove={workspace.startAssign}
+            onRunClosed={() => workspace.closeApply('unmatched')}
+            onOpen={openPage}
+          />
+        )
     }
   }
 
@@ -259,7 +270,6 @@ export function App() {
               if (screen.firstRun) exitSettings()
               workspace.start(null)
             }}
-            onBack={exitSettings}
             onError={showError}
           />
         )

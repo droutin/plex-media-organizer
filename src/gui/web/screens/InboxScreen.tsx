@@ -1,8 +1,5 @@
 import { CircleAlert, Inbox, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
-import { getConfig } from '../api.ts'
 import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
@@ -13,6 +10,7 @@ import { useRuns } from '../RunsProvider.tsx'
 import { emptyPlanText, organizeLabel, planSubtitle } from '../runText.ts'
 import type { ApplyStart } from '../useRun.ts'
 import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
+import { useConfigDraft } from '../useConfigDraft.ts'
 
 export interface InboxScreenProps {
   state: InboxState
@@ -33,7 +31,7 @@ const NO_ITEMS: PlanItem[] = []
 /** The page of new videos: their plan, then the run over it. */
 export function InboxScreen(props: InboxScreenProps) {
   const { state, run, onPlan, onError } = props
-  const folders = useConfigFolders(state.kind === 'ready')
+  const folders = useConfigDraft(state.kind === 'ready')
   const items = state.kind === 'ready' ? state.items : NO_ITEMS
   const [viewState, changeViewState] = usePlanViewState(run)
 
@@ -138,24 +136,4 @@ export function InboxScreen(props: InboxScreenProps) {
 /** Reads the runs only while the plan or run is up, so their events leave the other states alone. */
 function InboxPlanRun(props: Omit<PlanRunViewProps, 'controls'>) {
   return <PlanRunView {...props} controls={useRuns().inbox} />
-}
-
-/** The configured folders, read again for every ready plan, since the settings may have changed. */
-function useConfigFolders(isPlanReady: boolean): ConfigDraft | null {
-  const [draft, setDraft] = useState<ConfigDraft | null>(null)
-  useEffect(() => {
-    if (!isPlanReady) return
-    let cancelled = false
-    // Without the folders the texts speak of them in general, so a failed load only warns.
-    getConfig().then(
-      (state) => {
-        if (!cancelled) setDraft(state.draft)
-      },
-      (error: unknown) => console.warn('Nastavenia pre plán sa nenačítali.', error),
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [isPlanReady])
-  return draft
 }

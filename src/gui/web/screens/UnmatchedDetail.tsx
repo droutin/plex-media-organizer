@@ -1,0 +1,146 @@
+import { Activity, Search, Undo2 } from 'lucide-react'
+import type { ConfigDraft } from '../../../core/configFields.ts'
+import type { UnmatchedNode } from '../../../core/library/libraryTypes.ts'
+import { filedText, parentFolder, sourceFolderText, unmatchedReasonText, type AssignResult } from '../assignView.ts'
+import { Button } from '../components/Button.tsx'
+import { Notice } from '../components/Notice.tsx'
+import { Line, Lines, PanelFrame, usePanelClose } from '../components/PlanDetailParts.tsx'
+import { fileName } from '../runText.ts'
+import type { AssignStart } from '../useRun.ts'
+
+const MEGABYTE = 1024 * 1024
+
+export function sizeLabel({ sizeBytes }: UnmatchedNode): string {
+  return `${(sizeBytes / MEGABYTE).toFixed(1)} MB`
+}
+
+export interface UnmatchedDetailProps {
+  node: UnmatchedNode
+  /** Null until the settings arrive. */
+  config: ConfigDraft | null
+  onAssign: () => void
+  onClose: () => void
+}
+
+/** Why a video was not recognized and what to do with it. */
+export function UnmatchedDetail({ node, config, onAssign, onClose }: UnmatchedDetailProps) {
+  const closeRef = usePanelClose(onClose)
+  const name = fileName(node.path)
+  const extension = name.slice(name.lastIndexOf('.'))
+  return (
+    <PanelFrame
+      title={name}
+      subtitle={sizeLabel(node)}
+      onClose={onClose}
+      closeRef={closeRef}
+      footer={
+        <Button kind="primary" icon={Search} onClick={onAssign}>
+          Priradiť film alebo epizódu
+        </Button>
+      }
+    >
+      <section>
+        <h3>Prečo je tu</h3>
+        <p className="muted">{unmatchedReasonText(node.reason, config)}</p>
+      </section>
+      <Lines label="Súbor">
+        <Line kind="same" text={name} />
+      </Lines>
+      <Lines label="Priečinok">
+        <Line kind="same" text={parentFolder(node.path)} />
+      </Lines>
+      {/* a new name helps only where the name is what is wrong */}
+      {node.reason === 'noPattern' && (
+        <section className="unmatched-patterns">
+          <h3>Druhá možnosť</h3>
+          <p className="muted">Premenuj súbor podľa vzoru a presuň ho späť do {sourceFolderText(config)}.</p>
+          <Lines label="Vzor pre film">
+            <Line kind="added" text={`Názov (2023)${extension}`} />
+          </Lines>
+          <Lines label="Vzor pre epizódu">
+            <Line kind="added" text={`Názov S01E02${extension}`} />
+          </Lines>
+        </section>
+      )}
+    </PanelFrame>
+  )
+}
+
+export interface AssignResultPanelProps {
+  result: AssignResult
+  tab: AssignStart['tab']
+  /** Null while the list does not have the video that stayed. */
+  onAssignAgain: (() => void) | null
+  onOpenProcesses: () => void
+  onClose: () => void
+}
+
+/** How the assignment of a video ended; the video itself may have left the list. */
+export function AssignResultPanel({ result, tab, onAssignAgain, onOpenProcesses, onClose }: AssignResultPanelProps) {
+  const closeRef = usePanelClose(onClose)
+  const openProcesses = (
+    <Button icon={Activity} onClick={onOpenProcesses}>
+      Otvoriť Procesy
+    </Button>
+  )
+  switch (result.kind) {
+    case 'moved':
+      return (
+        <PanelFrame title="Zaradené" subtitle={result.name} onClose={onClose} closeRef={closeRef} footer={openProcesses}>
+          <Notice tone="success" role="status">
+            {filedText(result.name, tab)}
+          </Notice>
+          {result.problems.length > 0 && (
+            <Notice tone="warning">
+              Niektoré kroky sa nepodarili.
+              {result.problems.map((problem) => (
+                <span key={problem} className="assign-problem">
+                  {problem}
+                </span>
+              ))}
+            </Notice>
+          )}
+          <Lines label="Súbor">
+            <Line kind="removed" text={fileName(result.source)} />
+            <Line kind="added" text={fileName(result.destination)} />
+          </Lines>
+          <p className="muted small">Presun vrátiš v Procesoch.</p>
+        </PanelFrame>
+      )
+    case 'stayed':
+      return (
+        <PanelFrame
+          title="Video sa nepresunulo"
+          subtitle={result.name}
+          onClose={onClose}
+          closeRef={closeRef}
+          footer={
+            <>
+              <Button kind="primary" icon={Undo2} disabled={onAssignAgain === null} onClick={() => onAssignAgain?.()}>
+                Späť na priradenie
+              </Button>
+              {openProcesses}
+            </>
+          }
+        >
+          <Notice tone="danger" role="alert">
+            {result.reason}
+          </Notice>
+          <Lines label="Súbor">
+            <Line kind="same" text={fileName(result.source)} />
+          </Lines>
+          <Lines label="Priečinok">
+            <Line kind="same" text={parentFolder(result.source)} />
+          </Lines>
+        </PanelFrame>
+      )
+    case 'unseen':
+      return (
+        <PanelFrame title="Beh medzitým skončil" onClose={onClose} closeRef={closeRef} footer={openProcesses}>
+          <p className="muted" role="status">
+            Výsledok nájdeš v Procesoch.
+          </p>
+        </PanelFrame>
+      )
+  }
+}

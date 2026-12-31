@@ -1,7 +1,7 @@
-import { CircleAlert, Info, TriangleAlert } from 'lucide-react'
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert }
+const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert, success: CircleCheck }
 
 export interface NoticeProps {
   tone: keyof typeof ICONS
