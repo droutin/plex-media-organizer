@@ -35,7 +35,7 @@ export interface RunState {
   control: ControlState
   isFinishing: boolean
   failed: PlanRowView[]
-  recentUndoRows: UndoRow[]
+  lastUndoRow: UndoRow | null
   outcome: RunOutcome | null
   /** ISO UTC times. */
   startedAt: string | null
@@ -45,8 +45,6 @@ export interface RunState {
   /** Every row of an apply run that is over, left out ones included. */
   itemRows: ItemRow[]
 }
-
-const RECENT_ROW_COUNT = 8
 
 /** `last` is what a connection that replays the run keeps until the run says it again. */
 export function initialRunState(kind: RunState['kind'], last?: RunState): RunState {
@@ -58,11 +56,11 @@ export function initialRunState(kind: RunState['kind'], last?: RunState): RunSta
     currentRow: null,
     currentItemKey: null,
     activity: null,
-    isStepRunning: kind === 'undo',
+    isStepRunning: false,
     control: 'running',
     isFinishing: false,
     failed: [],
-    recentUndoRows: [],
+    lastUndoRow: null,
     outcome: null,
     startedAt: last?.startedAt ?? null,
     endedAt: null,
@@ -128,7 +126,7 @@ export function reduceUndo(state: RunState, event: UndoEvent): RunState {
         total: event.total,
         // an undo starts its next step at once unless it is paused
         isStepRunning: state.control !== 'paused',
-        recentUndoRows: [...state.recentUndoRows, event.row].slice(-RECENT_ROW_COUNT),
+        lastUndoRow: event.row,
       }
     case 'control':
       return { ...state, control: event.state, isStepRunning: state.isStepRunning || event.state !== 'paused' }

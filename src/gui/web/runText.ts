@@ -109,25 +109,14 @@ export function controlText(state: RunState): string {
   }
 }
 
-/** The result of a run in one line; `slot` is the plan it applied, null for an undo. */
-export function runResult(outcome: RunOutcome, slot: PlanSlot | null): { text: string; hasProblem: boolean } {
-  switch (outcome.kind) {
-    case 'apply': {
-      const hasProblem = outcome.summary.some(([status]) => status === 'Failed')
-      if (!outcome.cancelled) return { text: outcomeSentence(outcome.summary), hasProblem }
-      const parts = [`Zrušené. Hotové videá: ${outcome.finishedVideos}, nezačaté: ${outcome.remainingVideos}.`]
-      if (slot === 'inbox' && outcome.remainingVideos > 0) parts.push('Nezačaté videá ostali v zdrojovom priečinku.')
-      if (hasProblem) parts.push('Niektoré kroky zlyhali.')
-      return { text: parts.join(' '), hasProblem }
-    }
-    case 'undo': {
-      const { moved, deleted, restored, skipped, conflicts } = outcome.summary
-      return {
-        text: `${outcome.cancelled ? 'Zrušené' : 'Hotovo'}. Vrátené presuny: ${moved}, zmazané súbory: ${deleted}, obnovené zo zálohy: ${restored}, preskočené: ${skipped}, konflikty: ${conflicts}.`,
-        hasProblem: conflicts > 0,
-      }
-    }
-  }
+/** The result of an apply run in one line; `slot` is the plan it applied. */
+export function runResult(outcome: Extract<RunOutcome, { kind: 'apply' }>, slot: PlanSlot): { text: string; hasProblem: boolean } {
+  const hasProblem = outcome.summary.some(([status]) => status === 'Failed')
+  if (!outcome.cancelled) return { text: outcomeSentence(outcome.summary), hasProblem }
+  const parts = [`Zrušené. Hotové videá: ${outcome.finishedVideos}, nezačaté: ${outcome.remainingVideos}.`]
+  if (slot === 'inbox' && outcome.remainingVideos > 0) parts.push('Nezačaté videá ostali v zdrojovom priečinku.')
+  if (hasProblem) parts.push('Niektoré kroky zlyhali.')
+  return { text: parts.join(' '), hasProblem }
 }
 
 export function outcomeSentence(summary: ReadonlyArray<readonly [PlanStatus, number]>): string {

@@ -3,7 +3,7 @@ import { PICTURE_ITEMS } from './planFixtures.ts'
 
 // the API client reads the page's address as soon as it is imported
 Object.assign(globalThis, { location: new URL('http://localhost/') })
-const { tabStatusOf } = await import('./useWorkspace.ts')
+const { processCount, tabsShowing, tabStatusOf } = await import('./useWorkspace.ts')
 
 test('counts only the videos of the inbox plan in the navigation', () => {
   const folder = { ...PICTURE_ITEMS[0]!, key: 'art', kind: 'folder' as const, from: 'The Bear (2022)' }
@@ -11,4 +11,20 @@ test('counts only the videos of the inbox plan in the navigation', () => {
   const workspace = { inbox: { kind: 'ready' as const, items: [PICTURE_ITEMS[0]!, folder] }, movies: scan, shows: scan, unmatched: scan }
 
   expect(tabStatusOf('inbox', workspace)).toEqual({ kind: 'ready', count: 1 })
+})
+
+const idle = { isRunning: false, inbox: { kind: 'cancelled' as const }, libraryPlan: null }
+const planning = { kind: 'planning' as const, progress: null, control: 'running' as const }
+
+test.each([
+  ['nothing', idle, null],
+  ['a run', { ...idle, isRunning: true }, 1],
+  ['the plan of new videos in the making', { ...idle, inbox: planning }, 1],
+  ['a library plan in the making', { ...idle, libraryPlan: { tab: 'movies' as const, overwrite: 'none' as const, plan: planning } }, 1],
+])('counts %s at Procesy', (_case, workspace, count) => {
+  expect(processCount(workspace)).toBe(count)
+})
+
+test('an undo closes only the result of the run it undid', () => {
+  expect(tabsShowing({ inbox: 'a.csv', movies: 'b.csv', shows: null }, 'b.csv')).toEqual(['movies'])
 })

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ApplyEvent, PlanRowView, UndoEvent } from '../protocol.ts'
 import { initialRunState, reduceApply, reduceUndo } from './runState.ts'
-import { controlText, currentStepView, runPhase } from './runText.ts'
+import { controlText, currentStepView, runPhase, runStatus } from './runText.ts'
 
 const row: PlanRowView = {
   action: 'WriteTags',
@@ -112,4 +112,8 @@ test('a joined undo knows what it undoes and how many steps it has', () => {
   const state = undoAll([{ type: 'started', startedAt: '2026-12-31T10:00:00.000Z', mode: 'Tag', logPath: 'C:\\log.csv', counts }])
 
   expect(state).toMatchObject({ total: 3, undo: { mode: 'Tag', logPath: 'C:\\log.csv', counts } })
+})
+
+test('an undo paused before its first step is paused, not finishing a step', () => {
+  expect(runStatus(undoAll([{ type: 'control', state: 'paused' }]))).toBe('paused')
 })

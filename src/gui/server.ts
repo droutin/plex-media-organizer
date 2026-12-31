@@ -148,8 +148,6 @@ export function createGuiFetchHandler(
       case 'DELETE /api/tmdb-cache':
         await session.clearTmdbCache()
         return new Response(null, { status: 204 })
-      case 'GET /api/undo/logs':
-        return Response.json(await session.undoLogs())
       case 'GET /api/processes':
         return Response.json(await session.processes())
       case 'POST /api/processes/detail': {

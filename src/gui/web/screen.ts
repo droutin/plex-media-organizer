@@ -2,8 +2,8 @@
 export type Screen =
   | { kind: 'tabs' }
   | { kind: 'settings'; firstRun: boolean }
-  /** `logPath` is the run whose preview opens at once. */
-  | { kind: 'undo'; logPath?: string }
+  /** `undoOf` is the run whose undo dialog opens at once. */
+  | { kind: 'processes'; undoOf?: string }
   | { kind: 'quitting' }
   | { kind: 'closed'; runError: string | null }
 
@@ -15,7 +15,7 @@ export function navigate(current: Screen, next: Screen): Screen {
       return current
     case 'tabs':
     case 'settings':
-    case 'undo':
+    case 'processes':
       return next
   }
 }

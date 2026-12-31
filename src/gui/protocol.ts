@@ -463,9 +463,6 @@ export const undoPreviewSchema = z.object({
 })
 export type UndoPreview = z.infer<typeof undoPreviewSchema>
 
-export const runLogEntrySchema = z.object({ path: z.string(), label: z.string() })
-export type RunLogEntry = z.infer<typeof runLogEntrySchema>
-
 const processRunSchema = z.discriminatedUnion('kind', [
   doneRunSchema,
   stoppedRunSchema,

@@ -24,7 +24,7 @@ export interface InboxScreenProps {
   onApply: (excludedKeys: string[]) => void
   onRunClosed: () => void
   onError: (error: unknown) => void
-  /** Opens the undo preview of the run that wrote this log. */
+  /** Opens the undo dialog of the run that wrote this log. */
   onUndo: (logPath: string) => void
 }
 

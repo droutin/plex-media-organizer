@@ -279,11 +279,6 @@ button:disabled {
   font-weight: 600;
 }
 
-.error-text {
-  color: var(--danger);
-  font-weight: 600;
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -556,20 +551,6 @@ progress:indeterminate::-webkit-progress-bar {
   margin: 4px 0;
 }
 
-.run-control {
-  min-height: 20px;
-}
-
-.recent {
-  margin: 8px 0;
-  padding: 0;
-  list-style: none;
-}
-
-.recent li {
-  padding: 2px 0;
-}
-
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -821,29 +802,6 @@ tbody tr:hover td {
 
 .count {
   font-variant-numeric: tabular-nums;
-}
-
-.menu {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.menu-item {
-  width: 100%;
-  padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--raised);
-  font-weight: 500;
-  text-align: left;
-}
-
-.menu-item:hover {
-  border-color: var(--border-strong);
-  background: var(--hover);
 }
 
 .thumb,

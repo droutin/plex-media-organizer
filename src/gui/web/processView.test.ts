@@ -126,7 +126,15 @@ test('lists only the work an undo has', () => {
   ])
 })
 
-test('tells in the panel what a run wrote, what failed, what stayed and what its undo did', () => {
+test.each<[string, Partial<ProcessEntry>, string]>([
+  ['finished', {}, 'V zdrojovom priečinku ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
+  ['was stopped', { run: STOPPED }, 'Hotových je 6 videí. Zvyšných 6 ostalo v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
+  ['was undone', { undo: undone(false, []) }, ''],
+])('tells in the panel what stayed behind a run that %s', (_, overrides, leftBehind) => {
+  expect(finishedPanel(entry(overrides), { written: {}, problems: [] }, NOW).leftBehind).toBe(leftBehind)
+})
+
+test('tells in the panel what a run wrote, what failed and what its undo did', () => {
   const detail: ProcessDetail = {
     written: { Move: 2, MoveUnmatched: 1, SaveArtwork: 5, RemoveDirectory: 1 },
     problems: [{ file: 'D:\\Films\\Dune.mkv', action: 'WriteTags', reason: 'Súbor je zamknutý.' }],
@@ -140,7 +148,6 @@ test('tells in the panel what a run wrote, what failed, what stayed and what its
       { label: 'Obrázky', text: '5 súborov' },
     ],
     problems: [{ file: 'Dune.mkv', step: 'Tagy', reason: 'Súbor je zamknutý.' }],
-    leftBehind: 'V zdrojovom priečinku ostali 2 videá: jedno vynechané, jedno na kontrolu.',
     undone: {
       rows: [
         { label: 'Vrátené', text: '2 súbory' },

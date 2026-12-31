@@ -16,7 +16,6 @@ import {
   processDetailSchema,
   processEntrySchema,
   readEvents,
-  runLogEntrySchema,
   statusSchema,
   undoEventSchema,
   undoPreviewSchema,
@@ -30,7 +29,6 @@ import {
   type PlanEvent,
   type PlanItems,
   type PlanSlot,
-  type RunLogEntry,
   type Status,
   type UndoEvent,
   type UndoPreview,
@@ -110,10 +108,6 @@ export async function fetchVideoCover(video: string, signal: AbortSignal): Promi
 
 export async function clearTmdbCache(): Promise<void> {
   await request('DELETE', '/api/tmdb-cache')
-}
-
-export async function getUndoLogs(): Promise<RunLogEntry[]> {
-  return runLogEntrySchema.array().parse(await (await request('GET', '/api/undo/logs')).json())
 }
 
 export async function fetchProcesses(): Promise<ProcessEntry[]> {

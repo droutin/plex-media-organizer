@@ -2,7 +2,7 @@ import {
   Ban, Check, CircleAlert, CircleCheck, Hourglass, LoaderCircle, Minus, Pause, Play, RefreshCw, Square, Undo2, X,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { countVideos } from '../../../core/planSummary.ts'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
@@ -32,16 +32,18 @@ import {
 import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } from '../runView.ts'
 import type { RunControls } from '../useRun.ts'
 
-export interface RunPanelProps {
+export type RunPanelProps = {
   /** The plan the run applies; its texts say where the other videos stay. */
   slot: PlanSlot
   run: RunControls
   now: Date
-  onUndo: (logPath: string) => void
-  onDone: () => void
-}
+} & (
+  | { onUndo: (logPath: string) => void; onDone: () => void }
+  /** On the process page, where the run is steered from its card. */
+  | { footer: ReactNode; onClose: () => void }
+)
 
-const STATUS_ICONS: Record<RunStatus, LucideIcon> = {
+export const STATUS_ICONS: Record<RunStatus, LucideIcon> = {
   running: LoaderCircle,
   paused: Pause,
   stopping: Hourglass,
@@ -58,15 +60,16 @@ const STEP_ICONS: Record<CellState, LucideIcon> = {
   none: Minus,
 }
 
-export function RunPanel({ slot, run, now, onUndo, onDone }: RunPanelProps) {
+export function RunPanel(props: RunPanelProps) {
+  const { slot, run, now } = props
+  const onClose = 'footer' in props ? props.onClose : undefined
   const { state, lostMessage, controlError, isEnding } = run
   const { outcome, startedAt, endedAt } = state
-  // the keys keep a focused Pozastaviť from turning into Vrátiť under a key press
-  const doneButton = <DoneButton key="done" onClick={onDone} />
   if (lostMessage !== null) {
     return (
       <PanelFrame
         title={RUN_TITLES[slot]}
+        onClose={onClose}
         footer={
           <Button kind="primary" icon={RefreshCw} onClick={run.retry}>
             Skúsiť znova
@@ -89,36 +92,9 @@ export function RunPanel({ slot, run, now, onUndo, onDone }: RunPanelProps) {
   const subtitle =
     startedAt === null ? undefined : endedAt === null ? startedText(startedAt, now) : ranText(startedAt, endedAt, now)
   const written = PLAN_COLUMNS.filter((column) => view.written[column] > 0)
-  const announcement = outcome === null ? (step?.announcement ?? '') : runResult(outcome, slot).text
-  const footer =
-    outcome === null ? (
-      <>
-        <Button
-          key="pause"
-          kind={isPaused ? 'primary' : 'normal'}
-          icon={isPaused ? Play : Pause}
-          disabled={isEnding}
-          onClick={isPaused ? run.resume : run.pause}
-        >
-          {isPaused ? 'Pokračovať' : 'Pozastaviť'}
-        </Button>
-        <Button key="stop" icon={Square} disabled={isEnding} onClick={run.cancel}>
-          Zastaviť
-        </Button>
-      </>
-    ) : (
-      <>
-        {outcome.kind === 'apply' && written.length > 0 && (
-          <Button key="undo" icon={Undo2} onClick={() => onUndo(outcome.logPath)}>
-            Vrátiť
-          </Button>
-        )}
-        {doneButton}
-      </>
-    )
-
+  const announcement = outcome?.kind === 'apply' ? runResult(outcome, slot).text : (step?.announcement ?? '')
   return (
-    <PanelFrame title={RUN_TITLES[slot]} subtitle={subtitle} footer={footer}>
+    <PanelFrame title={RUN_TITLES[slot]} subtitle={subtitle} footer={footer()} onClose={onClose}>
       <div className={`panel-run panel-run-${status}`}>
         <p>
           <StatusIcon size={20} className={status === 'running' ? 'spin' : undefined} />
@@ -151,7 +127,8 @@ export function RunPanel({ slot, run, now, onUndo, onDone }: RunPanelProps) {
         )
       )}
       {outcome === null ? (
-        <p className="muted small">{hintOf(state, view, slot)}</p>
+        // the hint of a run that goes on points to the page this one already is
+        !('footer' in props && state.control === 'running' && !state.isFinishing) && <p className="muted small">{hintOf(state, view, slot)}</p>
       ) : (
         outcome.kind === 'apply' && outcome.cancelled && <p className="muted panel-keep">{stoppedText(outcome.finishedVideos, outcome.remainingVideos, slot)}</p>
       )}
@@ -198,6 +175,40 @@ export function RunPanel({ slot, run, now, onUndo, onDone }: RunPanelProps) {
       )}
     </PanelFrame>
   )
+
+  function footer(): ReactNode {
+    if ('footer' in props) return props.footer
+    const { onUndo, onDone } = props
+    // the keys keep a focused Pozastaviť from turning into Vrátiť under a key press
+    if (outcome === null) {
+      return (
+        <>
+          <Button
+            key="pause"
+            kind={isPaused ? 'primary' : 'normal'}
+            icon={isPaused ? Play : Pause}
+            disabled={isEnding}
+            onClick={isPaused ? run.resume : run.pause}
+          >
+            {isPaused ? 'Pokračovať' : 'Pozastaviť'}
+          </Button>
+          <Button key="stop" icon={Square} disabled={isEnding} onClick={run.cancel}>
+            Zastaviť
+          </Button>
+        </>
+      )
+    }
+    return (
+      <>
+        {outcome.kind === 'apply' && written.length > 0 && (
+          <Button key="undo" icon={Undo2} onClick={() => onUndo(outcome.logPath)}>
+            Vrátiť
+          </Button>
+        )}
+        <DoneButton key="done" onClick={onDone} />
+      </>
+    )
+  }
 }
 
 // Takes the focus from the footer it replaces, never from the search or a dialog.

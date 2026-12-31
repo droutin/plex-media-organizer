@@ -47,7 +47,6 @@ import { buildUndoPlan, countRetainedTagWrites } from '../core/undoPlan.ts'
 import {
   countMovedBack,
   countUndoKinds,
-  describeRunLog,
   isUndoableLog,
   logMode,
   summarizeUndo,
@@ -70,7 +69,6 @@ import {
   type PlanPlace,
   type PlanSlot,
   type RunEvent,
-  type RunLogEntry,
   type Status,
   type UndoEvent,
   type UndoPreview,
@@ -411,11 +409,6 @@ export class GuiSession {
       this.finishRun()
       feed.close()
     }
-  }
-
-  async undoLogs(): Promise<RunLogEntry[]> {
-    const paths = await this.undoablePaths()
-    return paths.map((path) => ({ path, label: describeRunLog(path) }))
   }
 
   async processes(): Promise<ProcessEntry[]> {

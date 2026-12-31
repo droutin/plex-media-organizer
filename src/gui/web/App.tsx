@@ -1,5 +1,5 @@
-import { Activity, Power } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Power } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import { getConfig, getStatus } from './api.ts'
 import { AppShell, type NavigationProps, type Page } from './components/AppShell.tsx'
@@ -7,7 +7,6 @@ import { Button } from './components/Button.tsx'
 import { EmptyState } from './components/EmptyState.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { Notice } from './components/Notice.tsx'
-import { PageHeader } from './components/PageHeader.tsx'
 import { startDecision, TABS, type FollowedRun, type StartDecision, type Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
 import { quitDialogText, unfinishedRunText } from './runText.ts'
@@ -16,13 +15,12 @@ import { navigate, type Screen } from './screen.ts'
 import { ConfirmModal } from './screens/ConfirmModal.tsx'
 import { InboxScreen } from './screens/InboxScreen.tsx'
 import { LibraryScreen } from './screens/LibraryScreen.tsx'
+import { ProcessesScreen } from './screens/ProcessesScreen.tsx'
 import { QuitProgress } from './screens/QuitProgress.tsx'
-import { RunProgress } from './screens/RunProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
-import { UndoPicker } from './screens/UndoPicker.tsx'
 import { UnmatchedTab } from './screens/UnmatchedTab.tsx'
 import type { FollowedRunCallbacks } from './useRun.ts'
-import { tabStatusOf, useWorkspace } from './useWorkspace.ts'
+import { processCount, tabStatusOf, useWorkspace } from './useWorkspace.ts'
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'tabs' })
@@ -34,7 +32,7 @@ export function App() {
   const open = useCallback((next: Screen) => setScreen((current) => navigate(current, next)), [])
   const openPlace = useCallback((place: NonNullable<StartDecision['open']>) => {
     if (place === 'undo') {
-      open({ kind: 'undo' })
+      open({ kind: 'processes' })
       return
     }
     setActiveTab(place)
@@ -83,23 +81,6 @@ export function App() {
     void workspace.requestFailed(error)
   }
 
-  function openUndo() {
-    open({ kind: 'undo' })
-    if (workspace.undoRun === null) workspace.joinActiveUndo()
-  }
-
-  function openUndoOf(logPath: string) {
-    // an undo result left open would show instead of the preview
-    if (!workspace.isRunning) workspace.closeUndo()
-    open({ kind: 'undo', logPath })
-  }
-
-  function closeUndo() {
-    workspace.closeUndo()
-    // the undo can end while the user is on another screen
-    setScreen((current) => (current.kind === 'undo' ? { kind: 'tabs' } : current))
-  }
-
   /** Takes the run that did not start or failed off its page. */
   function closeRun(run: FollowedRun) {
     switch (run.kind) {
@@ -110,7 +91,7 @@ export function App() {
         workspace.closeApply(run.tab)
         break
       case 'undo':
-        closeUndo()
+        workspace.closeUndo()
         break
     }
   }
@@ -125,12 +106,12 @@ export function App() {
   }
 
   const exitToTabs = () => open({ kind: 'tabs' })
-  const exitSettings = () => open({ kind: workspace.undoRun === null ? 'tabs' : 'undo' })
+  const exitSettings = () => open({ kind: workspace.undoRun === null ? 'tabs' : 'processes' })
 
   function openPage(page: Page) {
     switch (page) {
       case 'processes':
-        openUndo()
+        open({ kind: 'processes' })
         break
       case 'settings':
         open({ kind: 'settings', firstRun: false })
@@ -152,16 +133,17 @@ export function App() {
         return null
       case 'tabs':
       case 'settings':
-      case 'undo':
+      case 'processes':
         return {
-          current: screen.kind === 'tabs' ? activeTab : screen.kind === 'undo' ? 'processes' : 'settings',
+          current: screen.kind === 'tabs' ? activeTab : screen.kind,
           statuses: {
             inbox: tabStatusOf('inbox', workspace),
             movies: tabStatusOf('movies', workspace),
             shows: tabStatusOf('shows', workspace),
             unmatched: tabStatusOf('unmatched', workspace),
           },
-          processCount: workspace.isRunning ? 1 : null,
+          // no plan is made before the first settings are saved
+          processCount: screen.kind === 'settings' && screen.firstRun ? null : processCount(workspace),
           locked: screen.kind === 'settings' && screen.firstRun,
           onOpen: openPage,
           onQuit: () => void askToQuit(),
@@ -170,7 +152,7 @@ export function App() {
   }
 
   return (
-    <RunsProvider applyRuns={workspace.applyRuns} undoRun={workspace.undoRun} callbacks={runCallbacks}>
+    <RunsProvider applyRuns={workspace.applyRuns} undoRun={workspace.undoRun} callbacks={runCallbacks} onUndoEnded={workspace.endUndo}>
       <AppShell navigation={navigation()}>
         <div className="shell-banners">
           {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
@@ -190,11 +172,6 @@ export function App() {
         </div>
         <div className="shell-page">
           {renderScreen()}
-          {workspace.undoRun !== null && (
-            <div hidden={screen.kind !== 'undo'}>
-              <RunProgress onExit={closeUndo} />
-            </div>
-          )}
           {TABS.map((tab) => (
             <section key={tab} className="tab-page" aria-label={TAB_LABELS[tab]} hidden={screen.kind !== 'tabs' || tab !== activeTab}>
               {renderTab(tab)}
@@ -217,6 +194,10 @@ export function App() {
       </AppShell>
     </RunsProvider>
   )
+
+  function openUndoOf(logPath: string) {
+    open({ kind: 'processes', undoOf: logPath })
+  }
 
   function renderTab(tab: Tab) {
     switch (tab) {
@@ -278,18 +259,10 @@ export function App() {
             onError={showError}
           />
         )
-      case 'undo': {
-        if (workspace.undoRun !== null) return null
-        const picker = (
-          <UndoPicker onStart={workspace.startUndo} onExit={exitToTabs} onError={showError} initialLogPath={screen.logPath} />
-        )
-        if (!workspace.isRunning) return picker
+      case 'processes':
         return (
-          <ProcessesDuringRun onShow={openPage} onError={showError}>
-            {picker}
-          </ProcessesDuringRun>
+          <ProcessesScreen workspace={workspace} undoOf={screen.undoOf} onOpen={openPage} onError={showError} />
         )
-      }
       case 'quitting':
         return (
           <QuitProgress
@@ -313,41 +286,4 @@ export function App() {
         )
     }
   }
-}
-
-/** Procesy while an apply run is on, when no undo can start; `children` show if the server runs no apply. */
-function ProcessesDuringRun({ children, onShow, onError }: { children: ReactNode; onShow: (tab: Tab) => void; onError: (error: unknown) => void }) {
-  // the page of the running apply; undefined until the server says
-  const [runTab, setRunTab] = useState<Tab | null>()
-
-  useEffect(() => {
-    let cancelled = false
-    getStatus().then(
-      ({ activeRun }) => {
-        if (cancelled) return
-        const open = activeRun?.kind === 'applying' ? startDecision(activeRun).open : null
-        setRunTab(open === 'undo' ? null : open)
-      },
-      (error: unknown) => {
-        if (!cancelled) onError(error)
-      },
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  if (runTab === null) return children
-  return (
-    <>
-      <PageHeader title="Procesy" />
-      {runTab !== undefined && (
-        <EmptyState
-          icon={Activity}
-          title={runTab === 'inbox' ? 'Práve beží usporiadanie videí' : 'Práve beží dopĺňanie metadát'}
-          action={<Button onClick={() => onShow(runTab)}>Ukázať beh</Button>}
-        />
-      )}
-    </>
-  )
 }

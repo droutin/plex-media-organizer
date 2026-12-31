@@ -132,7 +132,6 @@ describe('runResult', () => {
     ['an organize run says the rest stayed', runResult({ ...cancelled, summary: [['Moved', 5]] }, 'inbox'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Nezačaté videá ostali v zdrojovom priečinku.', false],
     ['a tag run does not mention the source folder', runResult({ ...cancelled, summary: [['Written', 5]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18.', false],
     ['failed steps stay visible', runResult({ ...cancelled, summary: [['Failed', 1]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Niektoré kroky zlyhali.', true],
-    ['an undo reports the skipped rest', runResult({ kind: 'undo', endedAt: '2026-12-31T10:00:00.000Z', cancelled: true, summary: undone }, null), 'Zrušené. Vrátené presuny: 2, zmazané súbory: 1, obnovené zo zálohy: 0, preskočené: 3, konflikty: 0.', false],
   ])('after a cancel %s', (_case, result, text, hasProblem) => {
     expect(result).toEqual({ text, hasProblem })
   })

@@ -24,13 +24,11 @@ import {
   planItemsSchema,
   presenceSchema,
   readEvents,
-  runLogEntrySchema,
   statusSchema,
   undoEventSchema,
   undoPreviewSchema,
   videoTagsSchema,
   type ApplyEvent,
-  type RunLogEntry,
 } from './protocol.ts'
 import { createGuiFetchHandler, createPresenceSockets, startGuiServer } from './server.ts'
 import { TabPresence } from './tabPresence.ts'
@@ -525,7 +523,7 @@ describe('following and steering a run', () => {
 describe('undo', () => {
   test('answers 500 internal when the session throws a plain Error', async () => {
     class BrokenSession extends GuiSession {
-      override async undoLogs(): Promise<RunLogEntry[]> {
+      override async processes(): Promise<never> {
         throw new Error('disk on fire')
       }
     }
@@ -533,7 +531,7 @@ describe('undo', () => {
     const session = new BrokenSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog: fakeCrashLog() })
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
-    const response = await call(handlerFor(session), '/api/undo/logs')
+    const response = await call(handlerFor(session), '/api/processes')
 
     expect(response.status).toBe(500)
     expect(await errorOf(response)).toEqual({ type: 'error', code: 'internal', message: 'disk on fire' })
@@ -541,16 +539,15 @@ describe('undo', () => {
     logged.mockRestore()
   })
 
-  test('lists, previews and applies an undo of an apply log', async () => {
+  test('previews and applies an undo of an apply log', async () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
     await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
 
-    const logs = runLogEntrySchema.array().parse(await (await call(handler, '/api/undo/logs')).json())
-    const [log] = logs
+    const [log] = processEntrySchema.array().parse(await (await call(handler, '/api/processes')).json())
     if (log === undefined) throw new Error('expected an undoable log')
-    const preview = await call(handler, '/api/undo/preview', post('/api/undo/preview', { logPath: log.path }))
-    const events = await collect(await call(handler, '/api/undo/apply', post('/api/undo/apply', { logPath: log.path })), undoEventSchema)
+    const preview = await call(handler, '/api/undo/preview', post('/api/undo/preview', { logPath: log.logPath }))
+    const events = await collect(await call(handler, '/api/undo/apply', post('/api/undo/apply', { logPath: log.logPath })), undoEventSchema)
 
     expect(undoPreviewSchema.parse(await preview.json()).counts.moves).toBe(MOVIES.length)
     expect(events.at(-1)).toMatchObject({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })

@@ -1,8 +1,8 @@
-import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
 import type { PlanSlot } from '../protocol.ts'
 import type { FollowedRun } from './flow.ts'
 import { useRun, type ApplyStart, type FollowedRunCallbacks, type RunCallbacks, type RunControls, type RunSpec, type UndoStart } from './useRun.ts'
-import type { Workspace } from './useWorkspace.ts'
+import type { ResultLogs, Workspace } from './useWorkspace.ts'
 
 /** The run of every place that can show one. */
 export type Runs = Record<'inbox' | 'movies' | 'shows' | 'undo', RunControls>
@@ -11,13 +11,15 @@ export interface RunsProviderProps {
   applyRuns: Workspace['applyRuns']
   undoRun: UndoStart | null
   callbacks: FollowedRunCallbacks
+  /** Called once an undo has its result, or ended unseen; `undone` is null when its log is not known. */
+  onUndoEnded: (undone: string | null, results: ResultLogs) => void
   children: ReactNode
 }
 
 const RunsContext = createContext<Runs | null>(null)
 
 /** Follows the runs above the pages, so their events redraw only the readers of {@link useRuns}. */
-export function RunsProvider({ applyRuns, undoRun, callbacks, children }: RunsProviderProps) {
+export function RunsProvider({ applyRuns, undoRun, callbacks, onUndoEnded, children }: RunsProviderProps) {
   const callbacksOf = (run: FollowedRun): RunCallbacks => ({
     onFinished: () => callbacks.onFinished(run),
     onLost: () => callbacks.onLost(run),
@@ -28,6 +30,10 @@ export function RunsProvider({ applyRuns, undoRun, callbacks, children }: RunsPr
   const shows = useRun(useApplySpec('library', applyRuns.shows), callbacksOf({ kind: 'libraryApply', tab: 'shows' }))
   const undoSpec = useMemo<RunSpec | null>(() => (undoRun === null ? null : { kind: 'undo', start: undoRun }), [undoRun])
   const undo = useRun(undoSpec, callbacksOf({ kind: 'undo' }))
+  const isUndoOver = undo.state.outcome !== null || undo.hasEndedUnseen
+  useEffect(() => {
+    if (isUndoOver) onUndoEnded(undo.state.undo?.logPath ?? null, { inbox: resultLog(inbox), movies: resultLog(movies), shows: resultLog(shows) })
+  }, [isUndoOver])
   return <RunsContext.Provider value={{ inbox, movies, shows, undo }}>{children}</RunsContext.Provider>
 }
 
@@ -35,6 +41,10 @@ export function useRuns(): Runs {
   const runs = useContext(RunsContext)
   if (runs === null) throw new Error('useRuns needs a RunsProvider above it.')
   return runs
+}
+
+function resultLog({ state }: RunControls): string | null {
+  return state.outcome?.kind === 'apply' ? state.outcome.logPath : null
 }
 
 function useApplySpec(slot: PlanSlot, start: ApplyStart | null): RunSpec | null {

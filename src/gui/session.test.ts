@@ -531,17 +531,10 @@ describe('undo', () => {
     await expect(target.previewUndo(join(dir, 'logs', 'other.csv'))).rejects.toMatchObject({ code: 'unknown-log' })
   })
 
-  test('undoLogs requires a config file', async () => {
-    await expect(newSession().undoLogs()).rejects.toMatchObject({ code: 'config-missing' })
-  })
-
-  test('lists undoable logs with labels, previews them and moves the files back', async () => {
+  test('previews an undo and moves the files back', async () => {
     const target = await session()
     const logPath = await applyDoneLog(target)
 
-    const logs = await target.undoLogs()
-    expect(logs.map((log) => log.path)).toEqual([logPath])
-    expect(logs[0]?.label).toMatch(/^\d{1,2}\. \d{1,2}\. \d{4} \d{2}:\d{2}:\d{2} · Usporiadať$/)
     const preview = await target.previewUndo(logPath)
     expect(preview).toMatchObject({ logPath, counts: { moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 } })
 

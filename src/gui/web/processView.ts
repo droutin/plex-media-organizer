@@ -2,7 +2,7 @@ import type { ControlState } from '../../core/runControl.ts'
 import type { ProcessDetail, ProcessEntry, ProcessRun } from '../../core/runHistory.ts'
 import type { PlanAction, RunMode } from '../../core/types.ts'
 import type { UndoRow } from '../../core/undoPlan.ts'
-import { undoRowPath } from '../../core/undoRowText.ts'
+import { undoRowPath } from '../../core/undoRowPath.ts'
 import type { PlanPlace, PlanSlot, UndoPreview } from '../protocol.ts'
 import { STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
@@ -22,6 +22,7 @@ import {
   RUN_TITLES,
   runStatus,
   startedText,
+  stoppedText,
   timeText,
   videoCountLabel,
   videoName,
@@ -83,7 +84,7 @@ export interface FinishedPanel extends ProcessStatus, ProcessProgress {
   error: string | null
   written: LabelledText[]
   problems: Array<{ file: string; step: string; reason: string }>
-  /** Empty when the run left nothing or does not say. */
+  /** Empty when the run left nothing, does not say or was undone. */
   leftBehind: string
   undone: {
     rows: LabelledText[]
@@ -154,8 +155,20 @@ export function finishedPanel(entry: ProcessEntry, detail: ProcessDetail, now: D
       const column = ACTION_COLUMNS[action]
       return { file: fileName(file), step: column === null ? STEP_LABELS[action] : COLUMN_LABELS[column], reason }
     }),
-    leftBehind: run.kind === 'legacy' ? '' : leftBehindText(run.leftOut, run.review, slot),
+    leftBehind: undo?.kind === 'done' ? '' : leftBehindOf(run, slot),
     undone: undoneOf(undo),
+  }
+}
+
+/** A file in the list of an undo: what happens to it, its name and where it is or goes. */
+export function undoFile(row: UndoRow): { action: string; name: string; path: string } {
+  switch (row.kind) {
+    case 'move':
+      return { action: 'Presunúť späť', name: fileName(row.destination), path: `${row.source} → ${row.destination}` }
+    case 'delete':
+      return { action: 'Zmazať', name: fileName(row.path), path: row.path }
+    case 'restore':
+      return { action: 'Obnoviť zo zálohy', name: fileName(row.target), path: row.target }
   }
 }
 
@@ -254,6 +267,19 @@ function finishedProgress(run: ProcessRun): ProcessProgress {
   return progressOf(run.videosFinished, run.videosTotal, outOfLabel(run.videosFinished, run.videosTotal, 'video'))
 }
 
+function leftBehindOf(run: ProcessRun, slot: PlanSlot): string {
+  switch (run.kind) {
+    case 'stopped':
+      return stoppedText(run.videosFinished, run.videosTotal - run.videosFinished, slot)
+    case 'done':
+    case 'crashed':
+    case 'interrupted':
+      return leftBehindText(run.leftOut, run.review, slot)
+    case 'legacy':
+      return ''
+  }
+}
+
 function undoneOf(undo: ProcessEntry['undo']): FinishedPanel['undone'] {
   if (undo === null) return null
   switch (undo.kind) {
@@ -327,15 +353,15 @@ function undoCard(state: RunState): RunningCard {
     id: 'running',
     // the mode is unknown until the run says what it undoes
     title: state.undo === null ? 'Vrátiť beh' : UNDO_TITLES[state.undo.mode],
-    detail: undoDetail(state.recentUndoRows.at(-1)),
+    detail: undoDetail(state.lastUndoRow),
     ...statusOf(runStatus(state)),
     ...progressOf(index, total, `${ofText(index, total)} ${total === 1 ? 'kroku' : 'krokov'}`),
   }
 }
 
 // an undo tells about a file only when it is done with it
-function undoDetail(row: UndoRow | undefined): string {
-  if (row === undefined) return ''
+function undoDetail(row: UndoRow | null): string {
+  if (row === null) return ''
   const steps: Record<UndoRow['kind'], string> = { move: 'presun späť', delete: 'zmazanie', restore: 'obnovenie zo zálohy' }
   return `${fileName(undoRowPath(row))}, ${steps[row.kind]}`
 }

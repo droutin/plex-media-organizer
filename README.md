@@ -95,7 +95,7 @@ po potvrdení.
 
 ### Čo treba vedieť
 
-- `Vrátiť beh` zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
+- Vrátenie behu zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
   ale **tagy vo videu nevracia**.
 - Existujúci súbor sa prepíše len vtedy, keď to plán ukáže (vlastný `.nfo` pri
   doplnení metadát, všetko pri pregenerovaní). Pôvodný súbor sa vždy najprv
@@ -204,9 +204,9 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   vrátenie behu ho vráti späť.
 - Počas behu vidno hotové kroky, aktuálny súbor a pri prepisovaní MKV aj
   percentá. `Pozastaviť` dokončí aktuálny krok a počká na `Pokračovať`.
-- `Zastaviť` (pri vrátení behu `Zrušiť`) dokončí
+- `Zastaviť` dokončí
   rozpracované video, ďalšie nezačne a uloží CSV log. Nezačaté videá ostanú v
-  zdrojovom priečinku. Zrušené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
+  zdrojovom priečinku. Zastavené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
   príprava plánu.
 - Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
   priebeh od začiatku, aj keď je pozastavený.
@@ -287,10 +287,11 @@ titulky, ku ktorým sa nehodí žiadne video.
 
 ## Undo
 
-Stránka `Procesy` ponúkne CSV logy z priečinka `logs`, ukáže náhľad
-vrátenia a po potvrdení presuny reálne vráti. Po usporiadaní otvorí tlačidlo
-`Vrátiť` rovno náhľad práve skončeného behu. V zozname sú logy z usporiadania
-aj z doplnenia metadát.
+Stránka `Procesy` ukáže bežiaci a skončené behy z priečinka `logs`, z
+usporiadania aj z doplnenia metadát. `Vrátiť` pri behu otvorí potvrdenie s
+počtami a zoznamom dotknutých súborov a po potvrdení presuny reálne vráti.
+`Vrátiť` pri výsledku v Nových videách alebo v knižnici otvorí to isté
+potvrdenie.
 
 Undo zmaže aj `.nfo` a obrázky, ktoré `plexmo` v danom behu vytvoril. Tagy
 zapísané do videí nevracia.

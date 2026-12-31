@@ -1,18 +1,20 @@
-import { Check } from 'lucide-react'
+import { Check, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '../components/Button.tsx'
 
 export interface ConfirmModalProps {
   title: string
   confirmLabel: string
+  confirmIcon?: LucideIcon
   confirmDisabled?: boolean
   children: ReactNode
-  onConfirm: () => void
+  /** Null while there is nothing to confirm; only Zrušiť shows then. */
+  onConfirm: (() => void) | null
   onCancel: () => void
 }
 
 /** Zrušiť leads and the named action trails, as in a macOS alert; focus starts on Zrušiť so a stray Enter never confirms. */
-export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, children, onConfirm, onCancel }: ConfirmModalProps) {
+export function ConfirmModal({ title, confirmLabel, confirmIcon = Check, confirmDisabled = false, children, onConfirm, onCancel }: ConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -25,7 +27,7 @@ export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, chi
 
   function keepFocusInside(event: KeyboardEvent) {
     if (event.key !== 'Tab') return
-    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? []
+    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled), [tabindex="0"]') ?? []
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
     const wrapFrom = event.shiftKey ? first : last
@@ -50,9 +52,11 @@ export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, chi
           <Button autoFocus onClick={onCancel}>
             Zrušiť
           </Button>
-          <Button kind="primary" icon={Check} disabled={confirmDisabled} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
+          {onConfirm !== null && (
+            <Button kind="primary" icon={confirmIcon} disabled={confirmDisabled} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          )}
         </div>
       </div>
     </div>

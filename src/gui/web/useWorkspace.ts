@@ -37,7 +37,7 @@ export interface LibraryPlanState {
 
 type ApplyTab = 'inbox' | LibraryPlanState['tab']
 
-/** The apply run each tab shows, kept until the user closes its result. */
+/** The apply run each tab shows, kept until the user closes its result or it is undone. */
 type ApplyRuns = Record<ApplyTab, ApplyStart | null>
 
 export type Workspace = ReturnType<typeof useWorkspace>
@@ -60,12 +60,15 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
   const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null })
-  // kept here, not on the undo screen, so leaving that screen does not lose the run
+  // kept here, not on the process page, so leaving that page does not lose the run
   const [undoRun, setUndoRun] = useState<UndoStart | null>(null)
-  // a run stays on the screen after its end, until the user closes the result
+  // an apply run stays on the screen after its end, until the user closes the result
   const [endedRuns, setEndedRuns] = useState<ReadonlySet<ApplyStart | UndoStart>>(new Set())
-  const latest = useRef({ inbox, libraryPlan, applyRuns, undoRun, onOpen })
-  latest.current = { inbox, libraryPlan, applyRuns, undoRun, onOpen }
+  // counts the ends of runs, so a list of runs knows when to load again
+  const [runEnds, setRunEnds] = useState(0)
+  const isRunning = [...Object.values(applyRuns), undoRun].some((run) => run !== null && !endedRuns.has(run))
+  const latest = useRef({ inbox, libraryPlan, applyRuns, undoRun, onOpen, endedRuns, isRunning })
+  latest.current = { inbox, libraryPlan, applyRuns, undoRun, onOpen, endedRuns, isRunning }
   // Following a plan again replaces the earlier follower, whose late events are dropped.
   const newestInboxPlan = useRef(0)
   const newestLibraryPlan = useRef(0)
@@ -89,7 +92,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
   const selectLibrary = useCallback((selected: ReadonlySet<string>) => changeLibraryPlan({ type: 'selected', selected }), [changeLibraryPlan])
 
-  const { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan } = useMemo(() => {
+  const { start, refreshAfter, requestFailed, runFailed, followActiveRun, planInbox, planLibrary, retryLibraryPlan } = useMemo(() => {
     async function followInboxPlan(connect: Connect<PlanEvent>) {
       const id = ++newestInboxPlan.current
       const update = (state: InboxState) => {
@@ -181,7 +184,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
           joinInboxPlan()
           break
         case 'joinApply':
-          setApplyRuns((runs) => ({ ...runs, inbox: runs.inbox ?? { kind: 'join' } }))
+          joinApplyRun('inbox')
           waitWithInbox()
           break
         case 'wait':
@@ -189,9 +192,24 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
           break
       }
       if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
-      if (library?.kind === 'applying') setApplyRuns((runs) => ({ ...runs, [library.tab]: runs[library.tab] ?? { kind: 'join' } }))
+      if (library?.kind === 'applying') joinApplyRun(library.tab)
       if (open === 'undo') joinUndo()
-      if (open !== null) latest.current.onOpen(open)
+    }
+
+    /** Joins the run of `tab`, in place of a result still shown there. */
+    function joinApplyRun(tab: ApplyTab) {
+      const { endedRuns } = latest.current
+      setApplyRuns((runs) => {
+        const run = runs[tab]
+        return { ...runs, [tab]: run === null || endedRuns.has(run) ? { kind: 'join' } : run }
+      })
+    }
+
+    /** Follows the run or plan of `activeRun` and shows the page it is on. */
+    function show(activeRun: ActiveRun | null) {
+      const decision = startDecision(activeRun)
+      applyDecision(decision)
+      if (decision.open !== null) latest.current.onOpen(decision.open)
     }
 
     function waitWithInbox() {
@@ -203,20 +221,32 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     async function joinActiveRun(): Promise<boolean> {
       const { activeRun } = await getStatus()
       if (activeRun === null) return false
-      applyDecision(startDecision(activeRun))
+      show(activeRun)
       return true
+    }
+
+    /** Joins whatever the server does and this tab does not follow yet, without leaving the page. */
+    async function followActiveRun() {
+      const isFollowing = () => processCount(latest.current) !== null
+      if (isFollowing()) return
+      const { activeRun } = await getStatus()
+      // this tab may have started one meanwhile
+      if (activeRun !== null && !isFollowing()) applyDecision(startDecision(activeRun))
     }
 
     function start(activeRun: ActiveRun | null) {
       setLibraryPlan(null)
       for (const tab of LIBRARY_TABS) rescan[tab]()
-      applyDecision(startDecision(activeRun))
+      show(activeRun)
     }
 
     /** Loads again what `run` may have changed. */
     function refreshAfter(run: FollowedRun, end: Parameters<typeof refreshDecision>[1]) {
       // a lost run may still go on
-      if (end !== 'lost') markEnded(run)
+      if (end !== 'lost') {
+        markEnded(run)
+        setRunEnds((ends) => ends + 1)
+      }
       if (isQuitting.current) return
       const { inbox, libraryPlan } = latest.current
       const decision = refreshDecision(run, end, inbox.kind)
@@ -277,18 +307,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       refreshAfter(run, isBlocked ? 'busy' : 'failed')
     }
 
-    /** Joins an undo that runs without this page following it. */
-    function joinActiveUndo() {
-      getStatus().then(({ activeRun }) => {
-        if (activeRun?.kind === 'undoing') joinUndo()
-      }, onError)
-    }
-
     function joinUndo() {
       setUndoRun((run) => run ?? { kind: 'join' })
     }
 
-    return { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan }
+    return { start, refreshAfter, requestFailed, runFailed, followActiveRun, planInbox, planLibrary, retryLibraryPlan }
   }, [rescan, onError, updateInbox, changeLibraryPlan])
 
   const startApply = useCallback((tab: ApplyTab, excludedKeys: string[]) => {
@@ -300,6 +323,12 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const startUndo = useCallback((logPath: string) => setUndoRun({ kind: 'start', logPath }), [])
 
   const closeUndo = useCallback(() => setUndoRun(null), [])
+
+  /** Drops the undo that is over and the results of the run it undid, which must not offer a second one. */
+  const endUndo = useCallback((undone: string | null, results: ResultLogs) => {
+    setUndoRun(null)
+    for (const tab of tabsShowing(results, undone)) closeApply(tab)
+  }, [closeApply])
 
   const setQuitting = useCallback((next: boolean) => {
     isQuitting.current = next
@@ -316,10 +345,9 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
   }, [onError, changeLibraryPlan])
 
-  const isRunning = [...Object.values(applyRuns), undoRun].some((run) => run !== null && !endedRuns.has(run))
-
   return {
     isRunning,
+    runEnds,
     inbox,
     inboxSelected: inboxSelection.selected,
     selectInbox,
@@ -343,12 +371,26 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     undoRun,
     startUndo,
     closeUndo,
-    joinActiveUndo,
+    endUndo,
+    followActiveRun,
     requestFailed,
     runFailed,
     refreshAfter,
     setQuitting,
   }
+}
+
+/** The log of the result each tab shows, null without one. */
+export type ResultLogs = Record<ApplyTab, string | null>
+
+export function tabsShowing(results: ResultLogs, logPath: string | null): ApplyTab[] {
+  if (logPath === null) return []
+  return (['inbox', 'movies', 'shows'] as const).filter((tab) => results[tab] === logPath)
+}
+
+/** The number at Procesy: the one run or plan in the making, or null. */
+export function processCount({ isRunning, inbox, libraryPlan }: Pick<Workspace, 'isRunning' | 'inbox' | 'libraryPlan'>): number | null {
+  return isRunning || inbox.kind === 'planning' || libraryPlan?.plan.kind === 'planning' ? 1 : null
 }
 
 function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: UndoStart | null }): ApplyStart | UndoStart | null {
