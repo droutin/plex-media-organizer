@@ -112,9 +112,9 @@ export function App() {
           <div hidden={screen.kind !== 'undo'}>
             <RunProgress
               run={{ kind: 'undo', start: workspace.undoRun }}
-              onFinished={() => workspace.refreshAfter({ kind: 'undo' })}
+              onFinished={() => workspace.refreshAfter({ kind: 'undo' }, 'finished')}
               onExit={closeUndo}
-              onLost={workspace.planWaitingInbox}
+              onLost={() => workspace.refreshAfter({ kind: 'undo' }, 'lost')}
               onError={(error) => {
                 closeUndo()
                 workspace.runFailed({ kind: 'undo' }, error)
@@ -164,9 +164,9 @@ export function App() {
             run={workspace.applyRuns.inbox}
             onPlan={workspace.planInbox}
             onApply={(excludedSources) => workspace.startApply('inbox', excludedSources)}
-            onRunFinished={() => workspace.refreshAfter({ kind: 'inboxApply' })}
+            onRunFinished={() => workspace.refreshAfter({ kind: 'inboxApply' }, 'finished')}
             onRunClosed={() => workspace.closeApply('inbox')}
-            onRunLost={workspace.planWaitingInbox}
+            onRunLost={() => workspace.refreshAfter({ kind: 'inboxApply' }, 'lost')}
             onRunFailed={(error) => {
               workspace.closeApply('inbox')
               workspace.runFailed({ kind: 'inboxApply' }, error)
@@ -188,9 +188,9 @@ export function App() {
             onRetryPlan={workspace.retryLibraryPlan}
             onRescan={workspace.rescan[tab]}
             onApply={(excludedSources) => workspace.startApply(tab, excludedSources)}
-            onRunFinished={() => workspace.refreshAfter({ kind: 'libraryApply', tab })}
+            onRunFinished={() => workspace.refreshAfter({ kind: 'libraryApply', tab }, 'finished')}
             onRunClosed={() => workspace.closeApply(tab)}
-            onRunLost={workspace.planWaitingInbox}
+            onRunLost={() => workspace.refreshAfter({ kind: 'libraryApply', tab }, 'lost')}
             onRunFailed={(error) => {
               workspace.closeApply(tab)
               workspace.runFailed({ kind: 'libraryApply', tab }, error)

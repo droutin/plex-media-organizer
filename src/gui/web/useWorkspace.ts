@@ -4,7 +4,7 @@ import type { LibraryScanResult, UnmatchedNode } from '../../core/library/librar
 import type { PlanItem } from '../../core/planItems.ts'
 import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLibrary, startInboxPlan, startLibraryPlan } from './api.ts'
 import { hasApiCode } from './apiError.ts'
-import { LIBRARY_TABS, startDecision, tabsTouchedBy, type StartDecision, type Tab, type TabStatus } from './flow.ts'
+import { LIBRARY_TABS, refreshDecision, startDecision, type FollowedRun, type StartDecision, type Tab, type TabStatus } from './flow.ts'
 import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
 import { moviesView, showsView, type LibraryView } from './libraryRows.ts'
 import { planStateAfter, type PlanProgress, type PlanState } from './planState.ts'
@@ -34,8 +34,6 @@ type ApplyTab = 'inbox' | LibraryPlanState['tab']
 
 /** The apply run each tab shows, kept until the user closes its result. */
 type ApplyRuns = Record<ApplyTab, ApplyStart | null>
-
-type Run = Parameters<typeof tabsTouchedBy>[0]
 
 export type Workspace = ReturnType<typeof useWorkspace>
 
@@ -67,7 +65,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     [movies.rescan, shows.rescan, unmatched.rescan],
   )
 
-  const { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox } = useMemo(() => {
+  const { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan } = useMemo(() => {
     async function followInboxPlan(connect: Connect<PlanEvent>) {
       const id = ++newestInboxPlan.current
       const update = (state: InboxState) => {
@@ -192,22 +190,34 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
 
     /** Loads again what `run` may have changed. */
-    function refreshAfter(run: Run) {
+    function refreshAfter(run: FollowedRun, end: Parameters<typeof refreshDecision>[1]) {
       if (isQuitting.current) return
-      for (const tab of tabsTouchedBy(run)) {
-        if (tab === 'inbox') planInbox(false)
-        else rescan[tab]()
-      }
-      if (run.kind === 'libraryApply') {
-        setLibraryPlan(null)
-        planWaitingInbox()
-        if (latest.current.inbox.kind === 'ready') {
+      const { inbox, libraryPlan } = latest.current
+      const decision = refreshDecision(run, end, inbox.kind)
+      for (const tab of decision.rescan) rescan[tab]()
+      switch (decision.inbox) {
+        case 'plan':
+          planInbox(false)
+          break
+        case 'reload':
           fetchPlanItems('inbox').then(({ items }) => setInbox({ kind: 'ready', items }), onError)
-        }
-        return
+          break
+        case 'keep':
+          break
       }
-      const open = latest.current.libraryPlan
-      if (open?.plan.kind !== 'ready') return
+      switch (decision.libraryPlan) {
+        case 'drop':
+          setLibraryPlan(null)
+          break
+        case 'reload':
+          if (libraryPlan?.plan.kind === 'ready') reloadLibraryPlan(libraryPlan)
+          break
+        case 'keep':
+          break
+      }
+    }
+
+    function reloadLibraryPlan(open: LibraryPlanState) {
       fetchPlanItems('library').then(
         ({ items }) => setLibraryPlan({ ...open, plan: { kind: 'ready', items } }),
         (error: unknown) => {
@@ -229,13 +239,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
 
     /** Handles a run that did not start or failed; a failed run used up its plan and may have changed files. */
-    function runFailed(run: Run, error: unknown) {
-      if (hasApiCode(error, 'busy')) {
-        void requestFailed(error)
-        return
-      }
-      onError(error)
-      refreshAfter(run)
+    function runFailed(run: FollowedRun, error: unknown) {
+      const isBlocked = hasApiCode(error, 'busy')
+      if (isBlocked) void requestFailed(error)
+      else onError(error)
+      refreshAfter(run, isBlocked ? 'busy' : 'failed')
     }
 
     /** Joins an undo that runs without this page following it. */
@@ -249,7 +257,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       setUndoRun((run) => run ?? { kind: 'join' })
     }
 
-    return { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox }
+    return { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan }
   }, [rescan, onError])
 
   const startApply = useCallback((tab: ApplyTab, excludedSources: string[]) => {
@@ -302,7 +310,6 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     requestFailed,
     runFailed,
     refreshAfter,
-    planWaitingInbox,
     setQuitting,
   }
 }

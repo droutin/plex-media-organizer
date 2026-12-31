@@ -7,7 +7,6 @@ import type { Checkpoint } from './runControl.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
 
 interface UndoHooks {
-  /** `isLeftOut` marks a row a stopped run never started. */
   onRow: (row: UndoRow, index: number, isLeftOut: boolean) => void
   checkpoint: Checkpoint
 }

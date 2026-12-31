@@ -337,13 +337,10 @@ export const planEventSchema = z.discriminatedUnion('type', [
 ])
 export type PlanEvent = z.infer<typeof planEventSchema>
 
-/** True for a row a stopped run never started. */
-const isLeftOutSchema = z.boolean()
-
 export const applyEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('step'), index: z.number(), total: z.number(), row: planRowViewSchema }),
   z.object({ type: z.literal('activity'), activity: stepActivitySchema }),
-  z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: planRowViewSchema, isLeftOut: isLeftOutSchema }),
+  z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: planRowViewSchema, isLeftOut: z.boolean() }),
   controlEventSchema,
   z.object({ type: z.literal('finishing') }),
   z.object({
@@ -360,7 +357,7 @@ export const applyEventSchema = z.discriminatedUnion('type', [
 export type ApplyEvent = z.infer<typeof applyEventSchema>
 
 export const undoEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: undoRowSchema, isLeftOut: isLeftOutSchema }),
+  z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: undoRowSchema, isLeftOut: z.boolean() }),
   controlEventSchema,
   z.object({
     type: z.literal('done'),
