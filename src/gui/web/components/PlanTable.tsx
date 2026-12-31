@@ -240,6 +240,6 @@ function isSameRow(previous: RowProps, next: RowProps): boolean {
 }
 
 // the selection helpers of the tree read only the leaf keys
-function treeNode(id: string, label: string, leafKeys: string[]): TreeNode {
+export function treeNode(id: string, label: string, leafKeys: string[]): TreeNode {
   return { id, label, detail: null, children: [], leafKeys }
 }
