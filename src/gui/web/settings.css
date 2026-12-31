@@ -1,0 +1,129 @@
+/* Nastavenia */
+
+.settings {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings > .tabs {
+  flex: none;
+  padding: 0 12px;
+}
+
+.settings .tab {
+  min-height: 40px;
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.settings-notice {
+  max-width: 896px;
+  padding: 16px 16px 0;
+}
+
+.settings-notice .notice {
+  margin: 0;
+}
+
+.settings-group {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) minmax(0, 560px);
+  gap: 24px;
+  padding: 20px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-about h2,
+.settings-fields h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.settings-about p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-fields {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.settings-fields .field {
+  margin: 0;
+}
+
+.settings-fields .field.checkbox {
+  gap: 0;
+}
+
+.settings-fields .field.checkbox .field-hint,
+.settings-fields .field.checkbox .settings-problem {
+  margin-left: 32px;
+}
+
+.settings-fields input:not([type='checkbox']) {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* The browser insets the text of a select by 4px more. */
+.settings-fields select {
+  padding: 0 8px;
+}
+
+.settings-fields input:not([type='checkbox']):focus-visible,
+.settings-fields select:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.settings-fields [aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.settings-fields input[aria-invalid='true']:not([type='checkbox']):focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+
+.settings-problem {
+  display: flex;
+  gap: 4px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-problem > svg {
+  flex: none;
+}
+
+.settings-cache-file {
+  overflow-wrap: anywhere;
+}
+
+.settings-cache-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-cache-cleared {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--success);
+}

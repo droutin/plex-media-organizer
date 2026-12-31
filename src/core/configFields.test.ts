@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { CONFIG_FIELDS, CONFIG_SECTIONS, DEFAULT_CONFIG_DRAFT } from './configFields.ts'
+import { CONFIG_FIELDS, CONFIG_GROUPS, CONFIG_TABS, DEFAULT_CONFIG_DRAFT } from './configFields.ts'
 
 describe('CONFIG_FIELDS', () => {
   test('covers every draft key exactly once except the cache path the settings form never shows', () => {
@@ -17,8 +17,10 @@ describe('CONFIG_FIELDS', () => {
     ])
   })
 
-  test('keeps the fields of each section together, sections in form order', () => {
-    const sectionRuns = CONFIG_FIELDS.map((field) => field.section).filter((section, index, all) => section !== all[index - 1])
-    expect(sectionRuns).toEqual([...CONFIG_SECTIONS])
+  test('keeps the fields of each group and the groups of each tab together, in form order', () => {
+    const groupRuns: string[] = CONFIG_FIELDS.map((field) => field.group).filter((group, index, all) => group !== all[index - 1])
+    expect(groupRuns).toEqual(Object.keys(CONFIG_GROUPS))
+    const tabRuns = Object.values(CONFIG_GROUPS).map((group) => group.tab).filter((tab, index, all) => tab !== all[index - 1])
+    expect(tabRuns).toEqual(CONFIG_TABS.map((tab) => tab.id))
   })
 })

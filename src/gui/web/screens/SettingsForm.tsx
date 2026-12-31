@@ -1,11 +1,15 @@
-import { Check } from 'lucide-react'
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
-import { CONFIG_FIELDS, CONFIG_SECTIONS, type ConfigDraft, type ConfigField } from '../../../core/configFields.ts'
+import { Check, CircleAlert, CircleCheck } from 'lucide-react'
+import { useEffect, useState, type ComponentProps, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
+import type { ConfigProblem } from '../../../core/configCheck.ts'
+import { CONFIG_FIELDS, CONFIG_GROUPS, CONFIG_TABS, type ConfigDraft, type ConfigField, type ConfigTab } from '../../../core/configFields.ts'
 import { clearTmdbCache, getConfig, saveConfig } from '../api.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
+import { Tabs } from '../components/Tabs.tsx'
+import { changeCount, firstProblemField, settingsSubtitle, unshownProblemText } from '../settingsView.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface SettingsFormProps {
@@ -14,12 +18,14 @@ export interface SettingsFormProps {
   isRunning: boolean
   /** Called once the settings are on the disk. */
   onSaved: () => void
-  onBack: () => void
   onError: (error: unknown) => void
 }
 
-export function SettingsForm({ firstRun, isRunning, onSaved, onBack, onError }: SettingsFormProps) {
+export function SettingsForm({ firstRun, isRunning, onSaved, onError }: SettingsFormProps) {
+  const [saved, setSaved] = useState<ConfigDraft | null>(null)
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
+  const [problems, setProblems] = useState<readonly ConfigProblem[]>([])
+  const [tab, setTab] = useState<ConfigTab>('folders')
   const [tmdbCacheFile, setTmdbCacheFile] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -28,6 +34,7 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onBack, onError }: 
     getConfig().then(
       (state) => {
         if (cancelled) return
+        setSaved(state.draft)
         setDraft(state.draft)
         setTmdbCacheFile(state.tmdbCacheFile)
       },
@@ -40,7 +47,7 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onBack, onError }: 
     }
   }, [])
 
-  if (draft === null) {
+  if (saved === null || draft === null) {
     return (
       <>
         <PageHeader title="Nastavenia" />
@@ -59,12 +66,16 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onBack, onError }: 
       const result = await saveConfig(draft)
       switch (result.kind) {
         case 'invalid':
-          onError(new Error(result.errors.map(({ message }) => message).join(' ')))
+          showProblems(result.errors)
           break
         case 'saved': {
+          setProblems([])
+          setSaved(draft)
           onSaved()
           const state = await getConfig()
-          setDraft(state.draft)
+          setSaved(state.draft)
+          // an edit made during the save stays, as an unsaved change
+          setDraft((current) => (current === draft ? state.draft : current))
           setTmdbCacheFile(state.tmdbCacheFile)
           break
         }
@@ -76,34 +87,84 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onBack, onError }: 
     }
   }
 
+  function showProblems(found: readonly ConfigProblem[]) {
+    const field = firstProblemField(found)
+    // a field in a hidden panel cannot take the focus, so its tab has to be on the page first
+    flushSync(() => {
+      setProblems(found)
+      if (field !== undefined) setTab(CONFIG_GROUPS[field.group].tab)
+    })
+    if (field !== undefined) document.getElementById(fieldId(field))?.focus()
+    const unshown = unshownProblemText(found)
+    if (unshown !== null) onError(new Error(unshown))
+  }
+
+  function edit(field: ConfigField, next: ConfigDraft) {
+    setDraft(next)
+    setProblems((current) => current.filter((problem) => problem.key !== field.key))
+  }
+
+  function discard() {
+    setDraft(saved)
+    setProblems([])
+  }
+
+  const changes = changeCount(saved, draft)
+
   return (
-    <form className="settings" onSubmit={(event) => void submit(event)}>
+    // noValidate: the browser refuses to submit, without a word, when an input it finds invalid is in a hidden panel
+    <form className="settings" noValidate onSubmit={(event) => void submit(event)}>
       <PageHeader
         title="Nastavenia"
+        subtitle={settingsSubtitle({ firstRun, isRunning, changes })}
         actions={
           <>
             {saving && <BusyBar label="Ukladám nastavenia…" />}
-            <Button onClick={onBack} disabled={saving}>
-              Zrušiť
-            </Button>
-            <Button type="submit" kind="primary" icon={Check} disabled={saving || isRunning}>
+            {changes > 0 && (
+              <Button onClick={discard} disabled={saving}>
+                Zahodiť zmeny
+              </Button>
+            )}
+            <Button type="submit" kind="primary" icon={Check} disabled={saving || isRunning || (!firstRun && changes === 0)}>
               {firstRun ? 'Uložiť a pokračovať' : 'Uložiť'}
             </Button>
           </>
         }
       />
-      <div className="page-body">
-        {firstRun && <Notice tone="info">Pred prvým behom skontroluj priečinky a ulož nastavenia.</Notice>}
-        {CONFIG_SECTIONS.map((section) => (
-          <fieldset key={section}>
-            <legend>{section}</legend>
-            {CONFIG_FIELDS.filter((field) => field.section === section).map((field) => (
-              <Fragment key={field.key}>
-                <FieldInput field={field} draft={draft} onChange={setDraft} />
-                {field.key === 'tmdbApiKey' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
-              </Fragment>
-            ))}
-          </fieldset>
+      <Tabs label="Časti nastavení" idBase="settings" tabs={CONFIG_TABS} active={tab} onChange={setTab} />
+      <div className="settings-body">
+        {(firstRun || isRunning) && (
+          <div className="settings-notice">
+            <Notice tone="info">
+              {isRunning ? 'Kým beží usporiadanie, nastavenia sa nedajú uložiť.' : 'Pred prvým behom skontroluj priečinky a ulož nastavenia.'}
+            </Notice>
+          </div>
+        )}
+        {CONFIG_TABS.map(({ id }) => (
+          <div key={id} role="tabpanel" id={`settings-panel-${id}`} aria-labelledby={`settings-tab-${id}`} hidden={id !== tab}>
+            {Object.entries(CONFIG_GROUPS)
+              .filter(([, group]) => group.tab === id)
+              .map(([groupId, group]) => (
+                <div key={groupId} className="settings-group" role="group" aria-labelledby={`settings-group-${groupId}`}>
+                  <div className="settings-about">
+                    <h2 id={`settings-group-${groupId}`}>{group.title}</h2>
+                    <p>{group.description}</p>
+                  </div>
+                  <div className="settings-fields">
+                    {CONFIG_FIELDS.filter((field) => field.group === groupId).map((field) => (
+                      <FieldInput
+                        key={field.key}
+                        field={field}
+                        draft={draft}
+                        problem={problems.find((problem) => problem.key === field.key)?.message}
+                        onChange={(next) => edit(field, next)}
+                      />
+                    ))}
+                    {groupId === 'lookup' && <TmdbCacheControls file={tmdbCacheFile} onError={onError} />}
+                  </div>
+                </div>
+              ))}
+          </div>
         ))}
       </div>
     </form>
@@ -132,21 +193,21 @@ function TmdbCacheControls({ file, onError }: { file: string | null; onError: (e
 
   return (
     <div className="field">
-      <span className="field-hint">
-        {file === null ? 'Súbor cache sa určí po uložení nastavení.' : <>Používaný súbor: <span className="path">{file}</span></>}
-      </span>
-      <div>
+      <h3>Uložené výsledky hľadania</h3>
+      <span className="field-hint settings-cache-file">{file ?? 'Súbor cache sa určí po uložení nastavení.'}</span>
+      <div className="settings-cache-actions">
         <Button disabled={file === null || isClearing} onClick={() => setConfirming(true)}>
           Vymazať TMDb cache
         </Button>
-      </div>
-      <div className="busy-slot">
-        {isClearing && <BusyBar label="Mažem TMDb cache…" />}
-        {cleared && (
-          <span role="status" className="success">
-            TMDb cache je vymazaná.
-          </span>
-        )}
+        <span role="status" className={cleared ? 'settings-cache-cleared' : 'muted'}>
+          {isClearing && 'Mažem TMDb cache…'}
+          {cleared && (
+            <>
+              <CircleCheck size={16} />
+              TMDb cache je vymazaná.
+            </>
+          )}
+        </span>
       </div>
       {confirming && (
         <ConfirmModal title="Vymazať TMDb cache?" confirmLabel="Vymazať" onConfirm={() => void clear()} onCancel={() => setConfirming(false)}>
@@ -160,17 +221,23 @@ function TmdbCacheControls({ file, onError }: { file: string | null; onError: (e
 function FieldInput({
   field,
   draft,
+  problem,
   onChange,
 }: {
   field: ConfigField
   draft: ConfigDraft
+  /** What is wrong with the value; takes the place of the hint. */
+  problem: string | undefined
   onChange: (next: ConfigDraft) => void
 }) {
-  const id = `config-${field.key}`
-  const hintId = field.hint === undefined ? undefined : `${id}-hint`
-  const hint = field.hint === undefined ? null : (
-    <span id={hintId} className="field-hint">
-      {field.hint}
+  const id = fieldId(field)
+  const note = problem ?? field.hint
+  const noteId = note === undefined ? undefined : `${id}-note`
+  const described = { 'aria-describedby': noteId, 'aria-invalid': problem !== undefined }
+  const noteText = note === undefined ? null : (
+    <span id={noteId} className={problem === undefined ? 'field-hint' : 'settings-problem'}>
+      {problem !== undefined && <CircleAlert size={16} />}
+      {note}
     </span>
   )
   switch (field.kind) {
@@ -182,11 +249,11 @@ function FieldInput({
             id={id}
             type={field.secret ? 'password' : 'text'}
             autoComplete="off"
-            aria-describedby={hintId}
+            {...described}
             value={draft[field.key]}
             onChange={(event) => onChange({ ...draft, [field.key]: event.target.value })}
           />
-          {hint}
+          {noteText}
         </div>
       )
     case 'number':
@@ -195,11 +262,11 @@ function FieldInput({
           <label htmlFor={id}>{field.label}</label>
           <NumberInput
             id={id}
-            describedBy={hintId}
+            described={described}
             value={draft[field.key]}
             onCommit={(value) => onChange({ ...draft, [field.key]: value })}
           />
-          {hint}
+          {noteText}
         </div>
       )
     case 'select':
@@ -208,6 +275,7 @@ function FieldInput({
           <label htmlFor={id}>{field.label}</label>
           <select
             id={id}
+            {...described}
             value={draft[field.key]}
             onChange={(event) => {
               const option = field.options.find((candidate) => candidate.value === event.target.value)
@@ -220,53 +288,60 @@ function FieldInput({
               </option>
             ))}
           </select>
-          {hint}
+          {noteText}
         </div>
       )
     case 'boolean':
       return (
         <div className="field checkbox">
           <label htmlFor={id}>
-            <input
-              id={id}
-              type="checkbox"
-              aria-describedby={hintId}
-              checked={draft[field.key]}
-              onChange={(event) => onChange({ ...draft, [field.key]: event.target.checked })}
-            />
+            <span className="check">
+              <input
+                id={id}
+                type="checkbox"
+                {...described}
+                checked={draft[field.key]}
+                onChange={(event) => onChange({ ...draft, [field.key]: event.target.checked })}
+              />
+            </span>
             <span>{field.label}</span>
           </label>
-          {hint}
+          {noteText}
         </div>
       )
   }
 }
 
-/** Keeps the last valid number while the text is empty or not a number, and restores it on blur. */
+/** Keeps the last valid number while the text is empty or not a number, and shows it again on blur. */
 function NumberInput({
   id,
-  describedBy,
+  described,
   value,
   onCommit,
 }: {
   id: string
-  describedBy: string | undefined
+  described: Pick<ComponentProps<'input'>, 'aria-describedby' | 'aria-invalid'>
   value: number
   onCommit: (value: number) => void
 }) {
-  const [text, setText] = useState(String(value))
+  // null outside of typing, so a discarded change shows the saved number
+  const [text, setText] = useState<string | null>(null)
   return (
     <input
       id={id}
-      aria-describedby={describedBy}
+      {...described}
       type="number"
-      value={text}
+      value={text ?? String(value)}
       onChange={(event) => {
         setText(event.target.value)
         const parsed = Number(event.target.value)
         if (event.target.value.trim() !== '' && !Number.isNaN(parsed)) onCommit(parsed)
       }}
-      onBlur={() => setText(String(value))}
+      onBlur={() => setText(null)}
     />
   )
+}
+
+function fieldId(field: ConfigField): string {
+  return `config-${field.key}`
 }

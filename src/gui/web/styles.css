@@ -19,6 +19,7 @@
   --on-primary: #ffffff;
   --accent: #6cb2f5;
   --success: #3dd68c;
+  --success-bg: #0f2e20;
   --warning: #f5b83d;
   --warning-bg: #35280c;
   --danger: #ff8f8f;
@@ -274,11 +275,6 @@ button:disabled {
   line-height: 18px;
 }
 
-.success {
-  color: var(--success);
-  font-weight: 600;
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -411,6 +407,14 @@ button:disabled {
   color: var(--accent);
 }
 
+.notice-success {
+  background: var(--success-bg);
+}
+
+.notice-success > svg {
+  color: var(--success);
+}
+
 .notice-warning {
   background: var(--warning-bg);
 }
@@ -537,11 +541,6 @@ progress:indeterminate::-webkit-progress-bar {
   margin: 0;
 }
 
-/* Keeps the place of a bar that comes and goes, so what is below stays put. */
-.busy-slot {
-  min-height: 40px;
-}
-
 .current-step {
   min-height: 96px;
 }
@@ -660,22 +659,6 @@ progress:indeterminate::-webkit-progress-bar {
 
 .diff-removed {
   color: var(--danger);
-}
-
-.settings .page-body {
-  max-width: 720px;
-}
-
-fieldset {
-  margin: 0 0 16px;
-  padding: 8px 16px 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-legend {
-  padding: 0 4px;
-  font-weight: 600;
 }
 
 .field {
