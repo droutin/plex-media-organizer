@@ -38,7 +38,7 @@ export interface LibraryTabProps {
   onCancelPlan: () => void
   onRetryPlan: () => void
   onRescan: () => void
-  onApply: (excludedSources: string[]) => void
+  onApply: (excludedKeys: string[]) => void
   onRunFinished: () => void
   onRunClosed: () => void
   onRunLost: () => void
@@ -296,7 +296,7 @@ function LibraryReview({
   onSelectedChange: (selected: ReadonlySet<string>) => void
   overwrite: LibraryPlanRequest['overwrite']
   onCancel: () => void
-  onApply: (excludedSources: string[]) => void
+  onApply: (excludedKeys: string[]) => void
   onError: (error: unknown) => void
 }) {
   const { confirming, setConfirming } = usePlanConfirmation(items)
@@ -336,7 +336,6 @@ function LibraryReview({
       />
       <div className="page-body">
         <PlanTree
-          slot="library"
           items={items}
           selected={selected}
           onSelectedChange={onSelectedChange}
@@ -346,7 +345,7 @@ function LibraryReview({
       </div>
       {confirming && (
         <ConfirmModal title="Zapísať metadáta?" confirmLabel="Zapísať" onConfirm={() => onApply(excluded)} onCancel={() => setConfirming(false)}>
-          <PlanConfirmBody items={items} selected={selected} overwrites={overwrite === 'all'} />
+          <PlanConfirmBody items={items} selected={selected} overwrites={overwrite === 'all'} removesEmptyFolders={false} />
         </ConfirmModal>
       )}
     </>

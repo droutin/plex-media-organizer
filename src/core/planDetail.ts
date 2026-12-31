@@ -1,7 +1,7 @@
 import { basename, dirname } from 'node:path'
 import { explorerFieldList, type ExplorerFieldEntry } from './metadata/explorerFields.ts'
 import { samePath } from './paths.ts'
-import { isAnchor, videoPath } from './planItems.ts'
+import { isAnchor, itemKeyResolver, videoPath } from './planItems.ts'
 import type { PlanRow, PlanStatus } from './types.ts'
 
 /** The tag block of one video: what Explorer will show after the tag write. */
@@ -20,7 +20,8 @@ export interface PlanItemDetail {
   nfos: Array<{ destination: string; content: string; previous: string | null; status: PlanStatus; reason: string }>
   /** `previousPath` is the existing image the planned overwrite replaces; null when nothing is replaced. */
   artwork: Array<{
-    source: string
+    /** Key of the plan item the image's row belongs to. */
+    itemKey: string
     fileName: string
     destination: string
     previewUrl: string
@@ -29,7 +30,7 @@ export interface PlanItemDetail {
     status: PlanStatus
     reason: string
   }>
-  sidecars: Array<{ source: string; destination: string; status: PlanStatus; reason: string }>
+  sidecars: Array<{ itemKey: string; source: string; destination: string; status: PlanStatus; reason: string }>
 }
 
 /** The disk reads {@link withPreviousFiles} needs, injected so the detail stays pure. */
@@ -72,6 +73,10 @@ export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDe
   const clicked = rows.filter((row) => samePath(row.source, source))
   const first = clicked[0]
   if (first === undefined) return null
+  const itemKeyOf = itemKeyResolver(rows)
+  // an episode's thumbnail has the season folder as its source too, so the folder's own rows are found by the item
+  const shared = rows.filter((row) => samePath(itemKeyOf(row), source))
+  if ((shared[0]?.videoSources?.length ?? 0) > 1 && !shared.some(isAnchor)) return folderDetail(shared, itemKeyOf)
 
   const anchor =
     clicked.find(isAnchor) ??
@@ -86,8 +91,23 @@ export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDe
     folder: { from: dirname(anchor.source), to: dirname(video) },
     tags: tagsOf(owned),
     nfos: nfosOf(owned),
-    artwork: artworkOf(owned),
-    sidecars: sidecarsOf(owned),
+    artwork: artworkOf(owned, itemKeyOf),
+    sidecars: sidecarsOf(owned, itemKeyOf),
+  }
+}
+
+/** A folder several videos share: only the files it gets itself. */
+function folderDetail(shared: PlanRow[], itemKeyOf: (row: PlanRow) => string): PlanItemDetail {
+  const first = shared[0]!
+  const name = basename(first.source)
+  return {
+    row: pickRow(first),
+    name: { from: name, to: name },
+    folder: { from: first.source, to: first.source },
+    tags: null,
+    nfos: nfosOf(shared),
+    artwork: artworkOf(shared, itemKeyOf),
+    sidecars: [],
   }
 }
 
@@ -142,12 +162,13 @@ function nfosOf(owned: PlanRow[]): PlanItemDetail['nfos'] {
   )
 }
 
-function artworkOf(owned: PlanRow[]): PlanItemDetail['artwork'] {
-  return owned.flatMap(({ action, source, destination, status, reason, payload }) =>
-    action === 'SaveArtwork' && payload?.kind === 'artwork'
+function artworkOf(owned: PlanRow[], itemKeyOf: (row: PlanRow) => string): PlanItemDetail['artwork'] {
+  return owned.flatMap((row) => {
+    const { action, destination, status, reason, payload } = row
+    return action === 'SaveArtwork' && payload?.kind === 'artwork'
       ? [
           {
-            source,
+            itemKey: itemKeyOf(row),
             fileName: basename(destination),
             destination,
             previewUrl: payload.previewUrl,
@@ -157,12 +178,13 @@ function artworkOf(owned: PlanRow[]): PlanItemDetail['artwork'] {
             reason,
           },
         ]
-      : [],
-  )
+      : []
+  })
 }
 
-function sidecarsOf(owned: PlanRow[]): PlanItemDetail['sidecars'] {
-  return owned.flatMap(({ action, source, destination, status, reason }) =>
-    action === 'MoveSidecar' ? [{ source, destination, status, reason }] : [],
-  )
+function sidecarsOf(owned: PlanRow[], itemKeyOf: (row: PlanRow) => string): PlanItemDetail['sidecars'] {
+  return owned.flatMap((row) => {
+    const { action, source, destination, status, reason } = row
+    return action === 'MoveSidecar' ? [{ itemKey: itemKeyOf(row), source, destination, status, reason }] : []
+  })
 }

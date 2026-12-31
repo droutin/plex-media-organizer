@@ -1,5 +1,5 @@
-import { Power } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Activity, Power } from 'lucide-react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import { getConfig, getStatus } from './api.ts'
 import { AppShell, type NavigationProps, type Page } from './components/AppShell.tsx'
@@ -7,7 +7,8 @@ import { Button } from './components/Button.tsx'
 import { EmptyState } from './components/EmptyState.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { Notice } from './components/Notice.tsx'
-import type { StartDecision, Tab } from './flow.ts'
+import { PageHeader } from './components/PageHeader.tsx'
+import { startDecision, TABS, type StartDecision, type Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
 import { quitDialogText, unfinishedRunText } from './runText.ts'
 import { navigate, type Screen } from './screen.ts'
@@ -20,8 +21,6 @@ import { SettingsForm } from './screens/SettingsForm.tsx'
 import { UndoPicker } from './screens/UndoPicker.tsx'
 import { UnmatchedTab } from './screens/UnmatchedTab.tsx'
 import { tabStatusOf, useWorkspace } from './useWorkspace.ts'
-
-const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'tabs' })
@@ -210,7 +209,7 @@ export function App() {
             onSelectedChange={workspace.selectInbox}
             run={workspace.applyRuns.inbox}
             onPlan={workspace.planInbox}
-            onApply={(excludedSources) => workspace.startApply('inbox', excludedSources)}
+            onApply={(excludedKeys) => workspace.startApply('inbox', excludedKeys)}
             onRunFinished={() => workspace.refreshAfter({ kind: 'inboxApply' }, 'finished')}
             onRunClosed={() => workspace.closeApply('inbox')}
             onRunLost={() => workspace.refreshAfter({ kind: 'inboxApply' }, 'lost')}
@@ -236,7 +235,7 @@ export function App() {
             onCancelPlan={() => void workspace.cancelLibraryPlan()}
             onRetryPlan={workspace.retryLibraryPlan}
             onRescan={workspace.rescan[tab]}
-            onApply={(excludedSources) => workspace.startApply(tab, excludedSources)}
+            onApply={(excludedKeys) => workspace.startApply(tab, excludedKeys)}
             onRunFinished={() => workspace.refreshAfter({ kind: 'libraryApply', tab }, 'finished')}
             onRunClosed={() => workspace.closeApply(tab)}
             onRunLost={() => workspace.refreshAfter({ kind: 'libraryApply', tab }, 'lost')}
@@ -268,11 +267,18 @@ export function App() {
             onError={showError}
           />
         )
-      case 'undo':
+      case 'undo': {
         if (workspace.undoRun !== null) return null
-        return (
+        const picker = (
           <UndoPicker onStart={workspace.startUndo} onExit={exitToTabs} onError={showError} initialLogPath={screen.logPath} />
         )
+        if (!workspace.isRunning) return picker
+        return (
+          <ProcessesDuringRun onShow={openPage} onError={showError}>
+            {picker}
+          </ProcessesDuringRun>
+        )
+      }
       case 'quitting':
         return (
           <QuitProgress
@@ -296,4 +302,41 @@ export function App() {
         )
     }
   }
+}
+
+/** Procesy while an apply run is on, when no undo can start; `children` show if the server runs no apply. */
+function ProcessesDuringRun({ children, onShow, onError }: { children: ReactNode; onShow: (tab: Tab) => void; onError: (error: unknown) => void }) {
+  // the page of the running apply; undefined until the server says
+  const [runTab, setRunTab] = useState<Tab | null>()
+
+  useEffect(() => {
+    let cancelled = false
+    getStatus().then(
+      ({ activeRun }) => {
+        if (cancelled) return
+        const open = activeRun?.kind === 'applying' ? startDecision(activeRun).open : null
+        setRunTab(open === 'undo' ? null : open)
+      },
+      (error: unknown) => {
+        if (!cancelled) onError(error)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  if (runTab === null) return children
+  return (
+    <>
+      <PageHeader title="Procesy" />
+      {runTab !== undefined && (
+        <EmptyState
+          icon={Activity}
+          title={runTab === 'inbox' ? 'Práve beží usporiadanie videí' : 'Práve beží dopĺňanie metadát'}
+          action={<Button onClick={() => onShow(runTab)}>Ukázať beh</Button>}
+        />
+      )}
+    </>
+  )
 }

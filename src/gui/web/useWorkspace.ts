@@ -16,6 +16,7 @@ import {
   type LibraryPlanChange,
   type PlanState,
 } from './planState.ts'
+import { isVideoItem } from './runText.ts'
 import type { ApplyStart, UndoStart } from './screens/RunProgress.tsx'
 import type { PlanSelection } from './tree.ts'
 import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
@@ -44,7 +45,7 @@ const loadMovies = () => scanLibrary('movies')
 const loadShows = () => scanLibrary('shows')
 const loadUnmatched = () => scanLibrary('unmatched')
 
-/** The Not Sorted plan, the three library scans and the library plan, with the actions that move them. */
+/** The source folder's plan, the three library scans and the library plan, with the actions that move them. */
 export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: NonNullable<StartDecision['open']>) => void) {
   const [inbox, setInbox] = useState<InboxState>({ kind: 'planning', progress: null })
   // kept apart from the plan, so it survives the making of the next one
@@ -286,8 +287,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     return { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan }
   }, [rescan, onError, updateInbox, changeLibraryPlan])
 
-  const startApply = useCallback((tab: ApplyTab, excludedSources: string[]) => {
-    setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedSources } }))
+  const startApply = useCallback((tab: ApplyTab, excludedKeys: string[]) => {
+    setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedKeys } }))
   }, [])
 
   const closeApply = useCallback((tab: ApplyTab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
@@ -387,7 +388,7 @@ function inboxStatus(state: InboxState): TabStatus {
     case 'error':
       return { kind: 'error', reason: state.message }
     case 'ready':
-      return { kind: 'ready', count: state.items.length }
+      return { kind: 'ready', count: state.items.filter(isVideoItem).length }
   }
 }
 

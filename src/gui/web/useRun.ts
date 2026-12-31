@@ -118,5 +118,5 @@ function startConnection(run: RunSpec): RunConnection {
   if (run.kind === 'undo') return { kind: 'undo', connect: startUndo }
   const { slot, start } = run
   if (start.kind === 'join') return joinConnection('apply')
-  return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedSources, onEvent) }
+  return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedKeys, onEvent) }
 }

@@ -40,7 +40,7 @@ export interface RunState {
   startedAt: string | null
   endedAt: string | null
   items: PlanItem[]
-  excludedSources: string[]
+  excludedKeys: string[]
   /** Every row of an apply run that is over, left out ones included. */
   itemRows: ItemRow[]
 }
@@ -66,7 +66,7 @@ export function initialRunState(kind: RunState['kind'], last?: RunState): RunSta
     startedAt: last?.startedAt ?? null,
     endedAt: null,
     items: last?.items ?? [],
-    excludedSources: last?.excludedSources ?? [],
+    excludedKeys: last?.excludedKeys ?? [],
     itemRows: [],
   }
 }
@@ -74,8 +74,8 @@ export function initialRunState(kind: RunState['kind'], last?: RunState): RunSta
 export function reduceApply(state: RunState, event: ApplyEvent): RunState {
   switch (event.type) {
     case 'started': {
-      const { startedAt, items, excludedSources } = event
-      return { ...state, startedAt, items, excludedSources }
+      const { startedAt, items, excludedKeys } = event
+      return { ...state, startedAt, items, excludedKeys }
     }
     case 'step': {
       const { index, total, row, itemKey } = event

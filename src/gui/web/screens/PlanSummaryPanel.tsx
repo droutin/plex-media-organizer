@@ -2,7 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import { Button } from '../components/Button.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
-import { columnCountLabel, countPlannedSteps, isVideoItem, reviewSentence, unselectedSources } from '../runText.ts'
+import { canExclude, columnCountLabel, countPlannedSteps, isVideoItem, reviewSentence, unselectedKeys } from '../runText.ts'
 import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, plannedProgress } from '../runView.ts'
 
 export interface PlanSummaryPanelProps {
@@ -13,14 +13,14 @@ export interface PlanSummaryPanelProps {
 }
 
 export function PlanSummaryPanel({ items, selected, onShow }: PlanSummaryPanelProps) {
-  const steps = countPlannedSteps(items, unselectedSources(items, selected))
+  const steps = countPlannedSteps(items, unselectedKeys(items, selected))
   const totals = PLAN_COLUMNS.map((column) => ({
     column,
     count: steps.filter((step) => ACTION_COLUMNS[step.action] === column).reduce((sum, step) => sum + step.count, 0),
   })).filter((total) => total.count > 0)
   // the same videos the "Na kontrolu" filter shows
   const review = items.filter(
-    (item) => isVideoItem(item) && plannedProgress(item, item.steps.length > 0 && !selected.has(item.key)).state === 'review',
+    (item) => isVideoItem(item) && plannedProgress(item, canExclude(item) && !selected.has(item.key)).state === 'review',
   )
   return (
     <PanelFrame title="Súhrn plánu" subtitle="Klikni na video a uvidíš, čo sa v ňom zmení.">

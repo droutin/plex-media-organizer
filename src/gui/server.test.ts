@@ -150,7 +150,7 @@ describe('guard', () => {
     await planThroughApi(handler)
 
     const response = await call(handler, '/api/apply', {
-      ...post('/api/apply', { slot: 'inbox', excludedSources: [] }),
+      ...post('/api/apply', { slot: 'inbox', excludedKeys: [] }),
       host: `evil.example:${PORT}`,
     })
 
@@ -317,17 +317,17 @@ describe('apply', () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'library', excludedSources: [] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'library', excludedKeys: [] }))
 
     expect(response.status).toBe(409)
     expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
   })
 
-  test('answers unknown-source for an excluded source outside the plan', async () => {
+  test('answers unknown-source for an excluded key outside the plan', async () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: ['nowhere.mkv'] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: ['nowhere.mkv'] }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
@@ -337,7 +337,7 @@ describe('apply', () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
 
-    const events = await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] })), applyEventSchema)
+    const events = await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
 
     expect(events.filter((event) => event.type === 'row')).toHaveLength(MOVIES.length)
     expect(events.at(-1)?.type).toBe('done')
@@ -349,7 +349,7 @@ describe('apply', () => {
     await planThroughApi(handler)
     const warned = spyOn(console, 'info').mockImplementation(() => undefined)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] }))
     if (response.body === null) throw new Error('response has no body')
     const reader = response.body.getReader()
     await reader.read()
@@ -397,7 +397,7 @@ describe('following and steering a run', () => {
     })
     const handler = handlerFor(session)
     await planThroughApi(handler)
-    const started = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] }))
+    const started = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] }))
     await entered.promise
     return { session, handler, started, release: () => gate.resolve() }
   }
@@ -411,7 +411,7 @@ describe('following and steering a run', () => {
     const [first, second] = await Promise.all([collect(started, applyEventSchema), collect(joined, applyEventSchema)])
 
     expect(second.slice(0, 3)).toMatchObject([
-      { type: 'started', excludedSources: [] },
+      { type: 'started', excludedKeys: [] },
       { type: 'row', index: 0 },
       { type: 'step', index: 1, row: { action: 'WriteNfo' } },
     ])
@@ -538,7 +538,7 @@ describe('undo', () => {
   test('lists, previews and applies an undo of an apply log', async () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
-    await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] })), applyEventSchema)
+    await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
 
     const logs = runLogEntrySchema.array().parse(await (await call(handler, '/api/undo/logs')).json())
     const [log] = logs

@@ -2,6 +2,7 @@ import {
   Ban, Check, CircleAlert, CircleCheck, Hourglass, LoaderCircle, Minus, Pause, Play, RefreshCw, Square, Undo2, X,
   type LucideIcon,
 } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
@@ -9,13 +10,12 @@ import { STEP_LABELS } from '../labels.ts'
 import type { CellState } from '../planView.ts'
 import type { ItemRow, RunState } from '../runState.ts'
 import {
-  canExclude,
   columnCountLabel,
   controlText,
+  countVideos,
   currentStepView,
   fileName,
   isItemExcluded,
-  isVideoItem,
   leftBehindText,
   outOfLabel,
   ranText,
@@ -27,7 +27,7 @@ import {
   stoppingText,
   type RunStatus,
 } from '../runText.ts'
-import { COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } from '../runView.ts'
+import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } from '../runView.ts'
 import type { RunControls } from '../useRun.ts'
 
 export interface RunPanelProps {
@@ -59,11 +59,8 @@ const STEP_ICONS: Record<CellState, LucideIcon> = {
 export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
   const { state, lostMessage, controlError, isEnding, hasEndedUnseen } = run
   const { outcome, startedAt, endedAt } = state
-  const doneButton = (
-    <Button kind="primary" icon={Check} autoFocus onClick={onDone}>
-      Hotovo
-    </Button>
-  )
+  // the keys keep a focused Pozastaviť from turning into Vrátiť under a key press
+  const doneButton = <DoneButton key="done" onClick={onDone} />
   if (hasEndedUnseen) {
     return (
       <PanelFrame title={TITLE} footer={doneButton}>
@@ -104,6 +101,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
     outcome === null ? (
       <>
         <Button
+          key="pause"
           kind={isPaused ? 'primary' : 'normal'}
           icon={isPaused ? Play : Pause}
           disabled={isEnding}
@@ -111,14 +109,14 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
         >
           {isPaused ? 'Pokračovať' : 'Pozastaviť'}
         </Button>
-        <Button icon={Square} disabled={isEnding} onClick={run.cancel}>
+        <Button key="stop" icon={Square} disabled={isEnding} onClick={run.cancel}>
           Zastaviť
         </Button>
       </>
     ) : (
       <>
         {outcome.kind === 'apply' && written.length > 0 && (
-          <Button icon={Undo2} onClick={() => onUndo(outcome.logPath)}>
+          <Button key="undo" icon={Undo2} onClick={() => onUndo(outcome.logPath)}>
             Vrátiť
           </Button>
         )}
@@ -162,7 +160,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
       {outcome === null ? (
         <p className="muted small">{hintOf(state, view)}</p>
       ) : (
-        outcome.kind === 'apply' && outcome.cancelled && <p className="muted">{stoppedText(outcome.finishedVideos, outcome.remainingVideos)}</p>
+        outcome.kind === 'apply' && outcome.cancelled && <p className="muted panel-keep">{stoppedText(outcome.finishedVideos, outcome.remainingVideos)}</p>
       )}
       <Problems state={state} view={view} />
       {outcome !== null && !outcome.cancelled && (
@@ -198,7 +196,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
         </section>
       )}
       {outcome?.kind === 'apply' && (
-        <p className="muted small">
+        <p className="muted small panel-keep">
           Log:{' '}
           <span className="path" title={outcome.logPath}>
             {fileName(outcome.logPath)}
@@ -206,6 +204,21 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
         </p>
       )}
     </PanelFrame>
+  )
+}
+
+// Takes the focus from the footer it replaces, never from the search or a dialog.
+function DoneButton({ onClick }: { onClick: () => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const focused = document.activeElement
+    const isFree = focused === document.body || button.current?.parentElement?.contains(focused)
+    if (isFree && document.querySelector('[aria-modal="true"]') === null) button.current?.focus()
+  }, [])
+  return (
+    <Button ref={button} kind="primary" icon={Check} onClick={onClick}>
+      Hotovo
+    </Button>
   )
 }
 
@@ -248,21 +261,39 @@ function Problems({ state, view }: { state: RunState; view: RunView }) {
   const failed = rows.filter((entry) => entry.row.status === 'Failed')
   const conflicts = rows.filter((entry) => entry.row.status === 'Conflict' && items.get(entry.itemKey)?.status !== 'Conflict')
   const labels = new Map(view.failed.map((video) => [video.key, video.label]))
+  // one entry for each video and plan column, however many of its files failed
   const list = (title: string, entries: ItemRow[]) =>
     entries.length > 0 && (
-      <section>
+      <section className={state.outcome === null ? undefined : 'panel-keep'}>
         <h3>{title}</h3>
         <ul className="panel-problems">
-          {entries.map(({ itemKey, row }) => (
-            <li key={`${row.action}|${row.source}|${row.destination}`}>
-              <p title={row.destination || row.source}>
-                <X size={16} />
-                <span>{labels.get(itemKey) ?? items.get(itemKey)?.title}</span>
-                <small>{STEP_LABELS[row.action]}</small>
-              </p>
-              <p className="muted">{row.reason}</p>
-            </li>
-          ))}
+          {[...Map.groupBy(entries, ({ itemKey, row }) => `${itemKey}|${ACTION_COLUMNS[row.action] ?? row.action}`)].map(([key, group]) => {
+            const { itemKey, row: first } = group[0]!
+            const column = ACTION_COLUMNS[first.action]
+            return (
+              <li key={key}>
+                <p>
+                  <X size={16} />
+                  <span>{labels.get(itemKey) ?? items.get(itemKey)?.title}</span>
+                  <small>{column === null ? STEP_LABELS[first.action] : COLUMN_LABELS[column]}</small>
+                </p>
+                {[...Map.groupBy(group, ({ row }) => row.reason)].map(([reason, sameReason]) => (
+                  <div key={reason}>
+                    {group.length > 1 &&
+                      sameReason.map(({ row }) => {
+                        const path = row.destination || row.source
+                        return (
+                          <p key={`${row.action}|${row.source}|${row.destination}`} className="path" title={path}>
+                            {fileName(path)}
+                          </p>
+                        )
+                      })}
+                    <p className="muted">{reason}</p>
+                  </div>
+                ))}
+              </li>
+            )
+          })}
         </ul>
       </section>
     )
@@ -275,9 +306,8 @@ function Problems({ state, view }: { state: RunState; view: RunView }) {
 }
 
 function leftBehind(state: RunState): string {
-  const excluded = new Set(state.excludedSources)
-  const videos = state.items.filter(isVideoItem)
-  const leftOut = videos.filter((item) => canExclude(item) && isItemExcluded(item, excluded)).length
-  const review = videos.filter((item) => !canExclude(item) && (item.status === 'NeedsReview' || item.status === 'Conflict')).length
+  const excluded = new Set(state.excludedKeys)
+  const taken = state.items.filter((item) => !isItemExcluded(item, excluded))
+  const { leftOut, review } = countVideos(state.items, new Set(taken.map((item) => item.key)))
   return leftBehindText(leftOut, review)
 }

@@ -944,13 +944,44 @@ describe('library flow', () => {
     })
     await following
 
-    expect(run.events[0]).toMatchObject({ type: 'started', items, excludedSources: excluded })
+    expect(run.events[0]).toMatchObject({ type: 'started', items, excludedKeys: excluded })
     expect(late.events[0]).toEqual(run.events[0]!)
     const steps = run.events.flatMap((event) => (event.type === 'step' || event.type === 'row' ? [event] : []))
     for (const { itemKey, row } of steps) {
-      expect(items.find((item) => item.key === itemKey)?.sources).toContain(row.source)
+      expect(items.map((item) => item.key)).toContain(itemKey)
+      if (episodes.includes(row.source)) expect(itemKey).toBe(row.source)
     }
     expect(steps.some(({ row }) => row.source === show)).toBe(true)
+  })
+
+  test('leaving out one episode skips none of the pictures of the others or of the season', async () => {
+    const season = join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01')
+    const episodes = [1, 2, 3].map((number) => join(season, `Game of Thrones (2011) - S01E0${number}.mkv`))
+    await mkdir(season, { recursive: true })
+    for (const episode of episodes) await writeFile(episode, '')
+    await writeFile(join(season, '..', 'tvshow.nfo'), '<tvshow><uniqueid type="tmdb" default="true">1399</uniqueid></tvshow>')
+    const tmdbSeason = TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json'))
+    const target = await librarySession({
+      config: { downloadArtwork: true },
+      client: fakeTmdbClient({
+        getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
+        getSeason: async () => ({ ...tmdbSeason, episodes: tmdbSeason.episodes.map((episode) => ({ ...episode, still_path: '/still.jpg' })) }),
+      }),
+    })
+    await target.scanLibrary('shows')
+    await target.buildLibraryPlan({ tab: 'shows', videos: episodes, overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
+    const run = collector<ApplyEvent>()
+
+    await target.apply('library', [episodes[0]!], run.emit)
+
+    const rows = applyRowsOf(run.events).map((event) => event.row)
+    const images = rows.filter((row) => row.action === 'SaveArtwork')
+    const skipped = images.filter((row) => row.status === 'Skipped').map((row) => basename(row.destination))
+    expect(skipped).toEqual(['Game of Thrones (2011) - S01E01.jpg'])
+    expect(images.map((row) => basename(row.destination))).toEqual(
+      expect.arrayContaining(['Season01.jpg', 'Game of Thrones (2011) - S01E02.jpg', 'Game of Thrones (2011) - S01E03.jpg']),
+    )
+    expect(rows.filter((row) => row.status === 'Skipped' && /E0[23]/.test(row.destination) && row.action !== 'WriteTags')).toEqual([])
   })
 
   describe('regenerating part of a show', () => {

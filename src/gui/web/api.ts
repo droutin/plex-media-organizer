@@ -65,10 +65,10 @@ export async function closePlan(slot: PlanSlot): Promise<void> {
 
 export async function startApply(
   slot: PlanSlot,
-  excludedSources: string[],
+  excludedKeys: string[],
   onEvent: (event: ApplyEvent) => void,
 ): Promise<void> {
-  await stream('POST', '/api/apply', { slot, excludedSources }, applyEventSchema, onEvent)
+  await stream('POST', '/api/apply', { slot, excludedKeys }, applyEventSchema, onEvent)
 }
 
 export async function fetchPlanDetail(slot: PlanSlot, source: string): Promise<PlanItemDetail> {

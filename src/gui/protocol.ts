@@ -80,7 +80,6 @@ const planItemSchema = z.object({
   reason: z.string(),
   notes: z.array(z.string()),
   steps: z.array(z.object({ action: planActionSchema, count: z.number() })),
-  sources: z.array(z.string()),
   episode: z
     .object({ show: z.string(), season: z.number(), episode: z.number(), episodeEnd: z.number().nullable() })
     .nullable(),
@@ -170,7 +169,7 @@ export const presenceLeaveRequestSchema = presenceSchema
 
 export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
 
-export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedSources: z.array(z.string()) })
+export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedKeys: z.array(z.string()) })
 
 export const undoPreviewRequestSchema = z.object({ logPath: z.string() })
 
@@ -297,7 +296,7 @@ export const planItemDetailSchema = z.object({
   ),
   artwork: z.array(
     z.object({
-      source: z.string(),
+      itemKey: z.string(),
       fileName: z.string(),
       destination: z.string(),
       previewUrl: z.string(),
@@ -307,7 +306,7 @@ export const planItemDetailSchema = z.object({
       reason: z.string(),
     }),
   ),
-  sidecars: z.array(z.object({ source: z.string(), destination: z.string(), status: planStatusSchema, reason: z.string() })),
+  sidecars: z.array(z.object({ itemKey: z.string(), source: z.string(), destination: z.string(), status: planStatusSchema, reason: z.string() })),
 }) satisfies z.ZodType<PlanItemDetail>
 
 export const errorCodeSchema = z.enum([
@@ -350,7 +349,7 @@ export const applyEventSchema = z.discriminatedUnion('type', [
     type: z.literal('started'),
     startedAt: z.iso.datetime(),
     items: z.array(planItemSchema),
-    excludedSources: z.array(z.string()),
+    excludedKeys: z.array(z.string()),
   }),
   z.object({ type: z.literal('step'), index: z.number(), total: z.number(), itemKey: z.string(), row: planRowViewSchema }),
   z.object({ type: z.literal('activity'), activity: stepActivitySchema }),

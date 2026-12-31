@@ -81,7 +81,7 @@ function plannedState(item: PlanItem): ItemState {
 
 /** Each item of the run by its key. */
 export function itemProgress(run: RunState): Map<string, ItemProgress> {
-  const excluded = new Set(run.excludedSources)
+  const excluded = new Set(run.excludedKeys)
   const rowsByItem = Map.groupBy(run.itemRows, (entry) => entry.itemKey)
   const lastVideo = lastVideoKey(run)
   return new Map(

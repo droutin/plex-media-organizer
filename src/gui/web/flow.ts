@@ -8,13 +8,13 @@ type LibraryTab = Exclude<Tab, 'inbox'>
 /** What a tab is doing, as the navigation shows it. */
 export type TabStatus = { kind: 'busy' } | { kind: 'none' } | { kind: 'ready'; count: number } | { kind: 'error'; reason: string }
 
-const ALL_TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
+export const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 
 /** The scans the GUI starts when it opens; they only read, so they run next to any operation. */
 export const LIBRARY_TABS: readonly LibraryTab[] = ['movies', 'shows', 'unmatched']
 
 /**
- * What the page does when it opens: `inbox` says how Not Sorted gets its content, `library` which library
+ * What the page does when it opens: `inbox` says how the source folder gets its plan, `library` which library
  * plan or run to join, `open` where the run is shown. Only one operation runs at a time, so the inbox
  * waits for a run that is not its own.
  */
@@ -68,7 +68,7 @@ export function tabsTouchedBy(run: FollowedRun): Tab[] {
   switch (run.kind) {
     case 'inboxApply':
     case 'undo':
-      return [...ALL_TABS]
+      return [...TABS]
     case 'libraryApply':
       return [run.tab]
   }

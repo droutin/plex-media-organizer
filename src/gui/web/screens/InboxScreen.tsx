@@ -42,7 +42,7 @@ export interface InboxScreenProps {
   /** The run on the screen, or null while the plan is. */
   run: ApplyStart | null
   onPlan: (refresh: boolean) => void
-  onApply: (excludedSources: string[]) => void
+  onApply: (excludedKeys: string[]) => void
   onRunFinished: () => void
   onRunClosed: () => void
   onRunLost: () => void
@@ -62,14 +62,14 @@ export function InboxScreen(props: InboxScreenProps) {
   const runState = run === null ? null : controls.state
 
   // A new plan starts right after the run, so from its first event on the run has its own items and selection.
-  const isRunShown = runState !== null && (runState.startedAt !== null || controls.hasEndedUnseen)
+  const isRunShown = runState !== null && runState.startedAt !== null
   const planItems = state.kind === 'ready' ? state.items : NO_ITEMS
   const items = isRunShown ? runState.items : planItems
   const selected = useMemo(() => {
     if (!isRunShown) return props.selected
-    const excluded = new Set(runState.excludedSources)
+    const excluded = new Set(runState.excludedKeys)
     return new Set(runState.items.filter((item) => !isItemExcluded(item, excluded)).map((item) => item.key))
-  }, [isRunShown, runState?.items, runState?.excludedSources, props.selected])
+  }, [isRunShown, runState?.items, runState?.excludedKeys, props.selected])
 
   // the search, the filter and the open detail belong to the plan or to the run, never to both
   const [view, setView] = useState<View>(() => freshView(run))
@@ -81,6 +81,25 @@ export function InboxScreen(props: InboxScreenProps) {
   const folders = useConfigFolders(state.kind === 'ready')
   const { confirming, setConfirming } = usePlanConfirmation(planItems)
   const page = useRef<HTMLDivElement>(null)
+
+  // the run's items and results were never received, so there is nothing true to draw
+  if (run !== null && controls.hasEndedUnseen) {
+    return (
+      <>
+        <PageHeader title={TAB_LABELS.inbox} />
+        <EmptyState
+          icon={Check}
+          title="Beh medzitým skončil"
+          text="Výsledok nájdeš v Procesoch."
+          action={
+            <Button kind="primary" icon={Check} onClick={props.onRunClosed}>
+              Hotovo
+            </Button>
+          }
+        />
+      </>
+    )
+  }
 
   if (run === null) {
     switch (state.kind) {
@@ -160,7 +179,7 @@ export function InboxScreen(props: InboxScreenProps) {
   const shownVideos = rows.filter((row) => row.depth === 0).flatMap((row) => row.leafKeys).filter((key) => videoKeys.has(key)).length
   const isNarrowed = filter !== 'all' || view.query.trim() !== ''
   // the server drops the plan when the run ends, and its details with it
-  const opensDetails = runState === null || (runState.outcome === null && !controls.hasEndedUnseen)
+  const opensDetails = runState === null || runState.outcome === null
   const opened = opensDetails ? items.find((item) => item.key === view.openedKey) : undefined
 
   function toggleExpanded(id: string) {
@@ -202,9 +221,7 @@ export function InboxScreen(props: InboxScreenProps) {
         subtitle={
           runState === null
             ? planSubtitle({ ...counts, sourcePath: folders?.sourcePath ?? null })
-            : controls.hasEndedUnseen
-              ? undefined
-              : RUN_STATUS_TEXTS[runStatus(runState)].subtitle
+            : RUN_STATUS_TEXTS[runStatus(runState)].subtitle
         }
         actions={
           runState === null ? (
@@ -215,7 +232,7 @@ export function InboxScreen(props: InboxScreenProps) {
               <Button
                 kind="primary"
                 icon={Check}
-                disabled={!items.some((item) => canExclude(item) && selected.has(item.key))}
+                disabled={counts.taken === 0}
                 onClick={() => setConfirming(true)}
               >
                 {organizeLabel(counts.taken)}
@@ -260,7 +277,7 @@ export function InboxScreen(props: InboxScreenProps) {
                 slot="inbox"
                 item={opened}
                 isLeftOut={canExclude(opened) && !selected.has(opened.key)}
-                excludedSources={new Set(excludedFromSelection(items, selected))}
+                excludedKeys={new Set(excludedFromSelection(items, selected))}
                 onToggleLeftOut={runState === null ? () => toggleLeftOut(opened.key) : null}
                 onRefreshPlan={runState === null ? refreshPlan : null}
                 onClose={closeDetail}
@@ -299,7 +316,12 @@ export function InboxScreen(props: InboxScreenProps) {
           }}
           onCancel={() => setConfirming(false)}
         >
-          <PlanConfirmBody items={items} selected={selected} overwrites={false} />
+          <PlanConfirmBody
+            items={items}
+            selected={selected}
+            overwrites={false}
+            removesEmptyFolders={folders?.removeEmptyFolders ?? false}
+          />
         </ConfirmModal>
       )}
     </div>

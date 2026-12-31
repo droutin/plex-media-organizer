@@ -9,6 +9,7 @@ import {
   reviewSentence,
   stoppedText,
   confirmText,
+  organizeLabel,
   outOfLabel,
   planSubtitle,
   ranText,
@@ -48,7 +49,6 @@ function item(overrides: Partial<PlanItem>): PlanItem {
     reason: '',
     notes: [],
     steps: [{ action: 'Move', count: 1 }],
-    sources: ['C:\\Inbox\\a.mkv'],
     episode: null,
     title: 'a',
     posterUrl: null,
@@ -73,8 +73,8 @@ describe('countPlannedSteps', () => {
   test('adds the steps of the items still in the run and leaves out excluded ones', () => {
     const items = [
       item({ steps: [{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }] }),
-      item({ key: 'b', sources: ['b', 'b.srt'], steps: [{ action: 'Move', count: 1 }, { action: 'MoveSidecar', count: 1 }] }),
-      item({ key: 'c', sources: ['c'], steps: [{ action: 'Move', count: 1 }] }),
+      item({ key: 'b', steps: [{ action: 'Move', count: 1 }, { action: 'MoveSidecar', count: 1 }] }),
+      item({ key: 'c', steps: [{ action: 'Move', count: 1 }] }),
     ]
     expect(countPlannedSteps(items, new Set(['c']))).toEqual([
       { action: 'Move', count: 2 },
@@ -92,10 +92,10 @@ describe('canExclude', () => {
 })
 
 describe('withItemsExcluded', () => {
-  const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b', 'b.srt'] })]
+  const items = [item({ key: 'a' }), item({ key: 'b' })]
 
-  test('leaves out every source of the given items and keeps other exclusions', () => {
-    expect([...withItemsExcluded(new Set(['z']), items, true)].sort()).toEqual(['a', 'b', 'b.srt', 'z'])
+  test('leaves out the given items and keeps other exclusions', () => {
+    expect([...withItemsExcluded(new Set(['z']), items, true)].sort()).toEqual(['a', 'b', 'z'])
   })
 
   test('includes the given items again and keeps other exclusions', () => {
@@ -104,10 +104,10 @@ describe('withItemsExcluded', () => {
 })
 
 describe('isItemExcluded', () => {
-  test('counts an item as excluded only when every one of its sources is', () => {
-    const subject = item({ sources: ['b', 'b.srt'] })
-    expect(isItemExcluded(subject, new Set(['b']))).toBe(false)
-    expect(isItemExcluded(subject, new Set(['b', 'b.srt']))).toBe(true)
+  test('counts an item as excluded when its key is', () => {
+    const subject = item({ key: 'b' })
+    expect(isItemExcluded(subject, new Set(['a']))).toBe(false)
+    expect(isItemExcluded(subject, new Set(['b']))).toBe(true)
   })
 })
 
@@ -137,8 +137,8 @@ describe('runResult', () => {
   const undone = { moved: 2, deleted: 1, restored: 0, skipped: 3, conflicts: 0 }
 
   test.each([
-    ['an organize run says the rest stayed', runResult({ ...cancelled, summary: [['Moved', 5]] }, 'inbox'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Nezačaté videá ostali v Not Sorted.', false],
-    ['a tag run does not mention Not Sorted', runResult({ ...cancelled, summary: [['Written', 5]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18.', false],
+    ['an organize run says the rest stayed', runResult({ ...cancelled, summary: [['Moved', 5]] }, 'inbox'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Nezačaté videá ostali v zdrojovom priečinku.', false],
+    ['a tag run does not mention the source folder', runResult({ ...cancelled, summary: [['Written', 5]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18.', false],
     ['failed steps stay visible', runResult({ ...cancelled, summary: [['Failed', 1]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Niektoré kroky zlyhali.', true],
     ['an undo reports the skipped rest', runResult({ kind: 'undo', cancelled: true, summary: undone }, null), 'Zrušené. Vrátené presuny: 2, zmazané súbory: 1, obnovené zo zálohy: 0, preskočené: 3, konflikty: 0.', false],
   ])('after a cancel %s', (_case, result, text, hasProblem) => {
@@ -323,7 +323,7 @@ describe('run times', () => {
 })
 
 describe('confirmText', () => {
-  const video = (key: string, overrides: Partial<PlanItem> = {}) => item({ key, sources: [key], ...overrides })
+  const video = (key: string, overrides: Partial<PlanItem> = {}) => item({ key, ...overrides })
   const full = [
     { action: 'Move' as const, count: 1 },
     { action: 'MoveSidecar' as const, count: 2 },
@@ -334,10 +334,18 @@ describe('confirmText', () => {
 
   test('says what the run changes, what stays and how to undo it', () => {
     const items = [video('a', { steps: full }), video('b'), video('c', { status: 'NeedsReview', steps: [] })]
-    expect(confirmText(items, new Set(['a']))).toEqual({
+    expect(confirmText(items, new Set(['a']), false)).toEqual({
       text: 'Presunie sa 1 video a 2 titulky. Zapíšu sa tagy, 1 súbor NFO a 5 obrázkov.',
       note: 'Jedno video je vynechané, jedno čaká na kontrolu. Beh sa dá vrátiť v Procesoch, tagy zapísané do súborov ostanú.',
     })
+  })
+
+  test('says that empty folders go too when the run removes them', () => {
+    expect(confirmText([video('a')], new Set(['a']), true).text).toBe('Presunie sa 1 video. Odstránia sa aj prázdne priečinky.')
+  })
+
+  test('names no number of videos on the button when none is selected', () => {
+    expect([0, 1].map(organizeLabel)).toEqual(['Usporiadať', 'Usporiadať 1 video'])
   })
 })
 
@@ -392,18 +400,18 @@ describe('panel sentences', () => {
 
   test.each<[number, number, string]>([
     [1, 0, 'Hotové je 1 video.'],
-    [3, 1, 'Hotové sú 3 videá. Zvyšné 1 video ostalo v Not Sorted a dá sa usporiadať neskôr.'],
-    [0, 2, 'Hotových je 0 videí. Zvyšné 2 videá ostali v Not Sorted a dajú sa usporiadať neskôr.'],
-    [7, 5, 'Hotových je 7 videí. Zvyšných 5 ostalo v Not Sorted a dajú sa usporiadať neskôr.'],
+    [3, 1, 'Hotové sú 3 videá. Zvyšné 1 video ostalo v zdrojovom priečinku a dá sa usporiadať neskôr.'],
+    [0, 2, 'Hotových je 0 videí. Zvyšné 2 videá ostali v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
+    [7, 5, 'Hotových je 7 videí. Zvyšných 5 ostalo v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
   ])('tells what a stopped run did with %i done and %i left', (finished, remaining, sentence) => {
     expect(stoppedText(finished, remaining)).toBe(sentence)
   })
 
   test.each<[number, number, string]>([
     [0, 0, ''],
-    [1, 0, 'V Not Sorted ostalo 1 video: jedno vynechané.'],
-    [1, 1, 'V Not Sorted ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
-    [5, 0, 'V Not Sorted ostalo 5 videí: 5 vynechaných.'],
+    [1, 0, 'V zdrojovom priečinku ostalo 1 video: jedno vynechané.'],
+    [1, 1, 'V zdrojovom priečinku ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
+    [5, 0, 'V zdrojovom priečinku ostalo 5 videí: 5 vynechaných.'],
   ])('tells what a finished run left behind with %i left out and %i to review', (leftOut, review, sentence) => {
     expect(leftBehindText(leftOut, review)).toBe(sentence)
   })

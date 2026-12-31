@@ -22,7 +22,6 @@ export interface PlanItem {
   /** Reasons of the item's other rows that will not run as planned, each once. */
   notes: string[]
   steps: Array<{ action: PlanAction; count: number }>
-  sources: string[]
   /** The episode of a TV video item; null for every other item. */
   episode: EpisodeRef | null
 }
@@ -105,7 +104,7 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
     key: first.source,
     kind,
     name: basename(target),
-    title: titleOf(kind, anchor, basename(target)),
+    title: titleOf(kind, anchor, target),
     posterUrl: posterUrlOf(group),
     from: basename(first.source),
     folder: shortFolder(kind === 'folder' ? target : dirname(target), libraryRoots),
@@ -115,15 +114,18 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
       (note) => note !== reason,
     ),
     steps: stepsOf(group),
-    sources: [...new Set(group.map((row) => row.source))],
     episode: anchor?.episode ?? null,
   }
 }
 
-function titleOf(kind: PlanItemKind, anchor: PlanRow | undefined, name: string): string {
+// A movie's folder names it without the release tags its file may carry.
+function titleOf(kind: PlanItemKind, anchor: PlanRow | undefined, target: string): string {
+  const name = basename(target)
   if (kind === 'folder') return name
   const baseName = basename(name, extname(name))
-  return anchor?.mediaType === 'TV' ? episodeTitleFromName(baseName) : baseName
+  if (anchor?.mediaType === 'TV') return episodeTitleFromName(baseName)
+  const folder = basename(dirname(target))
+  return anchor?.mediaType === 'Movie' && folder !== '' && baseName.startsWith(folder) ? folder : baseName
 }
 
 // A season poster and an episode thumbnail have other file names.

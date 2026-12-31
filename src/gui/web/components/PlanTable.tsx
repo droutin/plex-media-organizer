@@ -190,6 +190,20 @@ export function PlanTable(props: PlanTableProps) {
   )
 }
 
+export function Poster({ url, isShow }: { url: string | null; isShow: boolean }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const Placeholder = isShow ? Tv : Film
+  return (
+    <span className="plan-poster">
+      {url === null || url === failedUrl ? (
+        <Placeholder size={16} />
+      ) : (
+        <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />
+      )}
+    </span>
+  )
+}
+
 interface RowProps {
   row: PlanTableRow
   isOpen: boolean
@@ -276,20 +290,6 @@ function isSameRow(previous: RowProps, next: RowProps): boolean {
     previous.isActive === next.isActive &&
     previous.isTabbable === next.isTabbable &&
     JSON.stringify(previous.row) === JSON.stringify(next.row)
-  )
-}
-
-function Poster({ url, isShow }: { url: string | null; isShow: boolean }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  const Placeholder = isShow ? Tv : Film
-  return (
-    <span className="plan-poster">
-      {url === null || url === failedUrl ? (
-        <Placeholder size={16} />
-      ) : (
-        <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedUrl(url)} />
-      )}
-    </span>
   )
 }
 

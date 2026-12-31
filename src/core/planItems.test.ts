@@ -59,9 +59,8 @@ describe('buildPlanItems', () => {
         { action: 'WriteTags', count: 1 },
         { action: 'WriteNfo', count: 1 },
       ],
-      sources: [`${inbox}\\Zradci.S03E01.mkv`],
     })
-    expect(items[2]).toMatchObject({ folder: 'Zrádci (2024)', steps: [{ action: 'SaveArtwork', count: 2 }], sources: [show] })
+    expect(items[2]).toMatchObject({ folder: 'Zrádci (2024)', steps: [{ action: 'SaveArtwork', count: 2 }] })
   })
 
   test('puts a subtitle and the artwork of a single video into that video item', () => {
@@ -74,7 +73,6 @@ describe('buildPlanItems', () => {
     ]
     const items = buildPlanItems(rows, roots)
     expect(items).toHaveLength(1)
-    expect(items[0]?.sources).toEqual([source, `${inbox}\\Movie.2020.srt`, folder])
     expect(items[0]?.steps.map((step) => step.action)).toEqual(['Move', 'MoveSidecar', 'SaveArtwork'])
   })
 
@@ -129,7 +127,6 @@ describe('buildPlanItems', () => {
         reason: 'Nerozpoznané.',
         notes: [],
         steps: [],
-        sources: [`${inbox}\\random.mkv`],
         episode: null,
       },
     ])
@@ -148,6 +145,7 @@ describe('buildPlanItems', () => {
     ['an episode by its title', 'TV', `${show}\\Season 03\\Zrádci (2024) - S03E01 - Začiatok.mkv`, 'Začiatok'],
     ['an episode without a title by its file name', 'TV', `${show}\\Season 03\\Zrádci (2024) - S03E01.mkv`, 'Zrádci (2024) - S03E01'],
     ['a movie by its file name', 'Movie', `${moviesRoot}\\Heat (1995)\\Heat (1995).mkv`, 'Heat (1995)'],
+    ['a movie by its folder when the file adds to the name', 'Movie', `${moviesRoot}\\The Matrix (1999)\\The Matrix (1999) [1080p].mkv`, 'The Matrix (1999)'],
   ] as const)('titles %s', (_case, mediaType, destination, title) => {
     expect(buildPlanItems([row({ mediaType, destination })], roots)[0]?.title).toBe(title)
   })

@@ -1,3 +1,4 @@
+import { itemKeyResolver } from './planItems.ts'
 import type { PlanRow, PlanStatus } from './types.ts'
 
 /** Row count per status, sorted by status name; works for plan rows and undo rows alike. */
@@ -14,9 +15,10 @@ export function statusCountsText(rows: ReadonlyArray<{ status: string }>): strin
     .join(', ')
 }
 
-/** Marks rows whose source the user excluded as Skipped, leaving the others as they are. */
-export function skipExcludedSources(rows: PlanRow[], excluded: ReadonlySet<string>): PlanRow[] {
+/** Marks the rows of the plan items the user excluded as Skipped, leaving the others as they are. */
+export function skipExcludedItems(rows: PlanRow[], excludedKeys: ReadonlySet<string>): PlanRow[] {
+  const itemKeyOf = itemKeyResolver(rows)
   return rows.map((row): PlanRow =>
-    excluded.has(row.source) ? { ...row, status: 'Skipped', reason: 'Vylúčené používateľom v náhľade.' } : row,
+    excludedKeys.has(itemKeyOf(row)) ? { ...row, status: 'Skipped', reason: 'Vylúčené používateľom v náhľade.' } : row,
   )
 }

@@ -15,12 +15,12 @@ export interface PlanDetailPanelProps {
   source: string
   /** Whether the clicked plan item is left out of the run; the detail's own video row may belong to another item. */
   itemExcluded: boolean
-  excludedSources: ReadonlySet<string>
+  excludedKeys: ReadonlySet<string>
   onClose: () => void
   onError: (error: unknown) => void
 }
 
-export function PlanDetailPanel({ slot, source, itemExcluded, excludedSources, onClose, onError }: PlanDetailPanelProps) {
+export function PlanDetailPanel({ slot, source, itemExcluded, excludedKeys, onClose, onError }: PlanDetailPanelProps) {
   const [detail, setDetail] = useState<PlanItemDetail | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const latest = useRef({ onClose, onError })
@@ -61,7 +61,7 @@ export function PlanDetailPanel({ slot, source, itemExcluded, excludedSources, o
           Zavrieť
         </Button>
       </header>
-      {detail === null ? <BusyBar label="Načítavam detail…" /> : <DetailBody detail={detail} excluded={itemExcluded} excludedSources={excludedSources} />}
+      {detail === null ? <BusyBar label="Načítavam detail…" /> : <DetailBody detail={detail} excluded={itemExcluded} excludedKeys={excludedKeys} />}
     </aside>
   )
 }
@@ -69,11 +69,11 @@ export function PlanDetailPanel({ slot, source, itemExcluded, excludedSources, o
 function DetailBody({
   detail,
   excluded,
-  excludedSources,
+  excludedKeys,
 }: {
   detail: PlanItemDetail
   excluded: boolean
-  excludedSources: ReadonlySet<string>
+  excludedKeys: ReadonlySet<string>
 }) {
   const { tags } = detail
   const cover =
@@ -123,7 +123,7 @@ function DetailBody({
                 previousPath={image.previousPath}
                 name={image.fileName}
                 hidden={image.hidden}
-                excluded={excludedSources.has(image.source)}
+                excluded={excludedKeys.has(image.itemKey)}
                 status={image.status}
                 reason={image.reason}
               />
@@ -156,7 +156,7 @@ function DetailBody({
                   {sidecar.source} → {sidecar.destination}
                 </span>{' '}
                 <StatusBadge status={sidecar.status} />
-                {excludedSources.has(sidecar.source) && <span className="muted"> vynechané</span>}
+                {excludedKeys.has(sidecar.itemKey) && <span className="muted"> vynechané</span>}
               </li>
             ))}
           </ul>

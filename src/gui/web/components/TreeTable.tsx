@@ -35,7 +35,7 @@ export function TreeTable({ nodes, selected, onSelectedChange, labelHeader, colu
 
   return (
     <div className="table-wrap">
-      <table className="plan-table tree-table" role="treegrid">
+      <table className="tree-table" role="treegrid">
         <thead>
           <tr>
             <th scope="col">
@@ -111,7 +111,7 @@ export function TreeTable({ nodes, selected, onSelectedChange, labelHeader, colu
                           {node.label}
                         </button>
                       )}
-                      {node.detail !== null && node.detail !== '' && <span className="muted small tree-detail">{node.detail}</span>}
+                      {node.detail !== null && node.detail !== '' && <span className="muted small">{node.detail}</span>}
                     </span>
                   </span>
                 </td>

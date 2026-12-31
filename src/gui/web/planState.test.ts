@@ -13,7 +13,6 @@ function item(key: string): PlanItem {
     reason: '',
     notes: [],
     steps: [{ action: 'Move', count: 1 }],
-    sources: [key],
     episode: null,
     title: key,
     posterUrl: null,

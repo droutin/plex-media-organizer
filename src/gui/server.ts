@@ -128,8 +128,8 @@ export function createGuiFetchHandler(
         return Response.json(session.planDetail(slot, source))
       }
       case 'POST /api/apply': {
-        const { slot, excludedSources } = await parseBody(request, applyRequestSchema)
-        return streamRun<ApplyEvent>((emit, gone) => session.apply(slot, excludedSources, emit, gone))
+        const { slot, excludedKeys } = await parseBody(request, applyRequestSchema)
+        return streamRun<ApplyEvent>((emit, gone) => session.apply(slot, excludedKeys, emit, gone))
       }
       case 'GET /api/library/image':
         return imageResponse(session, url.searchParams.get('path'))

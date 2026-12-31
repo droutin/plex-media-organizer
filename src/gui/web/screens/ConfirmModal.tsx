@@ -45,7 +45,7 @@ export function ConfirmModal({ title, confirmLabel, confirmDisabled = false, chi
         onKeyDown={keepFocusInside}
       >
         <h2 id="confirm-title">{title}</h2>
-        <div className="modal-body">{children}</div>
+        <div>{children}</div>
         <div className="actions">
           <Button autoFocus onClick={onCancel}>
             Zrušiť

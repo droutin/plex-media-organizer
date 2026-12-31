@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { skipExcludedSources } from './planSummary.ts'
+import { skipExcludedItems } from './planSummary.ts'
 import type { PlanRow } from './types.ts'
 import { groupRowsByVideo } from './videoOrder.ts'
 
@@ -43,11 +43,11 @@ describe('groupRowsByVideo', () => {
   })
 
   test('gives a shared step to the first video that is not excluded', () => {
-    expect(names(skipExcludedSources(plan, new Set([FIRST])))[2]).toEqual(['move 2', 'tags 2', 'show nfo'])
+    expect(names(skipExcludedItems(plan, new Set([FIRST])))[2]).toEqual(['move 2', 'tags 2', 'show nfo'])
   })
 
   test('keeps a shared step when all its videos are excluded', () => {
-    expect(names(skipExcludedSources(plan, new Set([FIRST, SECOND]))).flat().toSorted()).toEqual(
+    expect(names(skipExcludedItems(plan, new Set([FIRST, SECOND]))).flat().toSorted()).toEqual(
       plan.map(({ destination }) => destination).toSorted(),
     )
   })

@@ -93,9 +93,9 @@ test('a row a stopped run left out stays marked under its item', () => {
 })
 
 test('a reconnect keeps the items of the run and waits for the replayed rows', () => {
-  const started: ApplyEvent = { type: 'started', startedAt: '2026-12-31T19:00:00.000Z', items: [], excludedSources: ['b.mkv'] }
+  const started: ApplyEvent = { type: 'started', startedAt: '2026-12-31T19:00:00.000Z', items: [], excludedKeys: ['b.mkv'] }
   const rejoined = initialRunState('apply', applyAll([started, written]))
-  expect(rejoined).toMatchObject({ startedAt: '2026-12-31T19:00:00.000Z', excludedSources: ['b.mkv'], itemRows: [], index: 0 })
+  expect(rejoined).toMatchObject({ startedAt: '2026-12-31T19:00:00.000Z', excludedKeys: ['b.mkv'], itemRows: [], index: 0 })
 })
 
 test('counts finished steps and keeps every failed row beyond the recent ones', () => {

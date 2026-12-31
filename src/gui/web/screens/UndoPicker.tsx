@@ -1,13 +1,15 @@
 import { Activity, Undo2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RunLogEntry, UndoPreview } from '../../protocol.ts'
 import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import { getUndoLogs, previewUndo } from '../api.ts'
+import { hasApiCode } from '../apiError.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
+import { delay } from '../followRun.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface UndoPickerProps {
@@ -23,13 +25,17 @@ type Stage =
   | { kind: 'loading' }
   | { kind: 'no-logs' }
   | { kind: 'select-log'; logs: RunLogEntry[] }
-  | { kind: 'loading-preview'; logs: RunLogEntry[] }
+  | { kind: 'loading-preview'; logs: RunLogEntry[]; isBlocked: boolean }
   | { kind: 'preview'; logs: RunLogEntry[]; preview: UndoPreview; confirming: boolean }
 
 const PREVIEW_ROW_COUNT = 15
+// a starting guess, not measured
+const BUSY_RETRY_MS = 500
 
 export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPickerProps) {
   const [stage, setStage] = useState<Stage>({ kind: 'loading' })
+  // a newer preview, Späť or leaving the screen ends the wait for an older one
+  const newestPreview = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -46,17 +52,35 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
     )
     return () => {
       cancelled = true
+      newestPreview.current += 1
     }
   }, [])
 
   async function selectLog(logs: RunLogEntry[], logPath: string) {
-    setStage({ kind: 'loading-preview', logs })
-    try {
-      setStage({ kind: 'preview', logs, preview: await previewUndo(logPath), confirming: false })
-    } catch (error) {
-      setStage({ kind: 'select-log', logs })
-      onError(error)
+    const id = ++newestPreview.current
+    setStage({ kind: 'loading-preview', logs, isBlocked: false })
+    // no attempt limit: a plan takes as long as its lookups, and Späť ends the wait
+    while (id === newestPreview.current) {
+      try {
+        const preview = await previewUndo(logPath)
+        if (id === newestPreview.current) setStage({ kind: 'preview', logs, preview, confirming: false })
+        return
+      } catch (error) {
+        if (id !== newestPreview.current) return
+        if (!hasApiCode(error, 'busy')) {
+          setStage({ kind: 'select-log', logs })
+          onError(error)
+          return
+        }
+        setStage({ kind: 'loading-preview', logs, isBlocked: true })
+        await delay(BUSY_RETRY_MS)
+      }
     }
+  }
+
+  function backToLogs(logs: RunLogEntry[]) {
+    newestPreview.current += 1
+    setStage({ kind: 'select-log', logs })
   }
 
   switch (stage.kind) {
@@ -69,15 +93,17 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
           </div>
         </>
       )
-    case 'loading-preview':
+    case 'loading-preview': {
+      const { logs, isBlocked } = stage
       return (
         <>
-          <PageHeader title="Procesy" subtitle="Vrátiť beh" />
+          <PageHeader title="Procesy" subtitle="Vrátiť beh" actions={isBlocked ? <Button onClick={() => backToLogs(logs)}>Späť</Button> : undefined} />
           <div className="page-body">
-            <BusyBar label="Načítavam log…" />
+            <BusyBar label={isBlocked ? 'Náhľad sa načíta, keď skončí príprava plánu.' : 'Načítavam log…'} />
           </div>
         </>
       )
+    }
     case 'no-logs':
       return (
         <>
@@ -100,7 +126,7 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
               {logs.map((log) => (
                 <li key={log.path}>
                   <button type="button" className="menu-item" onClick={() => void selectLog(logs, log.path)}>
-                    <span className="menu-label">{log.label}</span>
+                    {log.label}
                   </button>
                 </li>
               ))}
@@ -118,7 +144,7 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
             subtitle="Vrátiť beh"
             actions={
               <>
-                <Button onClick={() => setStage({ kind: 'select-log', logs })}>Späť</Button>
+                <Button onClick={() => backToLogs(logs)}>Späť</Button>
                 {preview.rows.length > 0 && (
                   <Button kind="primary" icon={Undo2} onClick={() => setStage({ kind: 'preview', logs, preview, confirming: true })}>
                     Vrátiť beh…

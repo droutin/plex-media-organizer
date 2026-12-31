@@ -92,11 +92,11 @@ describe('buildPlanItemDetail for a movie', () => {
       { destination: `${movieFolder}\\Movie (2020).nfo`, content: '<movie/>', previous: null, status: 'Planned', reason: '' },
     ])
     expect(detail?.artwork).toEqual([
-      { source: movieFolder, fileName: 'poster.jpg', destination: `${movieFolder}\\poster.jpg`, previewUrl: 'https://x/p-small', previousPath: null, hidden: false, status: 'Planned', reason: '' },
-      { source: movieFolder, fileName: 'folder.jpg', destination: `${movieFolder}\\folder.jpg`, previewUrl: 'https://x/p-small', previousPath: null, hidden: true, status: 'Planned', reason: '' },
+      { itemKey: movieSource, fileName: 'poster.jpg', destination: `${movieFolder}\\poster.jpg`, previewUrl: 'https://x/p-small', previousPath: null, hidden: false, status: 'Planned', reason: '' },
+      { itemKey: movieSource, fileName: 'folder.jpg', destination: `${movieFolder}\\folder.jpg`, previewUrl: 'https://x/p-small', previousPath: null, hidden: true, status: 'Planned', reason: '' },
     ])
     expect(detail?.sidecars).toEqual([
-      { source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, status: 'Planned', reason: '' },
+      { itemKey: movieSource, source: `${inbox}\\Movie.2020.en.srt`, destination: `${movieFolder}\\Movie (2020).en.srt`, status: 'Planned', reason: '' },
     ])
   })
 
@@ -220,8 +220,14 @@ describe('buildPlanItemDetail for TV', () => {
     expect(detail?.artwork.map((artwork) => artwork.fileName)).toEqual(['poster.jpg', 'season01-poster.jpg'])
   })
 
-  test('opens the first video of the show from a show folder row', () => {
-    expect(buildPlanItemDetail(rows, showA)?.row.source).toBe(`${inbox}\\A.S01E01.mkv`)
+  test('shows a folder several episodes share with its own files only', () => {
+    const detail = buildPlanItemDetail(rows, showA)
+    expect(detail).toMatchObject({ name: { to: 'Show A (2011)' }, folder: { to: showA }, tags: null })
+    expect(detail?.nfos.map((entry) => entry.content)).toEqual(['tvshow a'])
+    expect(detail?.artwork.map((artwork) => artwork.fileName)).toEqual(['poster.jpg', 'season01-poster.jpg'])
+  })
+
+  test('opens the only video of a show from its folder row', () => {
     expect(buildPlanItemDetail(rows, showB)?.row.source).toBe(`${inbox}\\B.S01E01.mkv`)
   })
 })

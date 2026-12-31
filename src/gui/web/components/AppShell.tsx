@@ -1,12 +1,11 @@
 import { Activity, CircleAlert, CircleQuestionMark, Film, Inbox, LibraryBig, LoaderCircle, Power, Settings, Tv, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { Tab, TabStatus } from '../flow.ts'
+import { TABS, type Tab, type TabStatus } from '../flow.ts'
 import { TAB_LABELS } from '../labels.ts'
 
 export type Page = Tab | 'processes' | 'settings'
 
 const TAB_ICONS: Record<Tab, LucideIcon> = { inbox: Inbox, movies: Film, shows: Tv, unmatched: CircleQuestionMark }
-const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 
 export interface NavigationProps {
   current: Page

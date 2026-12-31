@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
-import type { PlanSlot } from '../../protocol.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { TreeTable } from '../components/TreeTable.tsx'
 import { canExclude, stepsSentence } from '../runText.ts'
@@ -8,7 +7,6 @@ import { excludedFromSelection, inboxTree } from '../tree.ts'
 import { PlanDetailPanel } from './PlanDetailPanel.tsx'
 
 export interface PlanTreeProps {
-  slot: PlanSlot
   items: readonly PlanItem[]
   /** Keys of the items that stay in the run. */
   selected: ReadonlySet<string>
@@ -18,8 +16,8 @@ export interface PlanTreeProps {
   onError: (error: unknown) => void
 }
 
-/** The plan items as a tree with status and steps per row; a leaf opens the item's detail beside it. */
-export function PlanTree({ slot, items, selected, onSelectedChange, paused, onError }: PlanTreeProps) {
+/** The library plan's items as a tree with status and steps per row; a leaf opens the item's detail beside it. */
+export function PlanTree({ items, selected, onSelectedChange, paused, onError }: PlanTreeProps) {
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const tree = useMemo(() => inboxTree(items), [items])
   const byKey = useMemo(() => new Map(items.map((item) => [item.key, item])), [items])
@@ -44,10 +42,10 @@ export function PlanTree({ slot, items, selected, onSelectedChange, paused, onEr
       />
       {detailItem !== undefined && !paused && (
         <PlanDetailPanel
-          slot={slot}
+          slot="library"
           source={detailItem.key}
           itemExcluded={canExclude(detailItem) && !selected.has(detailItem.key)}
-          excludedSources={new Set(excludedFromSelection(items, selected))}
+          excludedKeys={new Set(excludedFromSelection(items, selected))}
           onClose={() => setDetailKey(null)}
           onError={onError}
         />

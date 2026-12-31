@@ -39,7 +39,7 @@ export function planStateAfter(event: PlanEvent): PlanState {
   }
 }
 
-/** The Not Sorted choice after its plan moved to `state`: it is about the videos, so it outlives the plan it was made in. */
+/** The choice in the source folder after its plan moved to `state`: it is about the videos, so it outlives the plan it was made in. */
 export function inboxSelectionAfter(selection: PlanSelection, state: InboxState): PlanSelection {
   return state.kind === 'ready' ? refreshSelection(selection, state.items) : selection
 }

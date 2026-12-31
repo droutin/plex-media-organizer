@@ -1,4 +1,4 @@
-import { Ban, Equal, Film, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react'
+import { Ban, Equal, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
@@ -9,6 +9,7 @@ import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { ImageCard, NfoDiff, PanelFrame, TagTable } from '../components/PlanDetailParts.tsx'
+import { Poster } from '../components/PlanTable.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Tabs } from '../components/Tabs.tsx'
 import { canExclude, episodeSubtitle, fileName } from '../runText.ts'
@@ -17,7 +18,7 @@ export interface PlanDetailTabsProps {
   slot: PlanSlot
   item: PlanItem
   isLeftOut: boolean
-  excludedSources: ReadonlySet<string>
+  excludedKeys: ReadonlySet<string>
   /** Null while a run holds the selection and the plan. */
   onToggleLeftOut: (() => void) | null
   onRefreshPlan: (() => void) | null
@@ -35,7 +36,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id']
 
 export function PlanDetailTabs(props: PlanDetailTabsProps) {
-  const { slot, item, isLeftOut, excludedSources } = props
+  const { slot, item, isLeftOut, excludedKeys } = props
   const [tab, setTab] = useState<TabId>('overview')
   const [loaded, setLoaded] = useState<{ item: PlanItem; detail: PlanItemDetail } | null>(null)
   const idBase = useId()
@@ -46,7 +47,9 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
   useEffect(() => {
     closeRef.current?.focus()
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && document.querySelector('[aria-modal="true"]') === null) latest.current.onClose()
+      // a panel on a hidden page stays mounted
+      if (event.key !== 'Escape' || !closeRef.current?.checkVisibility()) return
+      if (document.querySelector('[aria-modal="true"]') === null) latest.current.onClose()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -79,7 +82,7 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
     <PanelFrame
       title={item.title}
       subtitle={episodeSubtitle(item)}
-      poster={<span className="panel-poster">{item.posterUrl === null ? <Film size={16} /> : <img src={item.posterUrl} alt="" />}</span>}
+      poster={<Poster url={item.posterUrl} isShow={item.episode !== null} />}
       onClose={props.onClose}
       closeRef={closeRef}
       tabs={hasTabs ? <Tabs label="Časti detailu" idBase={idBase} tabs={TABS} active={tab} onChange={setTab} /> : undefined}
@@ -92,21 +95,24 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
           className="panel-part"
           {...(hasTabs ? { role: 'tabpanel', id: `${idBase}-panel-${active}`, 'aria-labelledby': `${idBase}-tab-${active}` } : {})}
         >
-          {isConflict ? (
-            <Conflict detail={detail} />
-          ) : active === 'overview' ? (
-            <Overview item={item} detail={detail} isLeftOut={isLeftOut} excludedSources={excludedSources} />
-          ) : active === 'tags' ? (
-            <TagsTab tags={detail.tags} />
-          ) : active === 'images' ? (
-            <ImagesTab item={item} detail={detail} isLeftOut={isLeftOut} excludedSources={excludedSources} />
-          ) : (
-            <NfoTab nfos={detail.nfos} />
-          )}
+          {isConflict ? <Conflict detail={detail} /> : tabContent(active, { item, detail, isLeftOut, excludedKeys })}
         </div>
       )}
     </PanelFrame>
   )
+}
+
+function tabContent(tab: TabId, content: ContentProps): ReactNode {
+  switch (tab) {
+    case 'overview':
+      return <Overview {...content} />
+    case 'tags':
+      return <TagsTab tags={content.detail.tags} />
+    case 'images':
+      return <ImagesTab {...content} />
+    case 'nfo':
+      return <NfoTab nfos={content.detail.nfos} />
+  }
 }
 
 function footerOf({ item, isLeftOut, onToggleLeftOut, onRefreshPlan }: PlanDetailTabsProps, isConflict: boolean): ReactNode {
@@ -141,15 +147,15 @@ function Conflict({ detail }: { detail: PlanItemDetail }) {
   )
 }
 
-type ContentProps = Pick<PlanDetailTabsProps, 'item' | 'isLeftOut' | 'excludedSources'> & { detail: PlanItemDetail }
+type ContentProps = Pick<PlanDetailTabsProps, 'item' | 'isLeftOut' | 'excludedKeys'> & { detail: PlanItemDetail }
 
-function Overview({ item, detail, isLeftOut, excludedSources }: ContentProps) {
+function Overview({ item, detail, isLeftOut, excludedKeys }: ContentProps) {
   if (isLeftOut) {
     return (
       <>
         <Notice tone="info">
           {item.kind === 'video'
-            ? 'Vynechané z behu. Video ostane v Not Sorted a nič sa doň nezapíše.'
+            ? 'Vynechané z behu. Video ostane v zdrojovom priečinku a nič sa doň nezapíše.'
             : 'Vynechané z behu. Kroky tejto položky sa nespravia.'}
         </Notice>
         <Lines label="Súbor">
@@ -174,9 +180,11 @@ function Overview({ item, detail, isLeftOut, excludedSources }: ContentProps) {
           </p>
         ))}
       </div>
-      <Lines label="Súbor">
-        <Change from={detail.name.from} to={detail.name.to} />
-      </Lines>
+      {item.kind !== 'folder' && (
+        <Lines label="Súbor">
+          <Change from={detail.name.from} to={detail.name.to} />
+        </Lines>
+      )}
       <Lines label="Priečinok">
         <Change from={detail.folder.from} to={detail.folder.to} />
       </Lines>
@@ -188,7 +196,7 @@ function Overview({ item, detail, isLeftOut, excludedSources }: ContentProps) {
               from={fileName(sidecar.source)}
               to={fileName(sidecar.destination)}
               status={sidecar.status}
-              isExcluded={excludedSources.has(sidecar.source)}
+              isExcluded={excludedKeys.has(sidecar.itemKey)}
             />
           ))}
         </Lines>
@@ -213,7 +221,7 @@ function Overview({ item, detail, isLeftOut, excludedSources }: ContentProps) {
               from={image.previousPath === null ? null : image.fileName}
               to={image.fileName}
               status={image.status}
-              isExcluded={excludedSources.has(image.source)}
+              isExcluded={excludedKeys.has(image.itemKey)}
             />
           ))}
         </Lines>
@@ -249,7 +257,7 @@ function imageCaption(name: string, item: PlanItem): string {
   return 'Náhľad epizódy'
 }
 
-function ImagesTab({ item, detail, isLeftOut, excludedSources }: ContentProps) {
+function ImagesTab({ item, detail, isLeftOut, excludedKeys }: ContentProps) {
   const { tags } = detail
   const cover = tags?.container === 'MKV' && tags.coverUrl !== null ? { src: tags.coverUrl, tags } : null
   const { own, shared } = splitArtwork(item, detail)
@@ -261,7 +269,7 @@ function ImagesTab({ item, detail, isLeftOut, excludedSources }: ContentProps) {
       caption={imageCaption(image.fileName, item)}
       name={image.fileName}
       hidden={image.hidden}
-      excluded={excludedSources.has(image.source)}
+      excluded={excludedKeys.has(image.itemKey)}
       status={image.status}
       reason={image.reason}
     />

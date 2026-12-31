@@ -31,7 +31,6 @@ function movie(name: string, hasSidecar: boolean): PlanItem {
     reason: '',
     notes: [],
     steps: actions.map((action) => ({ action, count: 1 })),
-    sources: [key],
     episode: null,
   }
 }
@@ -53,7 +52,7 @@ export function pictureRun(): RunState {
     type: 'started',
     startedAt: '2026-12-31T13:20:00.000Z',
     items: PICTURE_ITEMS,
-    excludedSources: [pictureKey(LEFT_OUT)],
+    excludedKeys: [pictureKey(LEFT_OUT)],
   })
 }
 

@@ -77,7 +77,7 @@ TMDb vie, aby si to nemusel hľadať znova:
   `<video>.jpg` a plagát série `Season 01\Season01.jpg`,
 - **obal vložený do MKV**.
 
-Zapisuje sa pri usporiadaní zo stránky Nové videá (po presune) a v záložkách
+Zapisuje sa pri usporiadaní zo stránky Nové videá (po presune) a na stránkach
 Filmy a Seriály, ktoré pracujú s už usporiadanou knižnicou (`moviesPath`,
 `tvShowsPath`) a nič nepresúvajú. Všetko sa najprv ukáže v pláne a zapíše sa až
 po potvrdení.
@@ -199,9 +199,9 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   vrátenie behu ho vráti späť.
 - Počas behu vidno hotové kroky, aktuálny súbor a pri prepisovaní MKV aj
   percentá. `Pozastaviť` dokončí aktuálny krok a počká na `Pokračovať`.
-- `Zastaviť` (v záložkách knižnice a pri vrátení `Zrušiť`) dokončí
+- `Zastaviť` (na stránkach knižnice a pri vrátení `Zrušiť`) dokončí
   rozpracované video, ďalšie nezačne a uloží CSV log. Nezačaté videá ostanú v
-  Not Sorted. Zrušené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
+  zdrojovom priečinku. Zrušené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
   príprava plánu.
 - Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
   priebeh od začiatku, aj keď je pozastavený.
@@ -229,7 +229,7 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 2. Stránka Nové videá ukáže plán bez presunu súborov.
 3. Skontroluj hlavne položky `Naplánované`, `Na kontrolu` a `Konflikt`.
 4. `Usporiadať N videí` po potvrdení reálne presunie súbory a zapíše CSV log do `logs`.
-5. V záložkách Filmy a Seriály doplníš metadáta k už usporiadanej knižnici cez
+5. Na stránkach Filmy a Seriály doplníš metadáta k už usporiadanej knižnici cez
    `Doplniť chýbajúce` alebo `Pregenerovať`. Config musí mať existujúci
    `sourcePath` (overuje ho načítanie configu).
 6. V Plexe spusti `Scan Library Files`.

@@ -66,7 +66,7 @@ describe('planTable before a run', () => {
   })
 
   test('the shared show folder gives the show its poster and counts as no video', () => {
-    const shared = { ...PICTURE_ITEMS[0]!, key: 'art', kind: 'folder' as const, folder: 'The Bear (2022)', sources: ['art'], posterUrl: 'poster.jpg' }
+    const shared = { ...PICTURE_ITEMS[0]!, key: 'art', kind: 'folder' as const, folder: 'The Bear (2022)', posterUrl: 'poster.jpg' }
     const rows = table({ items: [...PICTURE_ITEMS, shared] })
     expect(rowOf(rows, 'show:The Bear (2022)')).toMatchObject({ posterUrl: 'poster.jpg', source: '4 videá' })
     expect(rowOf(rows, 'art')).toMatchObject({ kind: 'item', label: 'Spoločné pre seriál', posterUrl: null })

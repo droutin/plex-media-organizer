@@ -26,7 +26,7 @@ import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanIt
 import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
-import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
+import { skipExcludedItems, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
 import { RunControl } from '../core/runControl.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
@@ -281,23 +281,24 @@ export class GuiSession {
     return withPreviousFiles(detail, rows, { readText: readTextOrNull, exists: existsSync })
   }
 
-  async apply(slot: PlanSlot, excludedSources: string[], emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
+  async apply(slot: PlanSlot, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
     this.requireIdle()
     const plan = this.requirePlan(slot)
-    const planned = new Set(plan.rows.map((row) => row.source))
-    const unknown = excludedSources.filter((source) => !planned.has(source))
+    const { items } = planItemsOf(plan)
+    const planned = new Set(items.map((item) => item.key))
+    const unknown = excludedKeys.filter((key) => !planned.has(key))
     if (unknown.length > 0) {
       throw new SessionError('unknown-source', `Zdroje nie sú v pláne: ${unknown.join(', ')}`)
     }
 
-    const videos = groupRowsByVideo(skipExcludedSources(plan.rows, new Set(excludedSources)))
+    const videos = groupRowsByVideo(skipExcludedItems(plan.rows, new Set(excludedKeys)))
     const total = videos.flat().length
     const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
     const control = new RunControl()
     const feed = new RunFeed<ApplyEvent>()
     void feed.follow(emit, gone)
     this.setRun({ kind: 'applying', place: plan.place, control, feed })
-    feed.publish({ type: 'started', startedAt: new Date().toISOString(), items: planItemsOf(plan).items, excludedSources })
+    feed.publish({ type: 'started', startedAt: new Date().toISOString(), items, excludedKeys })
     // from the whole plan: an excluded row still belongs to its item
     const itemKeyOf = itemKeyResolver(plan.rows)
     let writerHandedOff = false

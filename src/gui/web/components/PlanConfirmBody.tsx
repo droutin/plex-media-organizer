@@ -1,13 +1,21 @@
 import type { PlanItem } from '../../../core/planItems.ts'
-import { confirmText, countPlannedSteps, overwriteSentence, unselectedSources } from '../runText.ts'
+import { confirmText, countPlannedSteps, overwriteSentence, unselectedKeys } from '../runText.ts'
 
-/** The body of the confirm dialog of a run over the selected plan items; `overwrites` adds the backup warning. */
-export function PlanConfirmBody({ items, selected, overwrites }: { items: readonly PlanItem[]; selected: ReadonlySet<string>; overwrites: boolean }) {
-  const { text, note } = confirmText(items, selected)
+export interface PlanConfirmBodyProps {
+  items: readonly PlanItem[]
+  selected: ReadonlySet<string>
+  /** Adds the backup warning. */
+  overwrites: boolean
+  removesEmptyFolders: boolean
+}
+
+/** The body of the confirm dialog of a run over the selected plan items. */
+export function PlanConfirmBody({ items, selected, overwrites, removesEmptyFolders }: PlanConfirmBodyProps) {
+  const { text, note } = confirmText(items, selected, removesEmptyFolders)
   return (
     <>
       <p>{text}</p>
-      {overwrites && <p>{overwriteSentence(countPlannedSteps(items, unselectedSources(items, selected)))}</p>}
+      {overwrites && <p>{overwriteSentence(countPlannedSteps(items, unselectedKeys(items, selected)))}</p>}
       <p className="muted">{note}</p>
     </>
   )

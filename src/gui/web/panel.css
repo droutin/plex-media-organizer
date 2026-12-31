@@ -81,6 +81,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 16px 20px 16px 19px;
 }
 
@@ -130,7 +131,7 @@
   width: 100px;
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .panel-counts dd {
@@ -157,13 +158,13 @@
   padding-right: 12px;
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .panel-label {
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 16px;
 }
 

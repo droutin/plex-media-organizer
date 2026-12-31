@@ -48,7 +48,7 @@ export function UnmatchedTab({ scan, onRescan }: { scan: ScanState<UnmatchedNode
               <p className="muted">V priečinku Unmatched nie sú žiadne videá.</p>
             ) : (
             <div className="table-wrap">
-              <table className="plan-table">
+              <table>
                 <thead>
                   <tr>
                     <th scope="col">Súbor</th>

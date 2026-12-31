@@ -14,7 +14,6 @@ function item(overrides: Partial<PlanItem>): PlanItem {
     reason: '',
     notes: [],
     steps: [{ action: 'Move', count: 1 }],
-    sources: ['k'],
     episode: null,
     title: 'k',
     posterUrl: null,
@@ -23,7 +22,7 @@ function item(overrides: Partial<PlanItem>): PlanItem {
 }
 
 function episodeItem(key: string, season: number, episode: number, episodeEnd: number | null = null): PlanItem {
-  return item({ key, name: `${key}.mkv`, sources: [key], episode: { show: 'Show', season, episode, episodeEnd } })
+  return item({ key, name: `${key}.mkv`, episode: { show: 'Show', season, episode, episodeEnd } })
 }
 
 describe('inboxTree', () => {
@@ -37,7 +36,7 @@ describe('inboxTree', () => {
   })
 
   test('shared show artwork sits under its show', () => {
-    const shared = item({ key: 'art', kind: 'folder', folder: 'Show', sources: ['art'] })
+    const shared = item({ key: 'art', kind: 'folder', folder: 'Show' })
     const tree = inboxTree([shared, episodeItem('e1', 1, 1)])
     expect(tree).toHaveLength(1)
     expect(tree[0]?.children.map((child) => child.label)).toEqual(['Séria 1', 'Spoločné pre seriál'])
@@ -79,13 +78,13 @@ describe('selection', () => {
     expect(toggleNode(show, toggleNode(show, selected)).size).toBe(0)
   })
 
-  test('excluded sources are the sources of runnable items that are not selected', () => {
+  test('excluded keys are the keys of runnable items that are not selected', () => {
     const items = [
-      item({ key: 'a', sources: ['a', 'a.nfo'] }),
-      item({ key: 'b', sources: ['b'] }),
-      item({ key: 'c', sources: ['c'], steps: [] }),
+      item({ key: 'a' }),
+      item({ key: 'b' }),
+      item({ key: 'c', steps: [] }),
     ]
-    expect(excludedFromSelection(items, new Set(['b'])).toSorted()).toEqual(['a', 'a.nfo'])
+    expect(excludedFromSelection(items, new Set(['b'])).toSorted()).toEqual(['a'])
     expect(excludedFromSelection(items, new Set(['a', 'b']))).toEqual([])
   })
 })

@@ -12,7 +12,7 @@ import { controlText, fileName, runPhase, runResult, stepText, type RunPhase } f
 import { useRun } from '../useRun.ts'
 
 /** How a run gets on the screen: started by this page, or joined because it already runs. */
-export type ApplyStart = { kind: 'start'; excludedSources: string[] } | { kind: 'join' }
+export type ApplyStart = { kind: 'start'; excludedKeys: string[] } | { kind: 'join' }
 
 export type UndoStart = { kind: 'start' } | { kind: 'join' }
 

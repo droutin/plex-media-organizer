@@ -59,7 +59,6 @@ describe('NDJSON events', () => {
             reason: 'Žiadny konflikt',
             notes: [],
             steps: [{ action: 'Move', count: 1 }],
-            sources: [slovakRow.source],
             episode: { show: 'Žltý kôň (2020)', season: 1, episode: 2, episodeEnd: null },
           },
         ],
@@ -114,13 +113,13 @@ describe('request schemas', () => {
     expect(configDraftSchema.safeParse({ ...DEFAULT_CONFIG_DRAFT, contentType: 'Anime' }).success).toBe(false)
   })
 
-  test('applyRequestSchema rejects a non-array excludedSources', () => {
-    expect(applyRequestSchema.safeParse({ slot: 'inbox', excludedSources: 'a.mkv' }).success).toBe(false)
+  test('applyRequestSchema rejects a non-array excludedKeys', () => {
+    expect(applyRequestSchema.safeParse({ slot: 'inbox', excludedKeys: 'a.mkv' }).success).toBe(false)
   })
 
   test('applyRequestSchema accepts an empty list for a known slot and rejects an unknown slot', () => {
-    expect(applyRequestSchema.parse({ slot: 'library', excludedSources: [] })).toEqual({ slot: 'library', excludedSources: [] })
-    expect(applyRequestSchema.safeParse({ slot: 'trash', excludedSources: [] }).success).toBe(false)
+    expect(applyRequestSchema.parse({ slot: 'library', excludedKeys: [] })).toEqual({ slot: 'library', excludedKeys: [] })
+    expect(applyRequestSchema.safeParse({ slot: 'trash', excludedKeys: [] }).success).toBe(false)
   })
 
   test('libraryPlanRequestSchema accepts none and all and rejects own', () => {
