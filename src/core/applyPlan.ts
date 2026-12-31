@@ -4,7 +4,7 @@ import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { pathExists, samePath } from './paths.ts'
 import type { MetadataPayload, PlanAction, PlanRow, RunMode, StepActivity } from './types.ts'
 
-export const VIDEO_NOT_MOVED_REASON = 'Video sa nepresunulo; metadáta sa nezapísali.'
+export const VIDEO_NOT_MOVED_REASON = 'Video sa nepresunulo, preto sa tento krok vynechal.'
 
 const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork'])
 

@@ -82,7 +82,8 @@ export interface ApplyResult {
 
 /**
  * Applies the rows of each video in order; once the checkpoint says stop, that row and all later ones become
- * Skipped. A step several videos share waits for the first of them that gets in place.
+ * Skipped. The steps of a video that did not get in place are skipped too; one that several videos share waits for
+ * the first of them that does.
  */
 export async function applyRows(videos: PlanRow[][], writer: MetadataWriter, hooks: ApplyHooks): Promise<ApplyResult> {
   const groups = videos.map((rows) => [...rows])
@@ -94,7 +95,7 @@ export async function applyRows(videos: PlanRow[][], writer: MetadataWriter, hoo
   for (const [position, group] of groups.entries()) {
     let isVideoMissing = false
     for (const [step, row] of group.entries()) {
-      const isOrphan: boolean = !stopped && isVideoMissing && row.status === 'Planned' && (row.videoSources ?? []).length > 1
+      const isOrphan: boolean = !stopped && isVideoMissing && row.status === 'Planned'
       if (isOrphan && handOver(row, groups.slice(position + 1))) continue
       stopped ||= (await hooks.checkpoint({ startsVideo: step === 0 })) === 'stop'
       const index = results.length

@@ -150,6 +150,29 @@ describe('applyRows', () => {
     expect(started).toEqual([0])
     expect(reported).toEqual([[0, 'Moved'], [1, 'Skipped'], [2, 'Skipped']])
   })
+
+  test('a subtitle stays with a video whose target appeared before the run', async () => {
+    const source = join(dir, 'film.mkv')
+    const subtitle = join(dir, 'film.srt')
+    const taken = join(dir, 'out', 'Film (2000).mkv')
+    await mkdir(join(dir, 'out'))
+    await Promise.all([source, subtitle, taken].map((path) => writeFile(path, path)))
+    const plan = [
+      row({ source, destination: taken }),
+      row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: subtitle, destination: join(dir, 'out', 'Film (2000).srt'), videoSources: [source] }),
+    ]
+
+    const { rows: results } = await applyRows(groupRowsByVideo(plan), fakeMetadataWriter(), {
+      ...noSteps,
+      onRow: () => undefined,
+      checkpoint: goOn,
+      journal: noJournal,
+    })
+
+    expect(results.map((result) => result.status)).toEqual(['Conflict', 'Skipped'])
+    expect(await readFile(subtitle, 'utf8')).toBe(subtitle)
+    expect(await readFile(taken, 'utf8')).toBe(taken)
+  })
 })
 
 describe('steps several videos share', () => {
