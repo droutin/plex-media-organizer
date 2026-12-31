@@ -104,6 +104,9 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 - Pri MKV sa po zápise tagov podľa možnosti upraví len hlavička na začiatku
   súboru, čo je rýchle aj pri veľkých videách. Ak sa do nej údaje nezmestia
   alebo má súbor neznáme usporiadanie, `mkvmerge` prepíše celý súbor.
+- Súbor `header-….bin` v `<logsPath>\backup\<runId>\` je pôvodná hlavička MKV,
+  ktorú sa nepodarilo vrátiť, alebo program skončil uprostred zápisu. Prvý riadok
+  obsahuje cestu k videu a pozíciu, zvyšok sú bajty, ktoré na ňu patria.
 - Viac žánrov (napr. „Action / Science Fiction“) Icaros v Details zobrazí
   oddelené bodkočiarkou.
 - Zápis do MKV nahradí **všetky** globálne tagy súboru, aj tie, ktoré

@@ -157,7 +157,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     })
     const before = await inspect()
 
-    expect(rebuildSeekHeadInPlace(video)).toEqual({ kind: 'rebuilt', warning: '' })
+    expect(rebuildSeekHeadInPlace(video, join(dir, 'backup'))).toEqual({ kind: 'rebuilt', warning: '' })
 
     expect(readMissingSeekHeadTargets(video)).toEqual([])
     expect(await inspect()).toEqual(before)

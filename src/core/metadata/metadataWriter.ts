@@ -136,7 +136,7 @@ export function createMetadataWriter(
       const missing = readMissingSeekHeadTargets(videoPath)
       if (missing === 'unknown') return usable('SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.')
       if (missing.length === 0) return usable('')
-      const rebuild = rebuildSeekHead(videoPath)
+      const rebuild = rebuildSeekHead(videoPath, run.backupDir)
       switch (rebuild.kind) {
         case 'rebuilt':
           return usable(rebuild.warning)
@@ -169,7 +169,7 @@ export function createMetadataWriter(
         if (!tags.ok) return failed(tags.error)
         const seekHead = await completeSeekHead(videoPath, onActivity)
         if (seekHead.kind === 'damaged') {
-          return failed(`Hlavička videa je poškodená, obnov súbor z vlastnej zálohy: ${seekHead.error}`)
+          return failed(`Hlavička videa je poškodená, obnov ju alebo celý súbor z vlastnej zálohy: ${seekHead.error}`)
         }
         return written(coverWarning, tags.warning, seekHead.warning, await verifyTitle(videoPath, payload.segmentTitle))
       } catch (error) {

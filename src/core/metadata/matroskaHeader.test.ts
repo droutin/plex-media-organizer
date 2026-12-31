@@ -1,4 +1,7 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   CLUSTER,
   CRC32,
@@ -13,8 +16,22 @@ import {
   TRACKS,
   VOID,
 } from '../testing/matroskaBytes.ts'
-import { rebuildSeekHead, type HeaderFile } from './matroskaHeader.ts'
+import { rebuildSeekHead, rebuildSeekHeadInPlace, type HeaderFile } from './matroskaHeader.ts'
 import { missingSeekHeadTargets } from './matroskaLayout.ts'
+
+let dir: string
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'plexorg-header-'))
+})
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const VIDEO = 'D:\\Filmy\\Žena.mkv'
+const backupDir = () => join(dir, 'backup')
+const backup = () => ({ dir: backupDir(), videoPath: VIDEO })
 
 const info = element(INFO, Buffer.from('info'))
 const tracks = element(TRACKS, Buffer.from('tracks'))
@@ -106,7 +123,7 @@ describe('rebuildSeekHead', () => {
   ])('completes the only SeekHead and leaves the media data and the file size as they were with %s', (_case, voidBytes) => {
     const before = taggedFile({ voidBytes })
     const bytes = Buffer.from(before)
-    expect(rebuildSeekHead(memoryFile(bytes))).toEqual({ kind: 'rebuilt', warning: '' })
+    expect(rebuildSeekHead(memoryFile(bytes), backup())).toEqual({ kind: 'rebuilt', warning: '' })
 
     expect(missingSeekHeadTargets((offset, length) => bytes.subarray(offset, offset + length), bytes.length)).toEqual([])
     const mediaStart = before.indexOf(cluster)
@@ -119,7 +136,7 @@ describe('rebuildSeekHead', () => {
 
   test('keeps every Tags element and lists each of them', () => {
     const bytes = taggedFile()
-    rebuildSeekHead(memoryFile(bytes))
+    rebuildSeekHead(memoryFile(bytes), backup())
     const dataStart = bytes.indexOf(Buffer.from(SEEK_HEAD))
     const header = bytes.subarray(dataStart, bytes.indexOf(info))
     for (const tags of [frontTags, tailTags]) {
@@ -140,27 +157,66 @@ describe('rebuildSeekHead', () => {
     ['the file is not Matroska', Buffer.from('not a matroska file at all')],
   ])('writes nothing when %s', (_case, before) => {
     const bytes = Buffer.from(before)
-    expect(rebuildSeekHead(memoryFile(bytes))).toEqual({ kind: 'notPossible' })
+    expect(rebuildSeekHead(memoryFile(bytes), backup())).toEqual({ kind: 'notPossible' })
     expect(bytes.equals(before)).toBe(true)
   })
 
   test('puts the original bytes back when the written header does not pass the check', () => {
     const before = taggedFile()
     const bytes = Buffer.from(before)
-    const outcome = rebuildSeekHead(memoryFile(bytes, (written, write) => (write === 1 ? corrupted(written) : written)))
+    const outcome = rebuildSeekHead(memoryFile(bytes, (written, write) => (write === 1 ? corrupted(written) : written)), backup())
+    expect(outcome.kind).toBe('restored')
+    expect(bytes.equals(before)).toBe(true)
+    expect(existsSync(backupDir())).toBe(false)
+  })
+
+  test('counts as restored when the write fails after the original bytes are back', () => {
+    const before = taggedFile()
+    const bytes = Buffer.from(before)
+    const disk = memoryFile(bytes, (written, write) => (write === 1 ? corrupted(written) : written))
+    const outcome = rebuildSeekHead(
+      {
+        ...disk,
+        write: (written, offset) => {
+          disk.write(written, offset)
+          throw new Error('fsync zlyhal')
+        },
+      },
+      backup(),
+    )
     expect(outcome.kind).toBe('restored')
     expect(bytes.equals(before)).toBe(true)
   })
 
-  test('says the header is damaged when the original bytes cannot be put back', () => {
+  test('keeps the original bytes in a file when they cannot be put back, and says where', () => {
+    const before = taggedFile()
     const outcome = rebuildSeekHead(
-      memoryFile(taggedFile(), (written, write) => {
+      memoryFile(Buffer.from(before), (written, write) => {
         if (write > 1) throw new Error('disk odpojený')
         return corrupted(written)
       }),
+      backup(),
     )
     expect(outcome).toMatchObject({ kind: 'damaged' })
-    expect(outcome.kind === 'damaged' ? outcome.error : '').toContain('disk odpojený')
+    const error = outcome.kind === 'damaged' ? outcome.error : ''
+    expect(error).toContain('disk odpojený')
+
+    const [name] = readdirSync(backupDir())
+    const saved = readFileSync(join(backupDir(), name!))
+    const lineEnd = saved.indexOf('\n')
+    const offset = before.indexOf(Buffer.from(SEEK_HEAD))
+    expect(JSON.parse(saved.subarray(0, lineEnd).toString())).toEqual({ video: VIDEO, offset })
+    expect(saved.subarray(lineEnd + 1).equals(before.subarray(offset, before.indexOf(cluster)))).toBe(true)
+    expect(error).toContain(join(backupDir(), name!))
+    expect(error).toContain(String(offset))
+  })
+
+  test('writes nothing when the original bytes cannot be saved first', () => {
+    writeFileSync(backupDir(), 'in the way')
+    const before = taggedFile()
+    const bytes = Buffer.from(before)
+    expect(rebuildSeekHead(memoryFile(bytes), backup())).toEqual({ kind: 'notPossible' })
+    expect(bytes.equals(before)).toBe(true)
   })
 
   test('stays rebuilt with a warning when only the old SeekHead cannot be cleared', () => {
@@ -170,9 +226,31 @@ describe('rebuildSeekHead', () => {
         if (write > 1) throw new Error('disk odpojený')
         return written
       }),
+      backup(),
     )
     expect(outcome.kind).toBe('rebuilt')
     expect(outcome.kind === 'rebuilt' ? outcome.warning : '').toContain('disk odpojený')
     expect(missingSeekHeadTargets((offset, length) => bytes.subarray(offset, offset + length), bytes.length)).toEqual([])
+  })
+})
+
+describe('rebuildSeekHeadInPlace', () => {
+  test('rebuilds a file on disk and leaves no saved header behind', () => {
+    const video = join(dir, 'movie.mkv')
+    writeFileSync(video, taggedFile())
+    expect(rebuildSeekHeadInPlace(video, backupDir())).toEqual({ kind: 'rebuilt', warning: '' })
+    expect(existsSync(backupDir())).toBe(false)
+  })
+
+  test('is not possible for a file that must not be written', () => {
+    const video = join(dir, 'movie.mkv')
+    writeFileSync(video, taggedFile())
+    chmodSync(video, 0o444)
+    expect(rebuildSeekHeadInPlace(video, backupDir())).toEqual({ kind: 'notPossible' })
+    chmodSync(video, 0o666)
+  })
+
+  test('throws when the file cannot be opened for another reason', () => {
+    expect(() => rebuildSeekHeadInPlace(join(dir, 'gone.mkv'), backupDir())).toThrow('ENOENT')
   })
 })

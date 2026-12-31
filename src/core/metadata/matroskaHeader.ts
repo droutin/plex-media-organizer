@@ -1,17 +1,22 @@
-import { closeSync, fstatSync, fsyncSync, openSync, writeSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, rmdirSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
 import { errorMessage } from '../errors.ts'
+import { hasErrorCode } from '../paths.ts'
 import {
-  MAX_ID_BYTES,
   MAX_SEEK_HEAD_BYTES,
   missingSeekHeadTargets,
+  readElement,
   readHeader,
+  readSeekEntries,
   readSegment,
   REQUIRED_TARGETS,
   SEEK_HEAD_ID,
   SEEK_ID,
   SEEK_ID_ID,
+  SEEK_POSITION_ID,
   VOID_ID,
-  type ElementHeader,
+  type FileElement,
 } from './matroskaLayout.ts'
 import { byteReader, type ByteReader } from './mp4Layout.ts'
 
@@ -33,19 +38,12 @@ export type HeaderRebuild =
   | { kind: 'damaged'; error: string }
 
 const CLUSTER_ID = 0x1f43b675
-const CRC32_ID = 0xbf
-const SEEK_POSITION_ID = 0x53ac
 // Info, Tracks, Cues, Tags, Attachments, Chapters
 const MOVABLE_IDS = new Set([0x1549a966, 0x1654ae6b, 0x1c53bb6b, 0x1254c367, 0x1941a469, 0x1043a770])
 // the area is held in memory twice; a starting guess that leaves room for embedded fonts
 const MAX_AREA_BYTES = 64 * 1024 * 1024
 const POSITION_BYTES = 8
 const MAX_ONE_BYTE_SIZE = 126
-
-interface SegmentElement extends ElementHeader {
-  offset: number
-  end: number
-}
 
 interface SeekTarget {
   id: number
@@ -58,23 +56,33 @@ interface HeaderLayout {
   areaStart: number
   clusterOffset: number
   /** Elements between the first SeekHead and the first Cluster, without SeekHeads and Voids. */
-  movable: SegmentElement[]
+  movable: FileElement[]
   /** Verified seek targets at or behind the first Cluster. */
   fixedTargets: SeekTarget[]
   /** A second SeekHead behind the first Cluster. */
-  tailSeekHead: SegmentElement | null
+  tailSeekHead: FileElement | null
 }
 
-export function rebuildSeekHeadInPlace(path: string): HeaderRebuild {
+// no write access, or another program holds the file
+const NOT_WRITABLE_CODES = ['EPERM', 'EACCES', 'EBUSY', 'EROFS']
+
+/** Where the original header is kept while it is being replaced; the video path is written into the file. */
+export interface HeaderBackup {
+  dir: string
+  videoPath: string
+}
+
+export function rebuildSeekHeadInPlace(path: string, backupDir: string): HeaderRebuild {
   let descriptor: number
   try {
     descriptor = openSync(path, 'r+')
-  } catch {
-    // no write access: the caller's rewrite reports why, or waits until the file is free
+  } catch (error) {
+    if (!NOT_WRITABLE_CODES.some((code) => hasErrorCode(error, code))) throw error
+    // the caller's rewrite reports why, or waits until the file is free
     return { kind: 'notPossible' }
   }
   try {
-    return rebuildSeekHead({
+    const file: HeaderFile = {
       size: fstatSync(descriptor).size,
       read: byteReader(descriptor),
       write: (bytes, offset) => {
@@ -82,26 +90,78 @@ export function rebuildSeekHeadInPlace(path: string): HeaderRebuild {
         fsyncSync(descriptor)
         if (written !== bytes.length) throw new Error(`zapísalo sa ${written} z ${bytes.length} bajtov`)
       },
-    })
+    }
+    return rebuildSeekHead(file, { dir: backupDir, videoPath: path })
   } finally {
     closeSync(descriptor)
   }
 }
 
-export function rebuildSeekHead(file: HeaderFile): HeaderRebuild {
+export function rebuildSeekHead(file: HeaderFile, backup: HeaderBackup): HeaderRebuild {
   const layout = readLayout(file)
   if (!layout) return { kind: 'notPossible' }
   const { areaStart, clusterOffset, tailSeekHead } = layout
   const original = file.read(areaStart, clusterOffset - areaStart)
   const area = buildArea(layout, original)
   if (!area) return { kind: 'notPossible' }
+  const saved = saveArea(backup, original, areaStart)
+  if (!saved) return { kind: 'notPossible' }
   try {
     file.write(area, areaStart)
     assertRebuilt(file, areaStart, area)
   } catch (error) {
-    return restoreArea(file, areaStart, original, errorMessage(error))
+    const restoreError = restoreArea(file, areaStart, original)
+    if (restoreError === null) return { kind: 'restored', error: joinSentences(errorMessage(error), saved.discard()) }
+    return {
+      kind: 'damaged',
+      error: `${errorMessage(error)}; návrat pôvodných bajtov zlyhal: ${restoreError}. Pôvodná hlavička je v súbore ${saved.path}, patrí na pozíciu ${areaStart}.`,
+    }
   }
-  return { kind: 'rebuilt', warning: tailSeekHead ? clearSeekHead(file, tailSeekHead) : '' }
+  return { kind: 'rebuilt', warning: joinSentences(tailSeekHead ? clearSeekHead(file, tailSeekHead) : '', saved.discard()) }
+}
+
+function joinSentences(...parts: string[]): string {
+  return parts.filter((part) => part !== '').join(' ')
+}
+
+/** A saved header on the disk; `discard` returns a warning when the file could not be deleted. */
+interface SavedArea {
+  path: string
+  discard: () => string
+}
+
+// The first line says which video the bytes behind it belong to and where. Null when the file is not safely on the disk.
+function saveArea({ dir, videoPath }: HeaderBackup, area: Buffer, offset: number): SavedArea | null {
+  const path = join(dir, `header-${randomUUID()}.bin`)
+  let isDirNew = false
+  const remove = () => {
+    rmSync(path, { force: true })
+    if (isDirNew) rmdirSync(dir)
+  }
+  try {
+    isDirNew = mkdirSync(dir, { recursive: true }) !== undefined
+    const descriptor = openSync(path, 'wx')
+    try {
+      writeFileSync(descriptor, Buffer.concat([Buffer.from(`${JSON.stringify({ video: videoPath, offset })}\n`), area]))
+      fsyncSync(descriptor)
+    } finally {
+      closeSync(descriptor)
+    }
+  } catch (error) {
+    console.warn('Pôvodná hlavička sa nedá odložiť, súbor sa neupraví na mieste.', error)
+    warningOf(remove)
+    return null
+  }
+  return { path, discard: () => warningOf(remove) }
+
+  function warningOf(removal: () => void): string {
+    try {
+      removal()
+      return ''
+    } catch (error) {
+      return `Odložená hlavička ${path} sa nezmazala: ${errorMessage(error)}`
+    }
+  }
 }
 
 function readLayout({ read, size: fileSize }: HeaderFile): HeaderLayout | null {
@@ -111,7 +171,7 @@ function readLayout({ read, size: fileSize }: HeaderFile): HeaderLayout | null {
   const segmentEnd = dataStart + segment.header.size
   if (segmentEnd > fileSize) return null
 
-  const front: SegmentElement[] = []
+  const front: FileElement[] = []
   let offset = dataStart
   while (readHeader(read, offset)?.id !== CLUSTER_ID) {
     const element = readElement(read, offset, segmentEnd)
@@ -129,7 +189,7 @@ function readLayout({ read, size: fileSize }: HeaderFile): HeaderLayout | null {
   if (chainedTargets.length > 1) return null
 
   let targets = firstTargets.filter((target) => target.id !== SEEK_HEAD_ID)
-  let chained: SegmentElement | null = null
+  let chained: FileElement | null = null
   if (chainedTargets[0]) {
     chained = readElement(read, chainedTargets[0].offset, segmentEnd)
     if (chained?.id !== SEEK_HEAD_ID) return null
@@ -163,45 +223,15 @@ function readLayout({ read, size: fileSize }: HeaderFile): HeaderLayout | null {
   }
 }
 
-function readElement(read: ByteReader, offset: number, limit: number): SegmentElement | null {
-  if (offset >= limit) return null
-  const header = readHeader(read, offset)
-  if (!header || header.isUnknownSize) return null
-  const end = offset + header.headerLength + header.size
-  return end <= limit ? { ...header, offset, end } : null
-}
-
 // stricter than what players accept: one entry that is not understood makes the whole SeekHead unusable
-function readSeekTargets(read: ByteReader, seekHead: SegmentElement, dataStart: number): SeekTarget[] | null {
+function readSeekTargets(read: ByteReader, seekHead: FileElement, dataStart: number): SeekTarget[] | null {
   if (seekHead.size > MAX_SEEK_HEAD_BYTES) return null
-  const children = readChildren(read, seekHead)
-  if (!children) return null
   const targets: SeekTarget[] = []
-  for (const child of children) {
-    if (child.id === CRC32_ID || child.id === VOID_ID) continue
-    const fields = child.id === SEEK_ID ? readChildren(read, child) : null
-    const id = fields?.find((field) => field.id === SEEK_ID_ID)
-    const position = fields?.find((field) => field.id === SEEK_POSITION_ID)
-    if (!id || !position || id.size > MAX_ID_BYTES || position.size > POSITION_BYTES) return null
-    targets.push({ id: readUint(read, id), offset: dataStart + readUint(read, position) })
+  for (const entry of readSeekEntries(read, seekHead)) {
+    if (!entry || entry.position === null) return null
+    targets.push({ id: entry.id, offset: dataStart + entry.position })
   }
   return targets
-}
-
-function readChildren(read: ByteReader, parent: SegmentElement): SegmentElement[] | null {
-  const children: SegmentElement[] = []
-  let offset = parent.offset + parent.headerLength
-  while (offset < parent.end) {
-    const child = readElement(read, offset, parent.end)
-    if (!child) return null
-    children.push(child)
-    offset = child.end
-  }
-  return children
-}
-
-function readUint(read: ByteReader, element: SegmentElement): number {
-  return read(element.offset + element.headerLength, element.size).reduce((value, byte) => value * 256 + byte, 0)
 }
 
 // null when the elements do not fit, or when the rest is one byte, which no Void can fill
@@ -234,18 +264,23 @@ function assertRebuilt(file: HeaderFile, areaStart: number, area: Buffer): void 
   }
 }
 
-function restoreArea(file: HeaderFile, areaStart: number, original: Buffer, error: string): HeaderRebuild {
+// Null when the original bytes are back. What the file holds decides: a flush can fail after they were written.
+function restoreArea(file: HeaderFile, areaStart: number, original: Buffer): string | null {
+  let restoreError = 'pôvodné bajty sa prečítali inak'
   try {
     file.write(original, areaStart)
-    if (!file.read(areaStart, original.length).equals(original)) throw new Error('pôvodné bajty sa prečítali inak')
-  } catch (restoreError) {
-    return { kind: 'damaged', error: `${error}; návrat pôvodných bajtov zlyhal: ${errorMessage(restoreError)}` }
+  } catch (error) {
+    restoreError = errorMessage(error)
   }
-  return { kind: 'restored', error }
+  try {
+    return file.read(areaStart, original.length).equals(original) ? null : restoreError
+  } catch (error) {
+    return `${restoreError}; ${errorMessage(error)}`
+  }
 }
 
 // nothing points at the old SeekHead any more, so a failure here leaves a readable file
-function clearSeekHead(file: HeaderFile, seekHead: SegmentElement): string {
+function clearSeekHead(file: HeaderFile, seekHead: FileElement): string {
   try {
     file.write(buildVoid(seekHead.end - seekHead.offset), seekHead.offset)
     return ''
