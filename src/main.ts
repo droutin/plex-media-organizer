@@ -18,7 +18,8 @@ const PRESENCE_DELAYS = { closedDelayMs: 5_000, lostDelayMs: 30 * 60_000 }
 
 function openPage(url: string): void {
   const opened = openBrowser(url, process.platform, (argv) => {
-    Bun.spawn(argv, { stdio: ['ignore', 'ignore', 'ignore'] })
+    // Windows kills an attached child together with this process, and a second start exits right after this.
+    Bun.spawn(argv, { stdio: ['ignore', 'ignore', 'ignore'], detached: true })
   })
   if (!opened) {
     // The box blocks the server too, so the page loads only after OK.
