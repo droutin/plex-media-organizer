@@ -51,7 +51,12 @@ export function videoPath(anchor: PlanRow): string {
 }
 
 export function buildPlanItems(rows: readonly PlanRow[], libraryRoots: readonly string[]): PlanItem[] {
-  return [...groupRows(rows).groups.values()].map((group) => toItem(group, libraryRoots))
+  const items = [...groupRows(rows).groups.values()].map((group) => toItem(group, libraryRoots))
+  const isMovie = (item: PlanItem) => item.kind === 'video' && item.episode === null
+  const byTitle = Map.groupBy(items.filter(isMovie), (item) => item.title)
+  // two versions of one movie keep the tags in their file names that tell them apart
+  const isAmbiguous = (item: PlanItem) => isMovie(item) && byTitle.get(item.title)!.length > 1
+  return items.map((item) => (isAmbiguous(item) ? { ...item, title: basename(item.name, extname(item.name)) } : item))
 }
 
 /** Finds the {@link PlanItem.key} of a row of `rows`, also of a copy whose status changed during a run. */
@@ -86,6 +91,11 @@ function groupKey(row: PlanRow, videos: ReadonlySet<string>): string {
   return ownerKey !== null && videos.has(ownerKey) ? ownerKey : keyOf(row.source)
 }
 
+/** Whether the rows of one item are the files several videos share. */
+export function isSharedFolder(group: readonly PlanRow[]): boolean {
+  return !group.some(isAnchor) && (group[0]?.videoSources?.length ?? 0) > 1
+}
+
 // Same normalization as samePath, so one key stands for every spelling of a path.
 export function keyOf(path: string): string {
   return stripTrailingSep(path).toLowerCase()
@@ -95,7 +105,7 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
   const anchor = group.find(isAnchor)
   const first = keyRow(group)
   const status = STATUS_SEVERITY.find((candidate) => group.some((row) => row.status === candidate)) ?? first.status
-  const kind: PlanItemKind = anchor ? 'video' : (first.videoSources?.length ?? 0) > 1 ? 'folder' : 'other'
+  const kind: PlanItemKind = anchor ? 'video' : isSharedFolder(group) ? 'folder' : 'other'
   // A planned item explains itself by its video row; artwork reasons only repeat the step name.
   const reason =
     status === 'Planned' ? (anchor?.reason ?? '') : ([first, ...group].find((row) => row.status === status)?.reason ?? '')

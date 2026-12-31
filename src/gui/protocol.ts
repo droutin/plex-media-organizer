@@ -171,7 +171,8 @@ export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
 
 export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedKeys: z.array(z.string()) })
 
-export const undoPreviewRequestSchema = z.object({ logPath: z.string() })
+/** The run log to preview or undo; the undo names it so it never runs another log's preview. */
+export const undoRequestSchema = z.object({ logPath: z.string() })
 
 export const planDetailRequestSchema = z.object({ slot: planSlotSchema, source: z.string() })
 

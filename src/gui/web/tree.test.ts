@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { MovieNode, ShowNode } from '../../core/library/libraryTypes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import { excludedFromSelection, expandedDefault, inboxTree, moviesTree, nodeState, refreshSelection, seasonId, showsTree, toggleNode, visibleRows } from './tree.ts'
+import { expandedDefault, inboxTree, moviesTree, nodeState, refreshSelection, seasonId, showsTree, toggleNode, visibleRows } from './tree.ts'
 
 function item(overrides: Partial<PlanItem>): PlanItem {
   return {
@@ -76,16 +76,6 @@ describe('selection', () => {
     expect(nodeState(season2, selected)).toBe('none')
     expect(toggleNode(show, selected).size).toBe(3)
     expect(toggleNode(show, toggleNode(show, selected)).size).toBe(0)
-  })
-
-  test('excluded keys are the keys of runnable items that are not selected', () => {
-    const items = [
-      item({ key: 'a' }),
-      item({ key: 'b' }),
-      item({ key: 'c', steps: [] }),
-    ]
-    expect(excludedFromSelection(items, new Set(['b'])).toSorted()).toEqual(['a'])
-    expect(excludedFromSelection(items, new Set(['a', 'b']))).toEqual([])
   })
 })
 

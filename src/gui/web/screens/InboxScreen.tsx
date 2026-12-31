@@ -25,8 +25,8 @@ import {
   planSubtitle,
   RUN_STATUS_TEXTS,
   runStatus,
+  unselectedKeys,
 } from '../runText.ts'
-import { excludedFromSelection } from '../tree.ts'
 import { usePlanConfirmation } from '../usePlanConfirmation.ts'
 import { useRun } from '../useRun.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
@@ -277,7 +277,7 @@ export function InboxScreen(props: InboxScreenProps) {
                 slot="inbox"
                 item={opened}
                 isLeftOut={canExclude(opened) && !selected.has(opened.key)}
-                excludedKeys={new Set(excludedFromSelection(items, selected))}
+                excludedKeys={unselectedKeys(items, selected)}
                 onToggleLeftOut={runState === null ? () => toggleLeftOut(opened.key) : null}
                 onRefreshPlan={runState === null ? refreshPlan : null}
                 onClose={closeDetail}
@@ -312,7 +312,7 @@ export function InboxScreen(props: InboxScreenProps) {
           confirmLabel={organizeLabel(counts.taken)}
           onConfirm={() => {
             setConfirming(false)
-            props.onApply(excludedFromSelection(items, selected))
+            props.onApply([...unselectedKeys(items, selected)])
           }}
           onCancel={() => setConfirming(false)}
         >

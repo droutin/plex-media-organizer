@@ -14,7 +14,7 @@ import {
   planRequestSchema,
   planSlotSchema,
   presenceLeaveRequestSchema,
-  undoPreviewRequestSchema,
+  undoRequestSchema,
   type ApplyEvent,
   type ErrorCode,
   type ErrorMessage,
@@ -139,11 +139,13 @@ export function createGuiFetchHandler(
       case 'GET /api/undo/logs':
         return Response.json(await session.undoLogs())
       case 'POST /api/undo/preview': {
-        const { logPath } = await parseBody(request, undoPreviewRequestSchema)
+        const { logPath } = await parseBody(request, undoRequestSchema)
         return Response.json(await session.previewUndo(logPath))
       }
-      case 'POST /api/undo/apply':
-        return streamRun<UndoEvent>((emit, gone) => session.applyUndo(emit, gone))
+      case 'POST /api/undo/apply': {
+        const { logPath } = await parseBody(request, undoRequestSchema)
+        return streamRun<UndoEvent>((emit, gone) => session.applyUndo(logPath, emit, gone))
+      }
       case 'GET /api/run/events': {
         const stream = eventStream<RunEvent>()
         return stream.response(session.followRun(stream.emit, stream.gone))

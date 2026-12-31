@@ -14,7 +14,7 @@ import { useRun } from '../useRun.ts'
 /** How a run gets on the screen: started by this page, or joined because it already runs. */
 export type ApplyStart = { kind: 'start'; excludedKeys: string[] } | { kind: 'join' }
 
-export type UndoStart = { kind: 'start' } | { kind: 'join' }
+export type UndoStart = { kind: 'start'; logPath: string } | { kind: 'join' }
 
 export type RunSpec =
   | { kind: 'apply'; slot: PlanSlot; mode: RunMode; start: ApplyStart }

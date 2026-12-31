@@ -150,6 +150,11 @@ describe('buildPlanItems', () => {
     expect(buildPlanItems([row({ mediaType, destination })], roots)[0]?.title).toBe(title)
   })
 
+  test('titles two versions of one movie by their files', () => {
+    const versions = ['1080p', '2160p'].map((tag) => row({ mediaType: 'Movie', source: `C:\\Inbox\\${tag}.mkv`, destination: `${roots[0]}\\Dune (2021)\\Dune (2021) - ${tag}.mkv` }))
+    expect(buildPlanItems(versions, roots).map((item) => item.title)).toEqual(['Dune (2021) - 1080p', 'Dune (2021) - 2160p'])
+  })
+
   test('takes the poster of an item from its own planned poster, not from a season poster', () => {
     const owners = ['S03E01', 'S03E02'].map((code) => `${inbox}\\Zradci.${code}.mkv`)
     const image = (file: string) =>

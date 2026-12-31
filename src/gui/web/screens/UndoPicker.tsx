@@ -14,7 +14,7 @@ import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface UndoPickerProps {
   /** Starts the undo of the previewed run. */
-  onStart: () => void
+  onStart: (logPath: string) => void
   onExit: () => void
   onError: (error: unknown) => void
   /** The run to preview at once, without choosing it. */
@@ -59,7 +59,7 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
   async function selectLog(logs: RunLogEntry[], logPath: string) {
     const id = ++newestPreview.current
     setStage({ kind: 'loading-preview', logs, isBlocked: false })
-    // no attempt limit: a plan takes as long as its lookups, and Späť ends the wait
+    // no attempt limit: a plan takes as long as its lookups
     while (id === newestPreview.current) {
       try {
         const preview = await previewUndo(logPath)
@@ -175,7 +175,7 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
             <ConfirmModal
               title="Vrátiť beh?"
               confirmLabel="Vrátiť beh"
-              onConfirm={onStart}
+              onConfirm={() => onStart(preview.logPath)}
               onCancel={() => setStage({ kind: 'preview', logs, preview, confirming: false })}
             >
               <p>Vráti sa {preview.moves} presunov, zmaže {preview.deletes} vytvorených súborov a obnoví {preview.restores} súborov zo zálohy.</p>

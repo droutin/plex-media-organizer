@@ -26,7 +26,7 @@ import {
   unfinishedRunText,
   failedRows,
   isItemExcluded,
-  withItemsExcluded,
+  unselectedKeys,
   outcomeSentence,
   planningProgress,
   runResult,
@@ -91,15 +91,11 @@ describe('canExclude', () => {
   })
 })
 
-describe('withItemsExcluded', () => {
-  const items = [item({ key: 'a' }), item({ key: 'b' })]
-
-  test('leaves out the given items and keeps other exclusions', () => {
-    expect([...withItemsExcluded(new Set(['z']), items, true)].sort()).toEqual(['a', 'b', 'z'])
-  })
-
-  test('includes the given items again and keeps other exclusions', () => {
-    expect([...withItemsExcluded(new Set(['a', 'b', 'z']), items, false)]).toEqual(['z'])
+describe('unselectedKeys', () => {
+  test('leaves out the items that run a step and are not selected', () => {
+    const items = [item({ key: 'a' }), item({ key: 'b' }), item({ key: 'c', steps: [] })]
+    expect([...unselectedKeys(items, new Set(['b']))]).toEqual(['a'])
+    expect([...unselectedKeys(items, new Set(['a', 'b']))]).toEqual([])
   })
 })
 

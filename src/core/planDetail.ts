@@ -1,7 +1,7 @@
 import { basename, dirname } from 'node:path'
 import { explorerFieldList, type ExplorerFieldEntry } from './metadata/explorerFields.ts'
 import { samePath } from './paths.ts'
-import { isAnchor, itemKeyResolver, videoPath } from './planItems.ts'
+import { isAnchor, isSharedFolder, itemKeyResolver, videoPath } from './planItems.ts'
 import type { PlanRow, PlanStatus } from './types.ts'
 
 /** The tag block of one video: what Explorer will show after the tag write. */
@@ -76,7 +76,7 @@ export function buildPlanItemDetail(rows: PlanRow[], source: string): PlanItemDe
   const itemKeyOf = itemKeyResolver(rows)
   // an episode's thumbnail has the season folder as its source too, so the folder's own rows are found by the item
   const shared = rows.filter((row) => samePath(itemKeyOf(row), source))
-  if ((shared[0]?.videoSources?.length ?? 0) > 1 && !shared.some(isAnchor)) return folderDetail(shared, itemKeyOf)
+  if (isSharedFolder(shared)) return folderDetail(shared, itemKeyOf)
 
   const anchor =
     clicked.find(isAnchor) ??

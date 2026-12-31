@@ -57,19 +57,10 @@ const STEP_ICONS: Record<CellState, LucideIcon> = {
 }
 
 export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
-  const { state, lostMessage, controlError, isEnding, hasEndedUnseen } = run
+  const { state, lostMessage, controlError, isEnding } = run
   const { outcome, startedAt, endedAt } = state
   // the keys keep a focused Pozastaviť from turning into Vrátiť under a key press
   const doneButton = <DoneButton key="done" onClick={onDone} />
-  if (hasEndedUnseen) {
-    return (
-      <PanelFrame title={TITLE} footer={doneButton}>
-        <Notice tone="info" role="status">
-          Beh medzitým skončil. Výsledok nájdeš v Procesoch.
-        </Notice>
-      </PanelFrame>
-    )
-  }
   if (lostMessage !== null) {
     return (
       <PanelFrame

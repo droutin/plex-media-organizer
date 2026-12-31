@@ -513,9 +513,10 @@ describe('undo', () => {
 
   test('records the undo run in the crash log', async () => {
     const target = await session()
-    await target.previewUndo(await applyDoneLog(target))
+    const logPath = await applyDoneLog(target)
+    await target.previewUndo(logPath)
     crashLog.events.length = 0
-    await target.applyUndo(() => undefined)
+    await target.applyUndo(logPath, () => undefined)
     expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual([
       'started undo Vrátiť beh 3',
       'finished Moved: 3',
@@ -543,7 +544,7 @@ describe('undo', () => {
     expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 })
 
     const undo = collector<UndoEvent>()
-    await target.applyUndo(undo.emit)
+    await target.applyUndo(logPath, undo.emit)
 
     expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
     expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
@@ -563,7 +564,16 @@ describe('undo', () => {
 
   test('applyUndo is rejected outside undo review', async () => {
     const target = await session()
-    await expect(target.applyUndo(() => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(target.applyUndo('run.csv', () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+  })
+
+  test('applyUndo refuses a log other than the previewed one and moves nothing', async () => {
+    const target = await session()
+    await target.previewUndo(await applyDoneLog(target))
+
+    await expect(target.applyUndo(join(dir, 'logs', 'other.csv'), () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+
+    for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(false)
   })
 })
 
@@ -641,7 +651,7 @@ describe('requestQuit', () => {
     const refused = { code: 'wrong-state', message: 'Program sa ukončuje.' }
     await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject(refused)
     await quit
-    await expect(target.applyUndo(() => undefined)).rejects.toMatchObject(refused)
+    await expect(target.applyUndo('run.csv', () => undefined)).rejects.toMatchObject(refused)
     await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toMatchObject(refused)
     await expect(target.saveConfig(draft())).rejects.toMatchObject(refused)
     await expect(target.clearTmdbCache()).rejects.toMatchObject(refused)
@@ -698,11 +708,12 @@ describe('requestQuit', () => {
 
   test('stops an undo between rows', async () => {
     const target = await session()
-    await target.previewUndo(await applyDoneLog(target))
+    const logPath = await applyDoneLog(target)
+    await target.previewUndo(logPath)
     let quit: Promise<void> | null = null
     const undo = collector<UndoEvent>()
 
-    await target.applyUndo((event) => {
+    await target.applyUndo(logPath, (event) => {
       undo.emit(event)
       if (event.type === 'row' && event.index === 0) quit = target.requestQuit()
     })
@@ -850,7 +861,7 @@ describe('library flow', () => {
     await target.previewUndo(logPath)
     const nfo = MATRIX_VIDEO().replace('.mkv', '.nfo')
 
-    await target.applyUndo((event) => {
+    await target.applyUndo(logPath, (event) => {
       if (event.type === 'row' && event.index === 0) writeFileSync(nfo, '<movie/>')
     })
 

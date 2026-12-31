@@ -20,16 +20,6 @@ export function canExclude(item: PlanItem): boolean {
   return item.steps.length > 0
 }
 
-/** A copy of `excludedKeys` with every item of `items` left out (`exclude`) or included again. */
-export function withItemsExcluded(excludedKeys: ReadonlySet<string>, items: readonly PlanItem[], exclude: boolean): Set<string> {
-  const next = new Set(excludedKeys)
-  for (const { key } of items) {
-    if (exclude) next.add(key)
-    else next.delete(key)
-  }
-  return next
-}
-
 /** Whether the item counts as a video; folders and shared files do not. */
 export function isVideoItem(item: PlanItem): boolean {
   if (item.kind === 'video' || item.steps.some((step) => step.action === 'MoveUnmatched')) return true
@@ -238,8 +228,7 @@ export function ranText(startedAt: string, endedAt: string, now: Date): string {
 
 /** The keys of the items a run over the ticked ones leaves out. */
 export function unselectedKeys(items: readonly PlanItem[], selected: ReadonlySet<string>): Set<string> {
-  const left = items.filter((item) => canExclude(item) && !selected.has(item.key))
-  return withItemsExcluded(new Set(), left, true)
+  return new Set(items.filter((item) => canExclude(item) && !selected.has(item.key)).map((item) => item.key))
 }
 
 /** The videos of a plan: all, those a run takes, those unticked and those that wait for a look. */

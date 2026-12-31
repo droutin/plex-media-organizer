@@ -1,5 +1,5 @@
 import { Check, CircleAlert, Inbox, RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { LibraryPlanRequest, PlanOutputs } from '../../protocol.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
@@ -16,8 +16,7 @@ import { ScanWarnings } from '../components/ScanWarnings.tsx'
 import { TreeTable } from '../components/TreeTable.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import type { LibraryRowInfo, LibraryView } from '../libraryRows.ts'
-import { canExclude, itemCountLabel } from '../runText.ts'
-import { excludedFromSelection } from '../tree.ts'
+import { canExclude, itemCountLabel, unselectedKeys } from '../runText.ts'
 import { useImageCache } from '../useImageCache.ts'
 import { usePlanConfirmation } from '../usePlanConfirmation.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
@@ -300,7 +299,6 @@ function LibraryReview({
   onError: (error: unknown) => void
 }) {
   const { confirming, setConfirming } = usePlanConfirmation(items)
-  const excluded = useMemo(() => excludedFromSelection(items, selected), [items, selected])
   const anyIncluded = items.some((item) => canExclude(item) && selected.has(item.key))
 
   if (items.length === 0) {
@@ -344,7 +342,7 @@ function LibraryReview({
         />
       </div>
       {confirming && (
-        <ConfirmModal title="Zapísať metadáta?" confirmLabel="Zapísať" onConfirm={() => onApply(excluded)} onCancel={() => setConfirming(false)}>
+        <ConfirmModal title="Zapísať metadáta?" confirmLabel="Zapísať" onConfirm={() => onApply([...unselectedKeys(items, selected)])} onCancel={() => setConfirming(false)}>
           <PlanConfirmBody items={items} selected={selected} overwrites={overwrite === 'all'} removesEmptyFolders={false} />
         </ConfirmModal>
       )}

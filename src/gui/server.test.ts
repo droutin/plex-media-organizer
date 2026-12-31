@@ -544,7 +544,7 @@ describe('undo', () => {
     const [log] = logs
     if (log === undefined) throw new Error('expected an undoable log')
     const preview = await call(handler, '/api/undo/preview', post('/api/undo/preview', { logPath: log.path }))
-    const events = await collect(await call(handler, '/api/undo/apply', { method: 'POST' }), undoEventSchema)
+    const events = await collect(await call(handler, '/api/undo/apply', post('/api/undo/apply', { logPath: log.path })), undoEventSchema)
 
     expect(undoPreviewSchema.parse(await preview.json()).moves).toBe(MOVIES.length)
     expect(events.at(-1)).toEqual({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })

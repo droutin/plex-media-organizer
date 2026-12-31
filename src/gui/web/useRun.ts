@@ -115,7 +115,11 @@ export function useRun(spec: RunSpec | null, callbacks: RunCallbacks): RunContro
 }
 
 function startConnection(run: RunSpec): RunConnection {
-  if (run.kind === 'undo') return { kind: 'undo', connect: startUndo }
+  if (run.kind === 'undo') {
+    const { start } = run
+    if (start.kind === 'join') return joinConnection('undo')
+    return { kind: 'undo', connect: (onEvent) => startUndo(start.logPath, onEvent) }
+  }
   const { slot, start } = run
   if (start.kind === 'join') return joinConnection('apply')
   return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedKeys, onEvent) }

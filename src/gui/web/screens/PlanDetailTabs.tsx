@@ -1,5 +1,5 @@
 import { Ban, Equal, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { PlanStatus } from '../../../core/types.ts'
@@ -75,7 +75,8 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
   const detail = loaded?.item === item ? loaded.detail : null
   // only the video's own conflict stops it; a conflicting sidecar leaves the rest of the plan to show.
   // Until the detail tells them apart, the item's status keeps a stopped video's tabs from flashing.
-  const isConflict = (detail === null ? item.status : detail.row.status) === 'Conflict'
+  // A shared folder is never moved, so its conflict is one file's and the other files are still written.
+  const isConflict = item.kind !== 'folder' && (detail === null ? item.status : detail.row.status) === 'Conflict'
   const hasTabs = item.kind === 'video' && !isConflict
   const active = hasTabs ? tab : 'overview'
   return (
@@ -102,7 +103,7 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
   )
 }
 
-function tabContent(tab: TabId, content: ContentProps): ReactNode {
+function tabContent(tab: TabId, content: ContentProps): ReactElement {
   switch (tab) {
     case 'overview':
       return <Overview {...content} />

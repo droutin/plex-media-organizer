@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { TreeTable } from '../components/TreeTable.tsx'
-import { canExclude, stepsSentence } from '../runText.ts'
-import { excludedFromSelection, inboxTree } from '../tree.ts'
+import { canExclude, stepsSentence, unselectedKeys } from '../runText.ts'
+import { inboxTree } from '../tree.ts'
 import { PlanDetailPanel } from './PlanDetailPanel.tsx'
 
 export interface PlanTreeProps {
@@ -45,7 +45,7 @@ export function PlanTree({ items, selected, onSelectedChange, paused, onError }:
           slot="library"
           source={detailItem.key}
           itemExcluded={canExclude(detailItem) && !selected.has(detailItem.key)}
-          excludedKeys={new Set(excludedFromSelection(items, selected))}
+          excludedKeys={unselectedKeys(items, selected)}
           onClose={() => setDetailKey(null)}
           onError={onError}
         />

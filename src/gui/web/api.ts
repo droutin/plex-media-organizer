@@ -100,8 +100,8 @@ export async function previewUndo(logPath: string): Promise<UndoPreview> {
   return undoPreviewSchema.parse(await (await request('POST', '/api/undo/preview', { logPath })).json())
 }
 
-export async function startUndo(onEvent: (event: UndoEvent) => void): Promise<void> {
-  await stream('POST', '/api/undo/apply', undefined, undoEventSchema, onEvent)
+export async function startUndo(logPath: string, onEvent: (event: UndoEvent) => void): Promise<void> {
+  await stream('POST', '/api/undo/apply', { logPath }, undoEventSchema, onEvent)
 }
 
 const joinRun =

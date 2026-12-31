@@ -293,7 +293,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
   const closeApply = useCallback((tab: ApplyTab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
 
-  const startUndo = useCallback(() => setUndoRun({ kind: 'start' }), [])
+  const startUndo = useCallback((logPath: string) => setUndoRun({ kind: 'start', logPath }), [])
 
   const closeUndo = useCallback(() => setUndoRun(null), [])
 

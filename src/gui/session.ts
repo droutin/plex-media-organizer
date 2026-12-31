@@ -368,10 +368,12 @@ export class GuiSession {
     return { logPath, rows, ...countUndoKinds(rows), retainedTagWrites: countRetainedTagWrites(logRows) }
   }
 
-  async applyUndo(emit: (event: UndoEvent) => void, gone?: AbortSignal): Promise<void> {
+  async applyUndo(logPath: string, emit: (event: UndoEvent) => void, gone?: AbortSignal): Promise<void> {
     this.requireIdle()
     const review = this.undoReview
     if (review === null) throw this.wrongState('Nie je pripravený náhľad vrátenia.')
+    // of two previews asked for at once, the last one to finish is kept
+    if (review.logPath !== logPath) throw this.wrongState('Pripravený je náhľad iného behu. Vyber beh znova.')
     const control = new RunControl()
     const feed = new RunFeed<UndoEvent>()
     void feed.follow(emit, gone)

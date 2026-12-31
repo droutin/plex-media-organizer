@@ -1150,8 +1150,10 @@ tr.excluded .item-name {
   white-space: nowrap;
 }
 
-/* Scrolls itself, under the toolbar; its parent is a column of bounded height. */
+/* Scrolls itself, under the toolbar; its parent is a column of bounded height.
+   Positioned, so the visually hidden texts inside scroll with it and do not stretch the page. */
 .plan-grid {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;

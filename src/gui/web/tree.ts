@@ -1,7 +1,7 @@
 import type { MovieNode, ShowNode } from '../../core/library/libraryTypes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { EpisodeRef } from '../../core/types.ts'
-import { fileName, unselectedKeys } from './runText.ts'
+import { fileName } from './runText.ts'
 
 /** A row of a checkable tree; `leafKeys` holds every leaf key at or under the node, a leaf holding its own. */
 export interface TreeNode {
@@ -98,11 +98,6 @@ export function toggleNode(node: TreeNode, selected: ReadonlySet<string>): Set<s
     else next.add(key)
   }
   return next
-}
-
-/** The apply request's `excludedKeys`: the key of each runnable item that is not selected. */
-export function excludedFromSelection(items: readonly PlanItem[], selected: ReadonlySet<string>): string[] {
-  return [...unselectedKeys(items, selected)]
 }
 
 /** The plan items on the screen and the keys of the ticked ones. */
