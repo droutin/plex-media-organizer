@@ -14,12 +14,11 @@ import { defaultExpanded, filtersOf, groupsOf, planTable, type PlanFilter, type 
 import { isItemExcluded, outOfLabel, runStatus, runSubtitle, unselectedKeys } from '../runText.ts'
 import { visibleColumns } from '../runView.ts'
 import { usePlanConfirmation } from '../usePlanConfirmation.ts'
-import { useRun } from '../useRun.ts'
+import type { ApplyStart, RunControls } from '../useRun.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanDetailTabs } from './PlanDetailTabs.tsx'
 import { PlanSummaryPanel } from './PlanSummaryPanel.tsx'
 import { RunPanel } from './RunPanel.tsx'
-import type { ApplyStart, RunSpec } from './RunProgress.tsx'
 
 export type VideoCounts = ReturnType<typeof countVideos>
 
@@ -57,6 +56,8 @@ export interface PlanRunViewProps {
   onViewStateChange: (change: Partial<PlanViewState>) => void
   /** The run on the screen, or null while the plan is. */
   run: ApplyStart | null
+  /** What `run` has come to. */
+  controls: RunControls
   confirm: {
     /** The button that asks and the one that confirms. */
     label: (counts: VideoCounts) => string
@@ -71,19 +72,14 @@ export interface PlanRunViewProps {
   /** Opens the undo preview of the run that wrote this log. */
   onUndo: (logPath: string) => void
   onRunClosed: () => void
-  onRunFinished: () => void
-  onRunLost: () => void
-  onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
 }
 
-/** A plan under review, then the run over it. It must stay mounted through the run, so the run is followed only once. */
+/** A plan under review, then the run over it. */
 export function PlanRunView(props: PlanRunViewProps) {
-  const { slot, run, viewState, onViewStateChange, confirm, extraAction, onRefreshPlan, onError } = props
+  const { slot, run, controls, viewState, onViewStateChange, confirm, extraAction, onRefreshPlan, onError } = props
   const { search } = viewState
   const onSearchChange = (next: PlanSearch) => onViewStateChange({ search: next })
-  const spec = useMemo<RunSpec | null>(() => (run === null ? null : { kind: 'apply', slot, start: run }), [run, slot])
-  const controls = useRun(spec, { onFinished: props.onRunFinished, onLost: props.onRunLost, onError: props.onRunFailed })
   const runState = run === null ? null : controls.state
 
   // A new plan starts right after the run, so from its first event on the run has its own items and selection.

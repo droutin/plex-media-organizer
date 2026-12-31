@@ -8,9 +8,10 @@ import { EmptyState } from './components/EmptyState.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { Notice } from './components/Notice.tsx'
 import { PageHeader } from './components/PageHeader.tsx'
-import { startDecision, TABS, type StartDecision, type Tab } from './flow.ts'
+import { startDecision, TABS, type FollowedRun, type StartDecision, type Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
 import { quitDialogText, unfinishedRunText } from './runText.ts'
+import { RunsProvider } from './RunsProvider.tsx'
 import { navigate, type Screen } from './screen.ts'
 import { ConfirmModal } from './screens/ConfirmModal.tsx'
 import { InboxScreen } from './screens/InboxScreen.tsx'
@@ -20,6 +21,7 @@ import { RunProgress } from './screens/RunProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
 import { UndoPicker } from './screens/UndoPicker.tsx'
 import { UnmatchedTab } from './screens/UnmatchedTab.tsx'
+import type { FollowedRunCallbacks } from './useRun.ts'
 import { tabStatusOf, useWorkspace } from './useWorkspace.ts'
 
 export function App() {
@@ -98,6 +100,30 @@ export function App() {
     setScreen((current) => (current.kind === 'undo' ? { kind: 'tabs' } : current))
   }
 
+  /** Takes the run that did not start or failed off its page. */
+  function closeRun(run: FollowedRun) {
+    switch (run.kind) {
+      case 'inboxApply':
+        workspace.closeApply('inbox')
+        break
+      case 'libraryApply':
+        workspace.closeApply(run.tab)
+        break
+      case 'undo':
+        closeUndo()
+        break
+    }
+  }
+
+  const runCallbacks: FollowedRunCallbacks = {
+    onFinished: (run) => workspace.refreshAfter(run, 'finished'),
+    onLost: (run) => workspace.refreshAfter(run, 'lost'),
+    onError: (run, error) => {
+      closeRun(run)
+      workspace.runFailed(run, error)
+    },
+  }
+
   const exitToTabs = () => open({ kind: 'tabs' })
   const exitSettings = () => open({ kind: workspace.undoRun === null ? 'tabs' : 'undo' })
 
@@ -144,59 +170,52 @@ export function App() {
   }
 
   return (
-    <AppShell navigation={navigation()}>
-      <div className="shell-banners">
-        {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
-        {startupNotice !== null && (
-          <Notice
-            tone="warning"
-            role="status"
-            action={
-              <Button kind="quiet" onClick={() => setStartupNotice(null)}>
-                Zavrieť
-              </Button>
-            }
+    <RunsProvider applyRuns={workspace.applyRuns} undoRun={workspace.undoRun} callbacks={runCallbacks}>
+      <AppShell navigation={navigation()}>
+        <div className="shell-banners">
+          {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
+          {startupNotice !== null && (
+            <Notice
+              tone="warning"
+              role="status"
+              action={
+                <Button kind="quiet" onClick={() => setStartupNotice(null)}>
+                  Zavrieť
+                </Button>
+              }
+            >
+              {startupNotice}
+            </Notice>
+          )}
+        </div>
+        <div className="shell-page">
+          {renderScreen()}
+          {workspace.undoRun !== null && (
+            <div hidden={screen.kind !== 'undo'}>
+              <RunProgress onExit={closeUndo} />
+            </div>
+          )}
+          {TABS.map((tab) => (
+            <section key={tab} className="tab-page" aria-label={TAB_LABELS[tab]} hidden={screen.kind !== 'tabs' || tab !== activeTab}>
+              {renderTab(tab)}
+            </section>
+          ))}
+        </div>
+        {quitDialog !== null && (
+          <ConfirmModal
+            title={quitDialog.title}
+            confirmLabel={quitDialog.confirmLabel}
+            onConfirm={() => {
+              setQuitDialog(null)
+              requestQuit()
+            }}
+            onCancel={() => setQuitDialog(null)}
           >
-            {startupNotice}
-          </Notice>
+            <p>{quitDialog.text}</p>
+          </ConfirmModal>
         )}
-      </div>
-      <div className="shell-page">
-        {renderScreen()}
-        {workspace.undoRun !== null && (
-          <div hidden={screen.kind !== 'undo'}>
-            <RunProgress
-              run={{ kind: 'undo', start: workspace.undoRun }}
-              onFinished={() => workspace.refreshAfter({ kind: 'undo' }, 'finished')}
-              onExit={closeUndo}
-              onLost={() => workspace.refreshAfter({ kind: 'undo' }, 'lost')}
-              onError={(error) => {
-                closeUndo()
-                workspace.runFailed({ kind: 'undo' }, error)
-              }}
-            />
-          </div>
-        )}
-        {TABS.map((tab) => (
-          <section key={tab} className="tab-page" aria-label={TAB_LABELS[tab]} hidden={screen.kind !== 'tabs' || tab !== activeTab}>
-            {renderTab(tab)}
-          </section>
-        ))}
-      </div>
-      {quitDialog !== null && (
-        <ConfirmModal
-          title={quitDialog.title}
-          confirmLabel={quitDialog.confirmLabel}
-          onConfirm={() => {
-            setQuitDialog(null)
-            requestQuit()
-          }}
-          onCancel={() => setQuitDialog(null)}
-        >
-          <p>{quitDialog.text}</p>
-        </ConfirmModal>
-      )}
-    </AppShell>
+      </AppShell>
+    </RunsProvider>
   )
 
   function renderTab(tab: Tab) {
@@ -210,13 +229,7 @@ export function App() {
             run={workspace.applyRuns.inbox}
             onPlan={workspace.planInbox}
             onApply={(excludedKeys) => workspace.startApply('inbox', excludedKeys)}
-            onRunFinished={() => workspace.refreshAfter({ kind: 'inboxApply' }, 'finished')}
             onRunClosed={() => workspace.closeApply('inbox')}
-            onRunLost={() => workspace.refreshAfter({ kind: 'inboxApply' }, 'lost')}
-            onRunFailed={(error) => {
-              workspace.closeApply('inbox')
-              workspace.runFailed({ kind: 'inboxApply' }, error)
-            }}
             onError={showError}
             onUndo={openUndoOf}
           />
@@ -239,13 +252,7 @@ export function App() {
             onRetryPlan={workspace.retryLibraryPlan}
             onRescan={workspace.rescan[tab]}
             onApply={(excludedKeys) => workspace.startApply(tab, excludedKeys)}
-            onRunFinished={() => workspace.refreshAfter({ kind: 'libraryApply', tab }, 'finished')}
             onRunClosed={() => workspace.closeApply(tab)}
-            onRunLost={() => workspace.refreshAfter({ kind: 'libraryApply', tab }, 'lost')}
-            onRunFailed={(error) => {
-              workspace.closeApply(tab)
-              workspace.runFailed({ kind: 'libraryApply', tab }, error)
-            }}
             onError={showError}
             onUndo={openUndoOf}
           />

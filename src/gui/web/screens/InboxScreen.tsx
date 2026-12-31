@@ -9,9 +9,10 @@ import { PageHeader } from '../components/PageHeader.tsx'
 import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import type { InboxState } from '../planState.ts'
+import { useRuns } from '../RunsProvider.tsx'
 import { emptyPlanText, organizeLabel, planSubtitle } from '../runText.ts'
-import { PlanRunView, usePlanViewState } from './PlanRunView.tsx'
-import type { ApplyStart } from './RunProgress.tsx'
+import type { ApplyStart } from '../useRun.ts'
+import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
 
 export interface InboxScreenProps {
   state: InboxState
@@ -21,10 +22,7 @@ export interface InboxScreenProps {
   run: ApplyStart | null
   onPlan: (refresh: boolean) => void
   onApply: (excludedKeys: string[]) => void
-  onRunFinished: () => void
   onRunClosed: () => void
-  onRunLost: () => void
-  onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
   /** Opens the undo preview of the run that wrote this log. */
   onUndo: (logPath: string) => void
@@ -32,7 +30,7 @@ export interface InboxScreenProps {
 
 const NO_ITEMS: PlanItem[] = []
 
-/** The page of new videos: their plan, then the run over it. It stays mounted, so a run is followed only once. */
+/** The page of new videos: their plan, then the run over it. */
 export function InboxScreen(props: InboxScreenProps) {
   const { state, run, onPlan, onError } = props
   const folders = useConfigFolders(state.kind === 'ready')
@@ -42,7 +40,7 @@ export function InboxScreen(props: InboxScreenProps) {
   if (run === null) {
     switch (state.kind) {
       case 'planning':
-        return <PlanningProgress title={TAB_LABELS.inbox} subtitle="Pripravujem plán" progress={state.progress} onError={onError} />
+        return <PlanningProgress title={TAB_LABELS.inbox} subtitle="Pripravujem plán" progress={state.progress} control={state.control} onError={onError} />
       case 'waiting':
         return (
           <>
@@ -110,7 +108,7 @@ export function InboxScreen(props: InboxScreenProps) {
   }
 
   return (
-    <PlanRunView
+    <InboxPlanRun
       slot="inbox"
       title={TAB_LABELS.inbox}
       subtitle={(counts) => planSubtitle({ ...counts, sourcePath: folders?.sourcePath ?? null })}
@@ -132,12 +130,14 @@ export function InboxScreen(props: InboxScreenProps) {
       onRefreshPlan={() => onPlan(true)}
       onUndo={props.onUndo}
       onRunClosed={props.onRunClosed}
-      onRunFinished={props.onRunFinished}
-      onRunLost={props.onRunLost}
-      onRunFailed={props.onRunFailed}
       onError={onError}
     />
   )
+}
+
+/** Reads the runs only while the plan or run is up, so their events leave the other states alone. */
+function InboxPlanRun(props: Omit<PlanRunViewProps, 'controls'>) {
+  return <PlanRunView {...props} controls={useRuns().inbox} />
 }
 
 /** The configured folders, read again for every ready plan, since the settings may have changed. */

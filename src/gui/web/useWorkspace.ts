@@ -19,8 +19,8 @@ import {
   type LibraryPlanChange,
   type PlanState,
 } from './planState.ts'
-import type { ApplyStart, UndoStart } from './screens/RunProgress.tsx'
 import type { PlanSelection } from './tree.ts'
+import type { ApplyStart, UndoStart } from './useRun.ts'
 import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
 
 export type ScanState<View> =

@@ -1,5 +1,6 @@
 import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
+import type { ControlState } from '../../core/runControl.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import { canExclude, countVideos, isVideoItem } from '../../core/planSummary.ts'
@@ -36,7 +37,10 @@ export function countPlannedSteps(items: readonly PlanItem[], excludedKeys: Read
   return [...totals].map(([action, count]) => ({ action, count }))
 }
 
-export function planningProgress(progress: PlanProgress): {
+export function planningProgress(
+  progress: PlanProgress,
+  control: ControlState,
+): {
   label: string
   /** How far the lookup is. */
   detail: string
@@ -44,14 +48,15 @@ export function planningProgress(progress: PlanProgress): {
   announcement: string
   bar: { value: number; max: number } | null
 } {
+  const paused = control === 'paused' ? 'Príprava je pozastavená' : null
   if (progress === null) {
-    const label = 'Prechádzam zdrojový priečinok…'
+    const label = paused ?? 'Prechádzam zdrojový priečinok…'
     return { label, detail: 'Súbory sa zatiaľ nemenia.', announcement: label, bar: null }
   }
   return {
-    label: 'Hľadám názvy na TMDb',
+    label: paused ?? 'Hľadám názvy na TMDb',
     detail: `${outOfLabel(progress.done, progress.total, 'video')}. Súbory sa zatiaľ nemenia.`,
-    announcement: 'Hľadám názvy na TMDb…',
+    announcement: paused ?? 'Hľadám názvy na TMDb…',
     bar: { value: progress.done, max: progress.total },
   }
 }

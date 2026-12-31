@@ -1,43 +1,20 @@
 import { Check, Pause, Play, RefreshCw, Square } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
-import type { PlanSlot } from '../../protocol.ts'
 import { Button } from '../components/Button.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { RunSteps } from '../components/RunSteps.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { controlText, runPhase, runResult, type RunPhase } from '../runText.ts'
-import { useRun } from '../useRun.ts'
-
-/** How a run gets on the screen: started by this page, or joined because it already runs. */
-export type ApplyStart = { kind: 'start'; excludedKeys: string[] } | { kind: 'join' }
-
-export type UndoStart = { kind: 'start'; logPath: string } | { kind: 'join' }
-
-export type RunSpec =
-  | { kind: 'apply'; slot: PlanSlot; start: ApplyStart }
-  | { kind: 'undo'; start: UndoStart }
+import { useRuns } from '../RunsProvider.tsx'
 
 export interface RunProgressProps {
-  run: Extract<RunSpec, { kind: 'undo' }>
-  /** Called when the run has ended, before the user closes the result. */
-  onFinished: () => void
   onExit: () => void
-  /** Called when the connection broke for good; the run may have ended or still go on. */
-  onLost: () => void
-  /** Called when the run did not start or failed as a whole. */
-  onError: (error: unknown) => void
 }
 
 /** The page of an undo run; an apply run is shown by `PlanRunView`. */
-export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunProgressProps) {
-  // the callers build `run` anew on every render, and `useRun` follows each new object as a new run
-  const spec = useMemo(() => run, [run.start])
-  const { state, lostMessage, retry, controlError, isEnding, hasEndedUnseen, pause, resume, cancel } = useRun(spec, {
-    onFinished,
-    onLost,
-    onError,
-  })
+export function RunProgress({ onExit }: RunProgressProps) {
+  const { state, lostMessage, retry, controlError, isEnding, hasEndedUnseen, pause, resume, cancel } = useRuns().undo
 
   useEffect(() => {
     if (hasEndedUnseen) onExit()

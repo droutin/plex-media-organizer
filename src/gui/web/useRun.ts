@@ -1,12 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
+import type { PlanSlot } from '../protocol.ts'
 import { cancelRun, pauseRun, resumeRun, startApply, startUndo } from './api.ts'
 import { hasApiCode } from './apiError.ts'
+import type { FollowedRun } from './flow.ts'
 import { followRunState, joinConnection, type RunConnection } from './followRunState.ts'
 import { initialRunState, type RunState } from './runState.ts'
-import type { RunProgressProps, RunSpec } from './screens/RunProgress.tsx'
 
-export type RunCallbacks = Pick<RunProgressProps, 'onFinished' | 'onLost' | 'onError'>
+/** How a run gets on the screen: started by this page, or joined because it already runs. */
+export type ApplyStart = { kind: 'start'; excludedKeys: string[] } | { kind: 'join' }
+
+export type UndoStart = { kind: 'start'; logPath: string } | { kind: 'join' }
+
+export type RunSpec =
+  | { kind: 'apply'; slot: PlanSlot; start: ApplyStart }
+  | { kind: 'undo'; start: UndoStart }
+
+export interface RunCallbacks {
+  /** Called when the run has ended, before the user closes the result. */
+  onFinished: () => void
+  /** Called when the connection broke for good; the run may have ended or still go on. */
+  onLost: () => void
+  /** Called when the run did not start or failed as a whole. */
+  onError: (error: unknown) => void
+}
+
+/** {@link RunCallbacks} for every followed run, told which one it is. */
+export interface FollowedRunCallbacks {
+  onFinished: (run: FollowedRun) => void
+  onLost: (run: FollowedRun) => void
+  onError: (run: FollowedRun, error: unknown) => void
+}
 
 /** A followed run and what the user can do with it. */
 export interface RunControls {

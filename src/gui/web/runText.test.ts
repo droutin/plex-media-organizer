@@ -103,14 +103,22 @@ describe('isItemExcluded', () => {
 
 describe('planningProgress', () => {
   test('is indeterminate until the TMDb lookup reports its total', () => {
-    expect(planningProgress(null)).toMatchObject({ label: 'Prechádzam zdrojový priečinok…', bar: null })
+    expect(planningProgress(null, 'running')).toMatchObject({ label: 'Prechádzam zdrojový priečinok…', bar: null })
   })
 
   test('is determinate once the lookup total is known', () => {
-    expect(planningProgress({ done: 5, total: 12 })).toEqual({
+    expect(planningProgress({ done: 5, total: 12 }, 'running')).toEqual({
       label: 'Hľadám názvy na TMDb',
       detail: '5 z 12 videí. Súbory sa zatiaľ nemenia.',
       announcement: 'Hľadám názvy na TMDb…',
+      bar: { value: 5, max: 12 },
+    })
+  })
+
+  test('says it is paused, to the eye and the screen reader, and keeps the bar', () => {
+    expect(planningProgress({ done: 5, total: 12 }, 'paused')).toMatchObject({
+      label: 'Príprava je pozastavená',
+      announcement: 'Príprava je pozastavená',
       bar: { value: 5, max: 12 },
     })
   })

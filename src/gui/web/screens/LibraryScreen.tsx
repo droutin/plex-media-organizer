@@ -16,15 +16,16 @@ import { ScanWarnings } from '../components/ScanWarnings.tsx'
 import { ViewSwitch, type LibraryViewMode } from '../components/ViewSwitch.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import { keepSelection, libraryFilters, libraryTable, type LibraryFilter, type LibraryView } from '../libraryView.ts'
+import { useRuns } from '../RunsProvider.tsx'
 import { itemCountLabel, librarySubtitle, writeLabel } from '../runText.ts'
 import { createTagQueue } from '../tagQueue.ts'
 import { expandedDefault } from '../tree.ts'
 import { useImageCache } from '../useImageCache.ts'
+import type { ApplyStart } from '../useRun.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
 import { LibraryDetail } from './LibraryDetail.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
-import { PlanRunView, usePlanViewState } from './PlanRunView.tsx'
-import type { ApplyStart } from './RunProgress.tsx'
+import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
 
 export interface LibraryScreenProps {
   tab: LibraryPlanState['tab']
@@ -45,10 +46,7 @@ export interface LibraryScreenProps {
   onRetryPlan: () => void
   onRescan: () => void
   onApply: (excludedKeys: string[]) => void
-  onRunFinished: () => void
   onRunClosed: () => void
-  onRunLost: () => void
-  onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
   /** Opens the undo preview of the run that wrote this log. */
   onUndo: (logPath: string) => void
@@ -102,7 +100,8 @@ export function LibraryScreen(props: LibraryScreenProps) {
 
   if (run !== null || planItems.length > 0) {
     return (
-      <PlanRunView
+      <LibraryPlanRun
+        tab={tab}
         slot="library"
         title={title}
         subtitle={() => itemCountLabel(planItems.length)}
@@ -124,13 +123,8 @@ export function LibraryScreen(props: LibraryScreenProps) {
         onRefreshPlan={null}
         onUndo={props.onUndo}
         onRunClosed={props.onRunClosed}
-        onRunFinished={() => {
-          // titles a filter hides would stay selected and be written again by the next run
-          setSelected(NO_KEYS)
-          props.onRunFinished()
-        }}
-        onRunLost={props.onRunLost}
-        onRunFailed={props.onRunFailed}
+        // titles a filter hides would stay selected and be written again by the next run
+        onRunFinished={() => setSelected(NO_KEYS)}
         onError={onError}
       />
     )
@@ -168,7 +162,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
   function planState(plan: LibraryPlanState['plan']) {
     switch (plan.kind) {
       case 'planning':
-        return <PlanningProgress title={title} subtitle="Pripravujem plán" progress={plan.progress} onError={onError} />
+        return <PlanningProgress title={title} subtitle="Pripravujem plán" progress={plan.progress} control={plan.control} onError={onError} />
       case 'closing':
         return (
           <>
@@ -317,4 +311,19 @@ export function LibraryScreen(props: LibraryScreenProps) {
     page.current?.querySelector<HTMLElement>('[data-row][aria-current]')?.focus()
     setOpenedId(null)
   }
+}
+
+/** Reads the runs only while the plan or run is up, so their events leave the titles alone. */
+function LibraryPlanRun({
+  tab,
+  onRunFinished,
+  ...props
+}: Omit<PlanRunViewProps, 'controls'> & { tab: LibraryScreenProps['tab']; onRunFinished: () => void }) {
+  const controls = useRuns()[tab]
+  // a run that failed as a whole has neither
+  const isFinished = controls.state.outcome !== null || controls.hasEndedUnseen
+  useEffect(() => {
+    if (isFinished) onRunFinished()
+  }, [isFinished])
+  return <PlanRunView {...props} controls={controls} />
 }
