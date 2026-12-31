@@ -177,7 +177,7 @@ async function request(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, 
 
 async function toApiError(response: Response): Promise<ApiError> {
   if (response.status === 403) {
-    return new ApiError('forbidden', 403, 'Prístup zamietnutý. Otvor aplikáciu cez odkaz, ktorý vypísal server.')
+    return new ApiError('forbidden', 403, 'Prístup zamietnutý. Zavri túto kartu a spusti program znova.')
   }
   const parsed = errorMessageSchema.safeParse(await response.json().catch(() => null))
   if (parsed.success) return new ApiError(parsed.data.code, response.status, parsed.data.message)

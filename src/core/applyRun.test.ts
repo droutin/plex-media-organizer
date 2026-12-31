@@ -6,13 +6,11 @@ import {
   applyRows,
   assertTagConfigured,
   finishApplyRun,
-  isFatalRunFailure,
   loadPlan,
   makeRunId,
   RUN_STOPPED_REASON,
   runLogName,
   TagNotConfiguredError,
-  usesOnlineLookup,
   WriterDisposeError,
 } from './applyRun.ts'
 import { baseConfig } from './testing/baseConfig.ts'
@@ -52,19 +50,11 @@ describe('run naming', () => {
   })
 })
 
-describe('usesOnlineLookup', () => {
-  test('needs the flag and a non-empty key', () => {
-    expect(usesOnlineLookup(baseConfig({ enableOnlineLookup: true, tmdbApiKey: 'key' }))).toBe(true)
-    expect(usesOnlineLookup(baseConfig({ enableOnlineLookup: true, tmdbApiKey: '' }))).toBe(false)
-    expect(usesOnlineLookup(baseConfig({ enableOnlineLookup: false, tmdbApiKey: 'key' }))).toBe(false)
-  })
-})
-
 describe('tag guard', () => {
   test('assertTagConfigured throws without metadata outputs', () => {
     expect(() => assertTagConfigured(baseConfig())).toThrow(TagNotConfiguredError)
     expect(() => assertTagConfigured(baseConfig({ enableOnlineLookup: true, tmdbApiKey: 'key' }))).toThrow(
-      'plexmo tag potrebuje enableOnlineLookup',
+      'Doplnenie metadát potrebuje zapnuté enableOnlineLookup',
     )
   })
 
@@ -72,15 +62,11 @@ describe('tag guard', () => {
     expect(() => assertTagConfigured(baseConfig(taggingConfig))).not.toThrow()
   })
 
-  test('loadPlan rejects Tag mode without metadata outputs', async () => {
-    await expect(loadPlan(baseConfig(), 'Tag', 'r1', 't1', {}, false)).rejects.toBeInstanceOf(TagNotConfiguredError)
-  })
-
-  test('loadPlan builds an organize plan for Preview', async () => {
+  test('loadPlan builds an organize plan for Apply', async () => {
     await writeFile(join(dir, 'Heat.1995.1080p.mkv'), 'x'.repeat(10))
     const config = baseConfig({ sourcePath: dir, moviesPath: join(dir, 'Movies'), minimumVideoSizeMB: 0 })
-    const plan = await loadPlan(config, 'Preview', 'r1', 't1', {}, false)
-    expect(plan.map((planned) => planned.mode)).toEqual(['Preview'])
+    const plan = await loadPlan(config, 'r1', 't1', {}, false)
+    expect(plan.map((planned) => planned.mode)).toEqual(['Apply'])
   })
 })
 
@@ -322,13 +308,5 @@ describe('finishApplyRun', () => {
     expect(error.errors).toHaveLength(2)
     expect(error.errors[1]).toBeInstanceOf(Error)
     expect(error.errors[1]?.message).toContain('rm failed')
-  })
-})
-
-describe('isFatalRunFailure', () => {
-  test('is false only when just the writer cleanup failed', () => {
-    expect(isFatalRunFailure(new WriterDisposeError(new Error('rm failed'), 'log.csv'))).toBe(false)
-    expect(isFatalRunFailure(new Error('save failed'))).toBe(true)
-    expect(isFatalRunFailure(new AggregateError([new Error('a')], 'both'))).toBe(true)
   })
 })

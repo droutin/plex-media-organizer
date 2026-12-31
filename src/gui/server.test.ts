@@ -622,7 +622,7 @@ describe('library', () => {
     expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
   })
 
-  test('library plan refuses the own overwrite mode, which only the terminal UI uses', async () => {
+  test('library plan refuses the own overwrite mode, which only an organize plan uses', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
 

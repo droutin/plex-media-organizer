@@ -85,7 +85,7 @@ export function createCrashLog(
 
 /**
  * Reads the marker of a run that never finished and removes it, so the next start does not report it
- * again. A marker it cannot read or understand goes to `report` and counts as none: the menu must load.
+ * again. A marker it cannot read or understand goes to `report` and counts as none: the start must go on.
  */
 export function takeUnfinishedRun(dir: string, report: (message: string, error: unknown) => void): UnfinishedRun | null {
   const path = join(dir, UNFINISHED_RUN_FILE)

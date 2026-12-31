@@ -1,18 +1,14 @@
 {
   "name": "plex-media-organizer",
-  "module": "src/cli/main.ts",
+  "module": "src/main.ts",
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "bun build ./src/cli/main.ts --compile --outfile plexmo.exe",
+    "build": "bun build ./src/main.ts --compile --outfile plexmo.exe",
     "typecheck": "tsc && tsc -p src/gui/web",
     "test": "bun test"
   },
   "dependencies": {
-    "commander": "^15.1.0",
-    "ink": "^8.0.0",
-    "ink-select-input": "^6.2.0",
-    "ink-text-input": "^6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "^4.6.7"
@@ -20,8 +16,7 @@
   "devDependencies": {
     "@types/bun": "^1.5.0",
     "@types/react": "^19.3.4",
-    "@types/react-dom": "19.3.0",
-    "react-devtools-core": "^8.0.1"
+    "@types/react-dom": "19.3.0"
   },
   "peerDependencies": {
     "typescript": "^7.1.2"

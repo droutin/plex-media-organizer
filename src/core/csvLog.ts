@@ -175,7 +175,7 @@ export async function startRunLog(logsPath: string, fileName: string): Promise<R
   return {
     path,
     record(row) {
-      // Synchronous, so the line is on disk before the next step starts and survives the window closing.
+      // Synchronous, so the line is on disk before the next step starts and survives the process being killed.
       appendFileSync(path, `${csvLine(row)}\r\n`, 'utf8')
     },
   }

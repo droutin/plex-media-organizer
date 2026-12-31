@@ -32,7 +32,7 @@ const PLAN_ACTIONS = [
 const planActionsComplete: AssertComplete<PlanAction, typeof PLAN_ACTIONS> = true
 const planActionSchema = z.enum(PLAN_ACTIONS)
 
-const RUN_MODES = ['Preview', 'Apply', 'Tag'] as const satisfies readonly RunMode[]
+const RUN_MODES = ['Apply', 'Tag'] as const satisfies readonly RunMode[]
 const runModesComplete: AssertComplete<RunMode, typeof RUN_MODES> = true
 const runModeSchema = z.enum(RUN_MODES)
 
@@ -139,7 +139,7 @@ export type LibraryTab = z.infer<typeof libraryTabSchema>
 /** The tabs a library plan can be asked from. */
 const planTabSchema = libraryTabSchema.exclude(['unmatched'])
 
-/** The overwrite modes the GUI can ask for; `own` belongs to the terminal UI only. */
+/** The overwrite modes the GUI can ask for; `own` is what an organize plan uses. */
 const GUI_OVERWRITE_MODES = ['none', 'all'] as const satisfies readonly OverwriteMode[]
 const guiOverwriteSchema = z.enum(GUI_OVERWRITE_MODES)
 

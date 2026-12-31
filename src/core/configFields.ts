@@ -1,4 +1,4 @@
-/** Editable subset of organizer.config.json that the setup wizards read and write. */
+/** Editable subset of organizer.config.json that the settings form reads and writes. */
 export interface ConfigDraft {
   sourcePath: string
   moviesPath: string
@@ -38,7 +38,7 @@ export const CONFIG_SECTIONS = ['Priečinky', 'Rozpoznávanie', 'TMDb a metadát
 export type ConfigSection = (typeof CONFIG_SECTIONS)[number]
 
 /**
- * One editable setting: `label` is the Slovak prompt both wizards show, `hint` an optional explanation
+ * One editable setting: `label` is the Slovak text the settings form shows, `hint` an optional explanation
  * under it in the GUI; kind decides the input control.
  */
 export type ConfigField = (
@@ -52,11 +52,6 @@ export type ConfigField = (
     }
   | { kind: 'boolean'; key: BooleanConfigKey; label: string }
 ) & { section: ConfigSection; hint?: string }
-
-/** How a terminal wizard asks for a field: a yes/no setting as a question, a value after a colon. */
-export function fieldPrompt(field: ConfigField): { prompt: string; hint: string | null } {
-  return { prompt: `${field.label}${field.kind === 'boolean' ? '?' : ':'}`, hint: field.hint ?? null }
-}
 
 /** Where the TMDb cache lives when the config does not say. */
 export const DEFAULT_TMDB_CACHE_PATH = '.\\tmdb-cache.sqlite'
@@ -93,7 +88,7 @@ export const CONTENT_TYPE_OPTIONS: readonly { label: string; value: ConfigDraft[
   { label: 'Iba seriály', value: 'TV' },
 ]
 
-/** Every editable setting in the order the wizards ask for it; each section's fields stay together. */
+/** Every editable setting in the order the settings form shows it; each section's fields stay together. */
 export const CONFIG_FIELDS: readonly ConfigField[] = [
   { section: 'Priečinky', kind: 'text', key: 'sourcePath', label: 'Zdrojový priečinok', hint: 'Sem padajú stiahnuté súbory.' },
   { section: 'Priečinky', kind: 'text', key: 'moviesPath', label: 'Priečinok filmov' },

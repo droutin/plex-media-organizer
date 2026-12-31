@@ -5,7 +5,7 @@ import { saveRunLog, type RunJournal } from './csvLog.ts'
 import { errorMessage } from './errors.ts'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { isAnchor } from './planItems.ts'
-import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
+import { buildPlan, type BuildPlanOptions } from './planBuilder.ts'
 import type { Checkpoint } from './runControl.ts'
 import type { PlanRow, RunMode, StepActivity } from './types.ts'
 import { handOver, isInPlace } from './videoOrder.ts'
@@ -14,7 +14,7 @@ import { handOver, isInPlace } from './videoOrder.ts'
 export const RUN_STOPPED_REASON = 'Nespracované: beh bol ukončený.'
 
 const TAG_NOT_CONFIGURED_MESSAGE =
-  'plexmo tag potrebuje enableOnlineLookup, tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (plexmo config).'
+  'Doplnenie metadát potrebuje zapnuté enableOnlineLookup, vyplnený tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (Nastavenia).'
 
 /** Raised when Tag mode is requested but no metadata output can be written. */
 export class TagNotConfiguredError extends Error {
@@ -58,27 +58,18 @@ export function runLogName(runId: string, mode: RunMode): string {
   return `plex-organizer-${runId}-${mode.toLowerCase()}.csv`
 }
 
-export function usesOnlineLookup(config: ResolvedConfig): boolean {
-  return config.enableOnlineLookup && config.tmdbApiKey !== ''
-}
-
 export function assertTagConfigured(config: ResolvedConfig): void {
   if (!metadataOutputsEnabled(config)) throw new TagNotConfiguredError()
 }
 
 export async function loadPlan(
   config: ResolvedConfig,
-  mode: RunMode,
   runId: string,
   timestamp: string,
   options: BuildPlanOptions,
   refresh: boolean,
 ): Promise<PlanRow[]> {
-  if (mode === 'Tag') {
-    assertTagConfigured(config)
-    return buildTagPlan(config, runId, timestamp, { ...options, overwrite: 'own', refresh: false })
-  }
-  return buildPlan(config, runId, timestamp, mode, { ...options, refresh })
+  return buildPlan(config, runId, timestamp, 'Apply', { ...options, refresh })
 }
 
 /** `stopped` is true only when the stop left rows out; a video counts when it had planned work, failed work included. */
@@ -137,11 +128,6 @@ export class WriterDisposeError extends Error {
     this.name = 'WriterDisposeError'
     this.logPath = logPath
   }
-}
-
-/** False when the run did its work and only the temp cleanup failed. */
-export function isFatalRunFailure(error: unknown): boolean {
-  return !(error instanceof WriterDisposeError)
 }
 
 /** Removes empty folders on Apply, saves the run log and always disposes the writer. Returns the log path. */

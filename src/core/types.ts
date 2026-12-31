@@ -54,7 +54,7 @@ export type PlanStatus =
   | 'Written'
   | 'Restored'
 
-export type RunMode = 'Preview' | 'Apply' | 'Tag'
+export type RunMode = 'Apply' | 'Tag'
 
 export type PlanScope = 'organize' | 'tagInPlace'
 

@@ -1,7 +1,7 @@
 /** Starts a detached process from an argv list; throws when the executable cannot be started. */
 export type SpawnCommand = (argv: string[]) => void
 
-/** Opens the URL in the default browser; a failure only warns, because the URL is also printed. */
+/** Opens the URL in the default browser; a failure only warns, because the server keeps serving the URL. */
 export function openBrowser(url: string, platform: NodeJS.Platform, spawn: SpawnCommand): void {
   try {
     spawn(browserCommand(url, platform))

@@ -58,7 +58,7 @@ export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: Cr
 export function describeRunLog(path: string): string {
   const fileName = path.split(/[\\/]/).pop() ?? path
   const match =
-    /^plex-organizer-(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})-(?<time>\d{6})-(?<mode>preview|apply|tag)\.csv$/i.exec(fileName)
+    /^plex-organizer-(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})-(?<time>\d{6})-(?<mode>apply|tag)\.csv$/i.exec(fileName)
   const parts = match?.groups
   if (!parts) return fileName
   const time = parts.time!.replace(/(\d{2})(\d{2})(\d{2})/, '$1:$2:$3')
@@ -69,7 +69,6 @@ export function describeRunLog(path: string): string {
 
 // The mode word a run log name ends with (runLogName lowercases RunMode).
 const LOG_MODES: ReadonlyMap<string, RunMode> = new Map([
-  ['preview', 'Preview'],
   ['apply', 'Apply'],
   ['tag', 'Tag'],
 ])

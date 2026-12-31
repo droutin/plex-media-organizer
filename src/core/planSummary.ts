@@ -1,14 +1,5 @@
 import type { PlanRow, PlanStatus } from './types.ts'
 
-/** Status filters a plan view offers, 'All' first. */
-export const STATUS_FILTERS: readonly (PlanStatus | 'All')[] = [
-  'All', 'Planned', 'Conflict', 'NeedsReview', 'Skipped', 'AlreadyCorrect',
-]
-
-export function filterByStatus<T extends Pick<PlanRow, 'status'>>(rows: T[], filter: PlanStatus | 'All'): T[] {
-  return filter === 'All' ? rows : rows.filter((row) => row.status === filter)
-}
-
 /** Row count per status, sorted by status name; works for plan rows and undo rows alike. */
 export function summarizeStatuses<S extends string = PlanStatus>(rows: ReadonlyArray<{ status: S }>): Array<[S, number]> {
   const counts = new Map<S, number>()

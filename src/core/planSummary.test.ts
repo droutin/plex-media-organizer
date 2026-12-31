@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { filterByStatus, skipExcludedSources, STATUS_FILTERS, summarizeStatuses } from './planSummary.ts'
+import { skipExcludedSources, summarizeStatuses } from './planSummary.ts'
 import type { PlanRow } from './types.ts'
 
 function row(overrides: Partial<PlanRow>): PlanRow {
@@ -24,21 +24,6 @@ describe('summarizeStatuses', () => {
 
   test('is empty for no rows', () => {
     expect(summarizeStatuses([])).toEqual([])
-  })
-})
-
-describe('filterByStatus', () => {
-  test('All returns every row', () => {
-    expect(filterByStatus(rows, 'All')).toEqual(rows)
-  })
-
-  test('a status keeps only matching rows', () => {
-    expect(filterByStatus(rows, 'Planned').map((planned) => planned.source)).toEqual(['a', 'c'])
-    expect(filterByStatus(rows, 'Skipped')).toEqual([])
-  })
-
-  test('STATUS_FILTERS starts with All', () => {
-    expect(STATUS_FILTERS[0]).toBe('All')
   })
 })
 

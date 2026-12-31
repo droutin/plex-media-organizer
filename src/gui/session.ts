@@ -58,7 +58,7 @@ export interface GuiSessionOptions {
   configPath: string
   planOptions: Omit<BuildPlanOptions, 'onProgress' | 'signal'>
   createWriter: (config: ResolvedConfig, run: { backupDir: string }) => MetadataWriter
-  /** Follows apply and undo runs so a run cut short is on record even after the window closes. */
+  /** Follows apply and undo runs so a run cut short is on record even when the process is killed. */
   crashLog: CrashLog
 }
 
@@ -210,7 +210,7 @@ export class GuiSession {
       'Apply',
       (saved) => saved,
       (config, runId, timestamp, progress) =>
-        loadPlan(config, 'Apply', runId, timestamp, { ...this.options.planOptions, ...progress }, request.refresh),
+        loadPlan(config, runId, timestamp, { ...this.options.planOptions, ...progress }, request.refresh),
       emit,
       gone,
     )

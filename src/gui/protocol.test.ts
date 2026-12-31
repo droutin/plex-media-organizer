@@ -33,7 +33,7 @@ async function collect<T>(events: AsyncGenerator<T>): Promise<T[]> {
 }
 
 const slovakRow: PlanRow = {
-  runId: 'r1', timestamp: 't1', mode: 'Preview', action: 'Move', mediaType: 'Movie',
+  runId: 'r1', timestamp: 't1', mode: 'Apply', action: 'Move', mediaType: 'Movie',
   source: 'C:\Inbox\Kráľ lev.mkv', destination: 'C:\Movies\Kráľ lev (1994).mkv',
   status: 'Planned', confidence: 'High', reason: 'Žiadny konflikt',
   payload: { kind: 'nfo', content: 'x', videoPath: null, overwrite: 'no' },
@@ -45,7 +45,7 @@ describe('NDJSON events', () => {
       { type: 'progress', done: 1, total: 2 },
       {
         type: 'plan',
-        mode: 'Preview',
+        mode: 'Apply',
         items: [
           {
             key: slovakRow.source,

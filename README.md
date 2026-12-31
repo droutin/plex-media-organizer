@@ -1,6 +1,6 @@
 # Plex Media Organizer pre Windows
 
-Konzervatívny TypeScript/Bun nástroj s GUI v prehliadači aj TUI, ktorý rekurzívne
+Konzervatívny TypeScript/Bun nástroj s GUI v prehliadači, ktorý rekurzívne
 prejde zdrojový priečinok, rozpozná filmy a seriály podľa názvu a pripraví
 ich do štruktúry odporúčanej Plexom.
 
@@ -42,11 +42,11 @@ Oficiálne návody:
 
 Nástroj je predvolene **dry-run**:
 
-- `plexmo preview` nič nepresúva, len ukáže plán v TUI,
+- plán nič nepresúva, iba ukáže, čo by sa stalo,
 - každý beh zapíše CSV log do `logs`,
-- `plexmo apply` vyžaduje potvrdenie v TUI pred reálnym presunom,
-- existujúci súbor prepíše len so zálohou, ktorú vie `plexmo undo` vrátiť,
-- posledný aplikovaný beh sa dá vrátiť cez `plexmo undo`.
+- reálny presun sa spustí až po potvrdení v GUI,
+- existujúci súbor prepíše len so zálohou, ktorú vie `Vrátiť beh` vrátiť,
+- aplikovaný beh sa dá vrátiť tlačidlom `Vrátiť beh`.
 
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
 zaručiť na 100 %, najmä pri netypických release názvoch.
@@ -58,8 +58,8 @@ sa (keď je `enableOnlineLookup` zapnuté a `tmdbApiKey` vyplnený) opýta
 [TMDb](https://www.themoviedb.org/) na anglický názov, rok vydania a — pri
 seriáloch — aj anglický názov epizódy. Bez kľúča alebo pri výpadku siete sa
 nástroj spoľahlivo vráti k pôvodnému správaniu (lokálny parse z názvu
-súboru), nič sa nezablokuje. Kľúč si zadáš pri prvom spustení cez
-`plexmo config` (bezplatná registrácia na themoviedb.org).
+súboru), nič sa nezablokuje. Kľúč si zadáš v `Nastaveniach` (bezplatná
+registrácia na themoviedb.org).
 
 ## Metadáta do súborov
 
@@ -77,9 +77,10 @@ TMDb vie, aby si to nemusel hľadať znova:
   `<video>.jpg` a plagát série `Season 01\Season01.jpg`,
 - **obal vložený do MKV**.
 
-Zapisuje sa pri `plexmo apply` (po presune) a príkazom `plexmo tag`, ktorý
-prejde už usporiadanú knižnicu (`moviesPath`, `tvShowsPath`) a nič nepresúva.
-Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
+Zapisuje sa pri usporiadaní zo záložky Not Sorted (po presune) a v záložkách
+Filmy a Seriály, ktoré pracujú s už usporiadanou knižnicou (`moviesPath`,
+`tvShowsPath`) a nič nepresúvajú. Všetko sa najprv ukáže v pláne a zapíše sa až
+po potvrdení.
 
 ### Predpoklady
 
@@ -94,13 +95,13 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 
 ### Čo treba vedieť
 
-- `plexmo undo` zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
+- `Vrátiť beh` zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
   ale **tagy vo videu nevracia**.
 - Existujúci súbor sa prepíše len vtedy, keď to plán ukáže (vlastný `.nfo` pri
   doplnení metadát, všetko pri pregenerovaní). Pôvodný súbor sa vždy najprv
   presunie do `<logsPath>\backup\<runId>\`.
 - MP4 s indexom na začiatku súboru (faststart) Windows pri zápise prepíše
-  celé — pri veľkých súboroch to chvíľu trvá; náhľad na to upozorní.
+  celé. Pri veľkých súboroch to chvíľu trvá; plán na to upozorní.
 - Pri MKV sa po zápise tagov podľa možnosti upraví len hlavička na začiatku
   súboru, čo je rýchle aj pri veľkých videách. Ak sa do nej údaje nezmestia
   alebo má súbor neznáme usporiadanie, `mkvmerge` prepíše celý súbor.
@@ -111,8 +112,8 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
   oddelené bodkočiarkou.
 - Zápis do MKV nahradí **všetky** globálne tagy súboru, aj tie, ktoré
   nezapísal `plexmo`.
-- Pri MP4 sa prázdne polia nemažú — ak opravíš zlú zhodu a spustíš
-  `plexmo tag` znova, staré hodnoty v poliach, ktoré nová zhoda nemá, ostanú.
+- Pri MP4 sa prázdne polia nemažú — ak opravíš zlú zhodu a zapíšeš
+  metadáta znova cez `Pregenerovať`, staré hodnoty v poliach, ktoré nová zhoda nemá, ostanú.
 
 ### Nastavenia
 
@@ -132,14 +133,14 @@ bun run build   # vytvorí plexmo.exe
 Alebo priamo bez zostavenia:
 
 ```bash
-bun run src/cli/main.ts preview
+bun run src/main.ts
 ```
 
 ## Nastavenie
 
-Prvé spustenie `plexmo preview`/`plexmo apply` bez existujúceho
-`organizer.config.json` spustí interaktívneho sprievodcu (`plexmo config`).
-Konfiguráciu vieš aj kedykoľvek prepísať ručne:
+Pri prvom spustení bez `organizer.config.json` GUI otvorí `Nastavenia`. Tie
+konfiguráciu uložia a dajú sa kedykoľvek otvoriť znova. Súbor vieš upraviť aj
+ručne:
 
 ```json
 {
@@ -150,12 +151,12 @@ Konfiguráciu vieš aj kedykoľvek prepísať ručne:
 }
 ```
 
-Cesty môžu byť absolútne alebo relatívne k priečinku, odkiaľ `plexmo`
-spúšťaš.
+Cesty môžu byť absolútne alebo relatívne k priečinku s
+`organizer.config.json`. GUI ho hľadá v priečinku, odkiaľ `plexmo` spúšťaš.
 
 Nástroj podporuje aj organizovanie na mieste. Napríklad pri samostatnej
 filmovej knižnici môže byť `sourcePath` aj `moviesPath` rovnaký; najprv však
-vždy použi náhľad.
+vždy skontroluj plán.
 
 ### Dôležité nastavenia
 
@@ -177,7 +178,7 @@ vždy použi náhľad.
 
 ## GUI
 
-Dvojklik na `plexmo.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
+Spustenie `plexmo.exe` (napríklad dvojklikom) otvorí GUI v predvolenom
 prehliadači. Hneď prejde priečinky filmov, seriálov a nerozpoznaných súborov,
 aj keď práve beží iná operácia. Tento prechod je iba lokálny, číta `.nfo` a
 obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový priečinok
@@ -210,21 +211,17 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 - Konzolové okno nechaj otvorené. GUI ukončíš tlačidlom `Ukončiť`, cez Ctrl+C
   alebo zatvorením okna. `Ukončiť` aj prvé Ctrl+C dokončia rozpracované
   video a zapíšu CSV log, ďalšie Ctrl+C ukončí program okamžite.
-- `plexmo menu` otvorí pôvodné textové menu. Príkazy `preview`, `apply`,
-  `tag`, `undo` a `config` naďalej bežia v TUI.
 
 ## Použitie
 
-1. `plexmo config` — uprav/vytvor `organizer.config.json` cez sprievodcu.
-2. `plexmo preview` — zobrazí plán bez presunu súborov.
-3. V TUI skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
-4. `plexmo apply` — zobrazí ten istý plán, po potvrdení reálne presunie
-   súbory a zapíše CSV log do `logs`.
-5. `plexmo tag` — doplní metadáta k už usporiadanej knižnici. Config musí
-   mať existujúci `sourcePath` (overuje ho načítanie configu).
+1. V `Nastaveniach` vytvor alebo uprav `organizer.config.json`.
+2. Záložka Not Sorted ukáže plán bez presunu súborov.
+3. Skontroluj hlavne položky `Naplánované`, `Na kontrolu` a `Konflikt`.
+4. `Usporiadať` po potvrdení reálne presunie súbory a zapíše CSV log do `logs`.
+5. V záložkách Filmy a Seriály doplníš metadáta k už usporiadanej knižnici cez
+   `Doplniť chýbajúce` alebo `Pregenerovať`. Config musí mať existujúci
+   `sourcePath` (overuje ho načítanie configu).
 6. V Plexe spusti `Scan Library Files`.
-
-Každý príkaz vie prijať aj `--config <cesta>` na iný konfiguračný súbor.
 
 ## Rozpoznávanie
 
@@ -274,9 +271,9 @@ titulky, ku ktorým sa nehodí žiadne video.
 
 ## Undo
 
-`plexmo undo` otvorí interaktívny výber CSV logu z priečinka `logs`, ukáže
-náhľad vrátenia a po potvrdení presuny reálne vráti. V zozname sú logy z
-`plexmo apply` aj `plexmo tag`.
+Tlačidlo `Vrátiť beh` ponúkne CSV logy z priečinka `logs`, ukáže náhľad
+vrátenia a po potvrdení presuny reálne vráti. V zozname sú logy z usporiadania
+aj z doplnenia metadát.
 
 Undo zmaže aj `.nfo` a obrázky, ktoré `plexmo` v danom behu vytvoril. Tagy
 zapísané do videí nevracia.
@@ -294,4 +291,4 @@ konflikt.
 - neorganizuje hudbu.
 
 Pri zložitejších názvoch nechaj `moveUnmatched=false`, uprav názov ručne a
-spusti náhľad znova.
+priprav plán znova tlačidlom `Obnoviť z TMDb`.

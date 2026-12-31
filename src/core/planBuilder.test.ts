@@ -27,7 +27,7 @@ function run(input: Partial<ComputePlanInput> & { allFiles: SourceFile[] }) {
     config: baseConfig(),
     runId: '20260101-120000',
     timestamp: '2026-01-01T12:00:00',
-    mode: 'Preview',
+    mode: 'Apply',
     destinationExists: () => false,
     scope: 'organize',
     overwrite: 'own',
@@ -281,7 +281,7 @@ describe('buildPlan', () => {
     await rm(target, { recursive: true })
     const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
 
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', { refresh: false })
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Apply', { refresh: false })
 
     const row = plan.find((candidate) => candidate.source === dangling)
     expect(row?.action).toBe('Review')
@@ -292,7 +292,7 @@ describe('buildPlan', () => {
 
   test('skips TMDb enrichment entirely when disabled', async () => {
     const config = baseConfig({ sourcePath: dir, enableOnlineLookup: false, tmdbApiKey: 'unused' })
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', { refresh: false })
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Apply', { refresh: false })
     expect(plan[0]?.status).toBe('NeedsReview')
   })
 
@@ -301,7 +301,7 @@ describe('buildPlan', () => {
     const client = fakeTmdbClient({
       searchMovie: async () => [{ id: 1, title: 'The Lion King', releaseYear: 1994 }],
     })
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Apply', {
       client,
       cache: fakeTmdbCache(),
       refresh: false,
@@ -320,7 +320,7 @@ describe('buildPlan', () => {
         return [{ id: 1, title: 'The Lion King', releaseYear: 1994 }]
       },
     })
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', { client, cache, refresh: true })
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Apply', { client, cache, refresh: true })
     expect(searches).toBe(1)
     expect(plan[0]?.destination).toContain('The Lion King (1994)')
   })
@@ -344,7 +344,7 @@ describe('buildPlan', () => {
       searchTv: async () => [{ id: 94997, name: 'House of the Dragon', originalName: 'House of the Dragon', firstAirYear: 2022 }],
       getSeason: async (_showId, season) => seasonWithEpisodeNames(season, season === 1 ? { 1: 'The Heirs of the Dragon' } : {}),
     })
-    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Preview', {
+    const plan = await buildPlan(config, '20260101-120000', '2026-01-01T12:00:00', 'Apply', {
       client,
       cache: fakeTmdbCache(),
       refresh: false,
