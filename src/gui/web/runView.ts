@@ -1,0 +1,222 @@
+import type { PlanItem } from '../../core/planItems.ts'
+import type { PlanAction, PlanStatus } from '../../core/types.ts'
+import { RUNNING_STEP_LABELS } from './labels.ts'
+import type { CellState, ItemState, PlanColumn } from './planView.ts'
+import type { ItemRow, RunState } from './runState.ts'
+import { canExclude, isItemExcluded, isVideoItem, runPhase } from './runText.ts'
+
+export const PLAN_COLUMNS: readonly PlanColumn[] = ['move', 'sidecar', 'tags', 'nfo', 'artwork']
+
+export const COLUMN_LABELS: Record<PlanColumn, string> = {
+  move: 'Presun',
+  sidecar: 'Titulky',
+  tags: 'Tagy',
+  nfo: 'NFO',
+  artwork: 'Obrázky',
+}
+
+const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
+  Move: 'move',
+  MoveUnmatched: 'move',
+  MoveSidecar: 'sidecar',
+  WriteTags: 'tags',
+  WriteNfo: 'nfo',
+  SaveArtwork: 'artwork',
+  RemoveDirectory: null,
+  Skip: null,
+  Review: null,
+  None: null,
+}
+
+const WRITTEN_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Moved', 'Written'])
+const RECENT_COUNT = 4
+
+export interface ItemProgress {
+  cells: Record<PlanColumn, CellState>
+  state: ItemState
+  /** The server's reason of the item's first failed row, otherwise the plan's. */
+  reason: string
+}
+
+export interface CurrentStep {
+  column: PlanColumn
+  label: string
+  state: CellState
+  text: string
+}
+
+export interface RunView {
+  videosDone: number
+  videosTotal: number
+  /** The video in work; a paused run keeps it until its last step. */
+  current: { key: string; label: string; steps: CurrentStep[] } | null
+  /** Videos done, the latest first. */
+  recent: Array<{ key: string; label: string }>
+  failed: Array<{ key: string; label: string; step: string; reason: string }>
+  /** Files each column has written. */
+  written: Record<PlanColumn, number>
+}
+
+export function emptyCells(): Record<PlanColumn, CellState> {
+  return { move: 'none', sidecar: 'none', tags: 'none', nfo: 'none', artwork: 'none' }
+}
+
+/** An item as the plan has it, before any of its steps ran. */
+export function plannedProgress(item: PlanItem, isLeftOut: boolean): ItemProgress {
+  const cells = emptyCells()
+  const { reason } = item
+  if (isLeftOut) return { cells, state: 'leftOut', reason }
+  for (const step of item.steps) {
+    const column = ACTION_COLUMNS[step.action]
+    if (column !== null) cells[column] = 'planned'
+  }
+  return { cells, state: plannedState(item), reason }
+}
+
+function plannedState(item: PlanItem): ItemState {
+  if (item.status === 'NeedsReview' || item.status === 'Conflict') return 'review'
+  if (item.status === 'Failed') return 'failed'
+  return canExclude(item) ? 'planned' : 'unchanged'
+}
+
+/** Each item of the run by its key. */
+export function itemProgress(run: RunState): Map<string, ItemProgress> {
+  const excluded = new Set(run.excludedSources)
+  const rowsByItem = Map.groupBy(run.itemRows, (entry) => entry.itemKey)
+  const lastVideo = lastVideoKey(run)
+  return new Map(
+    run.items.map((item) => {
+      const isLeftOut = canExclude(item) && isItemExcluded(item, excluded)
+      if (isLeftOut || !canExclude(item)) return [item.key, plannedProgress(item, isLeftOut)]
+      return [item.key, progressOf(run, item, rowsByItem.get(item.key) ?? [], lastVideo)]
+    }),
+  )
+}
+
+function progressOf(run: RunState, item: PlanItem, entries: readonly ItemRow[], lastVideo: string | null): ItemProgress {
+  const rows = entries.filter((entry) => !entry.isLeftOut).map((entry) => entry.row)
+  const isOver = run.outcome !== null
+  const isActive = !isOver && !run.isFinishing && (item.key === run.currentItemKey || item.key === lastVideo)
+  // the run has moved on to another video, so what this one has not written will not come
+  const isPassed = isVideoItem(item) && rows.length > 0 && item.key !== lastVideo
+  const cells = emptyCells()
+  for (const column of PLAN_COLUMNS) {
+    const planned = item.steps.filter((step) => ACTION_COLUMNS[step.action] === column).reduce((sum, step) => sum + step.count, 0)
+    if (planned === 0) continue
+    const inColumn = rows.filter((row) => ACTION_COLUMNS[row.action] === column)
+    const written = inColumn.filter((row) => WRITTEN_STATUSES.has(row.status)).length
+    const isRunning =
+      item.key === run.currentItemKey && run.isStepRunning && run.currentRow !== null && ACTION_COLUMNS[run.currentRow.action] === column
+    const isStopped = entries.some((entry) => entry.isLeftOut && ACTION_COLUMNS[entry.row.action] === column)
+    if (inColumn.some((row) => row.status === 'Failed')) cells[column] = 'failed'
+    else if (isRunning) cells[column] = 'running'
+    else if (written >= planned) cells[column] = 'done'
+    else if (isStopped || !(isOver || isPassed)) cells[column] = 'planned'
+    else cells[column] = written > 0 ? 'done' : 'none'
+  }
+  const failure = rows.find((row) => row.status === 'Failed')
+  const reason = failure?.reason ?? item.reason
+  const values = Object.values(cells)
+  const state = ((): ItemState => {
+    if (failure) return 'failed'
+    if (values.includes('running') || values.includes('planned')) {
+      if (isOver) return 'planned'
+      return isActive && runPhase(run) !== 'paused' ? 'running' : 'waiting'
+    }
+    // a conflict the plan did not have arose during the run
+    if (item.status !== 'Conflict' && rows.some((row) => row.status === 'Conflict')) return 'review'
+    return values.includes('done') ? 'done' : 'unchanged'
+  })()
+  return { cells, state, reason }
+}
+
+// The video of the latest step; steps of shared folders come between the steps of one video.
+function lastVideoKey(run: RunState): string | null {
+  const videos = new Set(run.items.filter(isVideoItem).map((item) => item.key))
+  const keys = [...run.itemRows.filter((entry) => !entry.isLeftOut).map((entry) => entry.itemKey), run.currentItemKey]
+  return keys.findLast((key) => key !== null && videos.has(key)) ?? null
+}
+
+export function runView(run: RunState): RunView {
+  const progress = itemProgress(run)
+  const videos = run.items.filter((item) => isVideoItem(item) && canExclude(item) && progress.get(item.key)?.state !== 'leftOut')
+  const isUnfinished = (item: PlanItem) => Object.values(progress.get(item.key)!.cells).some((cell) => cell === 'planned' || cell === 'running')
+  const lastRow = new Map(run.itemRows.flatMap((entry, index) => (entry.isLeftOut ? [] : [[entry.itemKey, index] as const])))
+  const written = { move: 0, sidecar: 0, tags: 0, nfo: 0, artwork: 0 }
+  for (const { row } of run.itemRows) {
+    const column = ACTION_COLUMNS[row.action]
+    if (column !== null && WRITTEN_STATUSES.has(row.status)) written[column] += 1
+  }
+  return {
+    videosDone: videos.filter((item) => !isUnfinished(item)).length,
+    videosTotal: videos.length,
+    current: currentOf(run, progress, isUnfinished),
+    recent: videos
+      .filter((item) => progress.get(item.key)!.state === 'done')
+      .sort((a, b) => (lastRow.get(b.key) ?? 0) - (lastRow.get(a.key) ?? 0))
+      .slice(0, RECENT_COUNT)
+      .map((item) => ({ key: item.key, label: videoLabel(item) })),
+    failed: run.items.flatMap((item) => {
+      const failure = run.itemRows.find((entry) => entry.itemKey === item.key && !entry.isLeftOut && entry.row.status === 'Failed')
+      if (!failure) return []
+      const column = ACTION_COLUMNS[failure.row.action]
+      return [{ key: item.key, label: videoLabel(item), step: column === null ? '' : COLUMN_LABELS[column], reason: failure.row.reason }]
+    }),
+    written,
+  }
+}
+
+function currentOf(
+  run: RunState,
+  progress: ReadonlyMap<string, ItemProgress>,
+  isUnfinished: (item: PlanItem) => boolean,
+): RunView['current'] {
+  if (run.outcome !== null || run.isFinishing) return null
+  const byKey = new Map(run.items.map((item) => [item.key, item]))
+  const item = [lastVideoKey(run), run.currentItemKey]
+    .map((key) => (key === null ? undefined : byKey.get(key)))
+    .find((candidate) => candidate !== undefined && isUnfinished(candidate))
+  if (!item) return null
+  const { cells } = progress.get(item.key)!
+  const planned = new Set(item.steps.map((step) => ACTION_COLUMNS[step.action]))
+  return {
+    key: item.key,
+    label: videoLabel(item),
+    steps: PLAN_COLUMNS.filter((column) => planned.has(column)).map((column) => ({
+      column,
+      label: COLUMN_LABELS[column],
+      state: cells[column],
+      text: stepStateText(run, cells[column]),
+    })),
+  }
+}
+
+function stepStateText(run: RunState, state: CellState): string {
+  switch (state) {
+    case 'planned':
+      return 'Čaká'
+    case 'done':
+      return 'Hotové'
+    case 'failed':
+      return 'Zlyhalo'
+    case 'none':
+      return 'Preskočené'
+    case 'running':
+      break
+  }
+  switch (run.activity?.kind) {
+    case 'rewriting':
+      return `Prepisujem súbor, ${run.activity.percent} %`
+    case 'waitingForFile':
+      return 'Čakám, kým iný program uvoľní súbor'
+    case undefined:
+      return run.currentRow === null ? '' : RUNNING_STEP_LABELS[run.currentRow.action]
+  }
+}
+
+// "The Mentalist E11" for an episode of the show folder "The Mentalist (2008)".
+function videoLabel(item: PlanItem): string {
+  const { episode } = item
+  if (episode === null) return item.title
+  return `${episode.show.replace(/ \(\d{4}\)$/, '')} E${String(episode.episode).padStart(2, '0')}`
+}

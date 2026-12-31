@@ -2,6 +2,7 @@ import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
+import { VIDEO_EXTENSIONS } from '../../core/videoFiles.ts'
 import type { ActiveRun, PlanRowView, PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS, STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
@@ -33,6 +34,13 @@ export function withItemsExcluded(
     }
   }
   return next
+}
+
+/** Whether the item counts as a video; folders and shared files do not. */
+export function isVideoItem(item: PlanItem): boolean {
+  if (item.kind === 'video' || item.steps.some((step) => step.action === 'MoveUnmatched')) return true
+  const extension = item.from.slice(item.from.lastIndexOf('.')).toLowerCase()
+  return item.kind === 'other' && item.status === 'NeedsReview' && VIDEO_EXTENSIONS.has(extension)
 }
 
 export function countExcludedItems(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): number {
@@ -169,6 +177,151 @@ export function itemCountLabel(count: number): string {
   return `${count} položiek`
 }
 
+export function videoCountLabel(count: number): string {
+  if (count === 1) return '1 video'
+  if (count >= 2 && count <= 4) return `${count} videá`
+  return `${count} videí`
+}
+
+/** "6 z 12 videí", "2 zo 4 titulov". */
+export function outOfLabel(done: number, total: number, noun: 'video' | 'title'): string {
+  const [one, many] = noun === 'video' ? ['videa', 'videí'] : ['titulu', 'titulov']
+  return `${done} ${startsWithSibilant(total) ? 'zo' : 'z'} ${total} ${total === 1 ? one : many}`
+}
+
+// Slovak says "zo" when the spoken number starts with s or š: štyri, šesť, sedem, štrnásť, sto, štyridsať.
+function startsWithSibilant(count: number): boolean {
+  if (count >= 1000) return count >= 2000 && startsWithSibilant(Math.floor(count / 1000))
+  if (count >= 100 && count < 200) return true
+  if (count >= 10 && count < 20) return [14, 16, 17].includes(count)
+  return [4, 6, 7].includes(Number(String(count)[0]))
+}
+
+export function organizeLabel(videos: number): string {
+  return `Usporiadať ${videoCountLabel(videos)}`
+}
+
+/** The line under the page title before a run; `sourcePath` is null until the settings arrive. */
+export function planSubtitle(plan: { videos: number; sourcePath: string | null; leftOut: number; review: number }): string {
+  const parts = [`${videoCountLabel(plan.videos)} v ${plan.sourcePath ?? 'zdrojovom priečinku'}`]
+  if (plan.leftOut > 0) parts.push(`${plan.leftOut} ${plan.leftOut >= 5 ? 'vynechaných' : 'vynechané'}`)
+  if (plan.review > 0) parts.push(`${plan.review} na kontrolu`)
+  return parts.join(', ')
+}
+
+export type RunStatus = 'running' | 'paused' | 'stopping' | 'done' | 'stopped' | 'failed'
+
+export const RUN_STATUS_TEXTS: Record<RunStatus, { label: string; subtitle: string }> = {
+  running: { label: 'Prebieha', subtitle: 'Usporiadanie prebieha' },
+  paused: { label: 'Pozastavené', subtitle: 'Usporiadanie je pozastavené' },
+  stopping: { label: 'Zastavuje sa', subtitle: 'Usporiadanie sa zastavuje' },
+  done: { label: 'Hotové', subtitle: 'Usporiadanie je hotové' },
+  stopped: { label: 'Zastavené', subtitle: 'Usporiadanie je zastavené' },
+  failed: { label: 'Hotové s chybou', subtitle: 'Usporiadanie skončilo s chybou' },
+}
+
+export function runStatus(state: RunState): RunStatus {
+  switch (runPhase(state)) {
+    case 'cancelled':
+      return 'stopped'
+    case 'done':
+      return state.failed.length > 0 ? 'failed' : 'done'
+    case 'paused':
+      return 'paused'
+    case 'running':
+      return state.control === 'cancelling' && !state.isFinishing ? 'stopping' : 'running'
+  }
+}
+
+/** When a run that goes on began, in local time; a day other than `now` shows its date. */
+export function startedText(startedAt: string, now: Date): string {
+  const start = new Date(startedAt)
+  return `Začalo sa ${isSameDay(start, now) ? 'dnes' : dateText(start)} o ${timeText(start)}`
+}
+
+/** From when to when a finished run went, in local time. */
+export function ranText(startedAt: string, endedAt: string, now: Date): string {
+  const start = new Date(startedAt)
+  const end = new Date(endedAt)
+  if (!isSameDay(start, end)) return `Od ${dateText(start)} ${timeText(start)} do ${dateText(end)} ${timeText(end)}`
+  return `${isSameDay(start, now) ? 'Dnes' : dateText(start)} od ${timeText(start)} do ${timeText(end)}`
+}
+
+/** What the confirm dialog of a run over the ticked items says; a regenerate run adds {@link overwriteSentence}. */
+export function confirmText(items: readonly PlanItem[], selected: ReadonlySet<string>): { text: string; note: string } {
+  const excluded = new Set(items.filter((item) => canExclude(item) && !selected.has(item.key)).flatMap((item) => item.sources))
+  const steps = countPlannedSteps(items, excluded)
+  const count = (...actions: PlanAction[]) => steps.filter((step) => actions.includes(step.action)).reduce((sum, step) => sum + step.count, 0)
+  const videos = items.filter(isVideoItem)
+  const leftOut = videos.filter((item) => canExclude(item) && !selected.has(item.key)).length
+  const review = videos.filter((item) => !canExclude(item) && (item.status === 'NeedsReview' || item.status === 'Conflict')).length
+  return {
+    text: [movedSentence(count('Move', 'MoveUnmatched'), count('MoveSidecar')), writtenSentence(count('WriteTags'), count('WriteNfo'), count('SaveArtwork'))]
+      .filter(Boolean)
+      .join(' '),
+    note: [waitingSentence(leftOut, review), undoHint(steps)].filter(Boolean).join(' '),
+  }
+}
+
+function movedSentence(videos: number, subtitles: number): string {
+  const parts: Array<[number, string]> = [
+    [videos, videoCountLabel(videos)],
+    [subtitles, plural(subtitles, 'titulok', 'titulky', 'titulkov')],
+  ]
+  const present = parts.filter(([count]) => count > 0)
+  const [first] = present
+  if (first === undefined) return ''
+  const verb = first[0] >= 2 && first[0] <= 4 ? 'Presunú' : 'Presunie'
+  return `${verb} sa ${joined(present.map(([, text]) => text))}.`
+}
+
+function writtenSentence(tags: number, nfo: number, images: number): string {
+  const parts: Array<[number, string]> = [
+    [nfo, `${fileCountLabel(nfo)} NFO`],
+    [images, plural(images, 'obrázok', 'obrázky', 'obrázkov')],
+  ]
+  const present = parts.filter(([count]) => count > 0)
+  const texts = [...(tags > 0 ? ['tagy'] : []), ...present.map(([, text]) => text)]
+  if (texts.length === 0) return ''
+  const first = present[0]?.[0] ?? 0
+  const verb = tags > 0 || (first >= 2 && first <= 4) ? 'Zapíšu' : 'Zapíše'
+  return `${verb} sa ${joined(texts)}.`
+}
+
+function waitingSentence(leftOut: number, review: number): string {
+  const counted = (count: number) => (count === 1 ? 'jedno' : String(count))
+  const videos = (count: number) => (count === 1 ? 'Jedno video' : videoCountLabel(count))
+  const isFew = (count: number) => count >= 2 && count <= 4
+  const parts: string[] = []
+  if (leftOut > 0) {
+    const what = leftOut === 1 ? 'je vynechané' : isFew(leftOut) ? 'sú vynechané' : 'je vynechaných'
+    parts.push(`${videos(leftOut)} ${what}`)
+  }
+  if (review > 0) parts.push(`${leftOut > 0 ? counted(review) : videos(review)} ${isFew(review) ? 'čakajú' : 'čaká'} na kontrolu`)
+  return parts.length === 0 ? '' : `${parts.join(', ')}.`
+}
+
+function joined(texts: readonly string[]): string {
+  return texts.length < 2 ? texts.join('') : `${texts.slice(0, -1).join(', ')} a ${texts.at(-1)}`
+}
+
+function plural(count: number, one: string, few: string, many: string): string {
+  if (count === 1) return `1 ${one}`
+  return `${count} ${count >= 2 && count <= 4 ? few : many}`
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.toDateString() === b.toDateString()
+}
+
+function dateText(at: Date): string {
+  return `${at.getDate()}. ${at.getMonth() + 1}. ${at.getFullYear()}`
+}
+
+function timeText(at: Date): string {
+  return `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+}
+
 export function fileCountLabel(count: number): string {
   if (count === 1) return '1 súbor'
   if (count >= 2 && count <= 4) return `${count} súbory`
@@ -186,24 +339,23 @@ export function overwriteSentence(steps: Steps): string {
 const MOVE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['Move', 'MoveSidecar', 'MoveUnmatched'])
 const CREATE_STEPS: ReadonlySet<PlanAction> = new Set<PlanAction>(['WriteNfo', 'SaveArtwork'])
 
-/** What Vrátiť beh can take back from the steps this run will do; tags written into files stay. */
+/** What an undo in Procesy can take back from the steps this run will do; tags written into files stay. */
 export function undoHint(steps: Steps): string {
-  const has = (actions: ReadonlySet<PlanAction>) => steps.some((step) => actions.has(step.action))
-  const undo = [has(MOVE_STEPS) && 'vráti presuny', has(CREATE_STEPS) && 'zmaže vytvorené NFO a obrázky (prepísané vráti zo zálohy)'].filter(Boolean)
+  const canUndo = steps.some((step) => MOVE_STEPS.has(step.action) || CREATE_STEPS.has(step.action))
   const tags = steps.some((step) => step.action === 'WriteTags')
-  if (undo.length === 0) return tags ? 'Tagy zapísané do súborov Vrátiť beh nevráti.' : ''
-  return `Vrátiť beh ${undo.join(' a ')}.${tags ? ' Tagy zapísané do súborov ostanú.' : ''}`
+  if (!canUndo) return tags ? 'Tagy zapísané do súborov sa vrátiť nedajú.' : ''
+  return `Beh sa dá vrátiť v Procesoch${tags ? ', tagy zapísané do súborov ostanú' : ''}.`
 }
 
 /** The startup notice for a run the last session left unfinished, in local time. */
 export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): string {
   const at = new Date(run.startedAt)
-  const time = `${at.getDate()}. ${at.getMonth() + 1}. ${at.getFullYear()} ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+  const time = `${dateText(at)} ${timeText(at)}`
   // An undo has no log of its own: the log it names is the run being undone, so undoing it again is no remedy.
   const what =
     run.kind === 'undo'
       ? `Vrátenie behu z logu ${run.logPath} začaté ${time} nedobehlo. Časť súborov už môže byť vrátená, pred ďalším pokusom skontroluj knižnicu.`
-      : `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath} a dajú sa vrátiť cez Vrátiť beh.`
+      : `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath} a dajú sa vrátiť v Procesoch.`
   return `${what} Podrobnosti sú v ${errorsLogPath}.`
 }
 

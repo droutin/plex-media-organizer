@@ -44,6 +44,13 @@ describe('inboxTree', () => {
     expect(tree[0]?.leafKeys).toEqual(['e1', 'art'])
   })
 
+  test('a season folder sits last under the season whose episodes it holds', () => {
+    const season = item({ key: 'poster', kind: 'folder', folder: 'Show\\Season 01', name: 'Season 01' })
+    const inSeason = { ...episodeItem('e1', 1, 1), folder: 'Show\\Season 01' }
+    const [show] = inboxTree([season, inSeason])
+    expect(show?.children[0]?.children.map((child) => child.label)).toEqual(['E01 e1.mkv', 'Spoločné pre sériu'])
+  })
+
   test('movies stay top-level after shows', () => {
     const movie = item({ key: 'm', name: 'Movie.mkv' })
     const other = item({ key: 'o', kind: 'other', name: 'o.txt' })

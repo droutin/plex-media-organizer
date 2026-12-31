@@ -3,6 +3,12 @@ import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
 import {
   canExclude,
+  confirmText,
+  outOfLabel,
+  planSubtitle,
+  ranText,
+  startedText,
+  videoCountLabel,
   countExcludedItems,
   countPlannedSteps,
   emptyPlanText,
@@ -20,7 +26,11 @@ import {
   runResult,
   stepText,
   stepsSentence,
+  isVideoItem,
+  RUN_STATUS_TEXTS,
+  runStatus,
 } from './runText.ts'
+import { end, endStep, pictureRun, runningRun, send } from './planFixtures.ts'
 
 function item(overrides: Partial<PlanItem>): PlanItem {
   return {
@@ -195,16 +205,16 @@ describe('itemCountLabel', () => {
 describe('undoHint', () => {
   test('warns that tags stay when the run writes them', () => {
     expect(undoHint([{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }])).toBe(
-      'Vrátiť beh vráti presuny. Tagy zapísané do súborov ostanú.',
+      'Beh sa dá vrátiť v Procesoch, tagy zapísané do súborov ostanú.',
     )
   })
 
-  test('names only the files the run creates', () => {
-    expect(undoHint([{ action: 'WriteNfo', count: 2 }])).toBe('Vrátiť beh zmaže vytvorené NFO a obrázky (prepísané vráti zo zálohy).')
+  test('offers the undo for a run that only creates files', () => {
+    expect(undoHint([{ action: 'WriteNfo', count: 2 }])).toBe('Beh sa dá vrátiť v Procesoch.')
   })
 
   test('has nothing to undo for a run that only writes tags', () => {
-    expect(undoHint([{ action: 'WriteTags', count: 2 }])).toBe('Tagy zapísané do súborov Vrátiť beh nevráti.')
+    expect(undoHint([{ action: 'WriteTags', count: 2 }])).toBe('Tagy zapísané do súborov sa vrátiť nedajú.')
   })
 })
 
@@ -213,7 +223,7 @@ describe('unfinishedRunText', () => {
   test('says which run did not finish, where its log is and where the errors are', () => {
     const run = { kind: 'run' as const, label: 'Usporiadať', runId: 'r1', total: 743, logPath: 'D:\\logs\\a.csv', startedAt }
     expect(unfinishedRunText(run, 'D:\\logs\\plexmo-errors.log')).toBe(
-      'Beh Usporiadať z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a.csv a dajú sa vrátiť cez Vrátiť beh. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
+      'Beh Usporiadať z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a.csv a dajú sa vrátiť v Procesoch. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
     )
   })
 
@@ -273,5 +283,89 @@ describe('quitDialogText', () => {
     ['a run is being undone', { kind: 'undoing' }, dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')],
   ])('asks before quitting only when work would stop: %s', (_name, activeRun, expected) => {
     expect(quitDialogText(activeRun)).toEqual(expected)
+  })
+})
+
+describe('video counts', () => {
+  test('uses the Slovak plural for one, a few and many videos', () => {
+    expect([1, 3, 5].map(videoCountLabel)).toEqual(['1 video', '3 videá', '5 videí'])
+  })
+
+  test.each([
+    [6, 12, 'video', '6 z 12 videí'],
+    [0, 1, 'video', '0 z 1 videa'],
+    [2, 4, 'title', '2 zo 4 titulov'],
+    [3, 100, 'video', '3 zo 100 videí'],
+  ] as const)('writes %i out of %i %s', (done, total, noun, expected) => {
+    expect(outOfLabel(done, total, noun)).toBe(expected)
+  })
+})
+
+describe('planSubtitle', () => {
+  test('counts the videos, the left out ones and those to review', () => {
+    expect(planSubtitle({ videos: 14, sourcePath: 'D:\\Media\\Not Sorted', leftOut: 1, review: 1 })).toBe(
+      '14 videí v D:\\Media\\Not Sorted, 1 vynechané, 1 na kontrolu',
+    )
+  })
+})
+
+describe('run times', () => {
+  const start = new Date(2026, 11, 31, 14, 20).toISOString()
+  const end = new Date(2026, 11, 31, 14, 32).toISOString()
+  const today = new Date(2026, 11, 31, 15, 0)
+  const later = new Date(2027, 0, 1, 9, 0)
+
+  test.each([
+    ['a run going on today', startedText(start, today), 'Začalo sa dnes o 14:20'],
+    ['a run of today', ranText(start, end, today), 'Dnes od 14:20 do 14:32'],
+    ['a run of another day', ranText(start, end, later), '31. 12. 2026 od 14:20 do 14:32'],
+  ])('tells the local time of %s', (_case, text, expected) => {
+    expect(text).toBe(expected)
+  })
+})
+
+describe('confirmText', () => {
+  const video = (key: string, overrides: Partial<PlanItem> = {}) => item({ key, sources: [key], ...overrides })
+  const full = [
+    { action: 'Move' as const, count: 1 },
+    { action: 'MoveSidecar' as const, count: 2 },
+    { action: 'WriteTags' as const, count: 1 },
+    { action: 'WriteNfo' as const, count: 1 },
+    { action: 'SaveArtwork' as const, count: 5 },
+  ]
+
+  test('says what the run changes, what stays and how to undo it', () => {
+    const items = [video('a', { steps: full }), video('b'), video('c', { status: 'NeedsReview', steps: [] })]
+    expect(confirmText(items, new Set(['a']))).toEqual({
+      text: 'Presunie sa 1 video a 2 titulky. Zapíšu sa tagy, 1 súbor NFO a 5 obrázkov.',
+      note: 'Jedno video je vynechané, jedno čaká na kontrolu. Beh sa dá vrátiť v Procesoch, tagy zapísané do súborov ostanú.',
+    })
+  })
+})
+
+describe('run status', () => {
+  const paused = send(endStep(runningRun(), 'The Mentalist (2008) E11', 'WriteTags'), { type: 'control', state: 'paused' })
+  const failed = endStep(pictureRun(), 'Arrival', 'Move', 'Failed')
+
+  test.each([
+    ['going on', runningRun(), 'Usporiadanie prebieha'],
+    ['paused', paused, 'Usporiadanie je pozastavené'],
+    ['stopping', send(runningRun(), { type: 'control', state: 'cancelling' }), 'Usporiadanie sa zastavuje'],
+    ['finished', end(pictureRun()), 'Usporiadanie je hotové'],
+    ['stopped', end(pictureRun(), true), 'Usporiadanie je zastavené'],
+    ['finished with a failure', end(failed), 'Usporiadanie skončilo s chybou'],
+  ])('names a run that is %s', (_case, run, subtitle) => {
+    expect(RUN_STATUS_TEXTS[runStatus(run)].subtitle).toBe(subtitle)
+  })
+})
+
+describe('isVideoItem', () => {
+  test.each<[string, Partial<PlanItem>, boolean]>([
+    ['an unknown video that needs review', { kind: 'other', status: 'NeedsReview', from: 'x.MKV', steps: [] }, true],
+    ['a file moved to the unmatched folder', { kind: 'other', steps: [{ action: 'MoveUnmatched', count: 1 }] }, true],
+    ['a folder several videos share', { kind: 'folder', steps: [{ action: 'SaveArtwork', count: 1 }] }, false],
+    ['a library folder that needs review', { kind: 'other', status: 'NeedsReview', from: 'Filmy', steps: [] }, false],
+  ])('tells whether %s is a video', (_case, overrides, expected) => {
+    expect(isVideoItem(item(overrides))).toBe(expected)
   })
 })
