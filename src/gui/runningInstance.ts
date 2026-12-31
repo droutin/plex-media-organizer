@@ -10,8 +10,8 @@ import { hasErrorCode, isFileExistsError } from '../core/paths.ts'
 const entrySchema = z.object({
   pid: z.int().positive(),
   id: z.string(),
-  /** Null until the program's server listens. */
-  url: z.url().nullable(),
+  /** Null until the program's server listens. Only a local address, because the browser opens it. */
+  url: z.url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$/ }).nullable(),
   claimedAt: z.iso.datetime(),
 })
 
@@ -22,6 +22,9 @@ export type InstanceClaim =
   | { kind: 'running'; url: string }
   /** Another program holds the claim and has not published its url yet. */
   | { kind: 'starting' }
+
+// The url carries the access token. Windows ignores the mode; its temp folder is already private to the user.
+const OWNER_ONLY = 0o600
 
 const LIMITS = {
   // Starting guess: a local server answers well within a second.
@@ -56,7 +59,7 @@ export async function claimInstance(file: string, limits: typeof LIMITS = LIMITS
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     try {
-      await retryWhileBusy(() => writeFile(file, content(null), { encoding: 'utf8', flag: 'wx' }), limits.pollMs)
+      await retryWhileBusy(() => writeFile(file, content(null), { encoding: 'utf8', flag: 'wx', mode: OWNER_ONLY }), limits.pollMs)
       return {
         kind: 'claimed',
         async publish(url) {
@@ -67,7 +70,7 @@ export async function claimInstance(file: string, limits: typeof LIMITS = LIMITS
           // The rename keeps a reader from seeing half of the url.
           const temporary = `${file}.${id}.tmp`
           try {
-            await writeFile(temporary, content(url), 'utf8')
+            await writeFile(temporary, content(url), { encoding: 'utf8', mode: OWNER_ONLY })
             await retryWhileBusy(() => rename(temporary, file), limits.pollMs, MAX_PUBLISH_TRIES)
           } finally {
             await rm(temporary, { force: true })

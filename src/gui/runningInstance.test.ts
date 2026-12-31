@@ -80,6 +80,10 @@ describe('claimInstance', () => {
 
   test.each([
     ['a corrupt file', () => writeFile(file, '{"pid":', 'utf8')],
+    [
+      'a file with an address other than 127.0.0.1',
+      () => writeEntry({ pid: process.pid, id: 'other', url: serveProgram().replace('127.0.0.1', 'localhost') }),
+    ],
     ['a file without a url left by a dead program', () => writeEntry({ pid: deadPid(), id: 'other', url: null })],
     [
       'a claim without a url that is too old to still be starting',
