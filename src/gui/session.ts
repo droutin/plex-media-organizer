@@ -24,7 +24,7 @@ import type { WholeNodes } from '../core/metadata/metadataRows.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
 import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
-import { buildPlanItems } from '../core/planItems.ts'
+import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
 import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
 import { RunControl } from '../core/runControl.ts'
@@ -297,6 +297,9 @@ export class GuiSession {
     const feed = new RunFeed<ApplyEvent>()
     void feed.follow(emit, gone)
     this.setRun({ kind: 'applying', place: plan.place, control, feed })
+    feed.publish({ type: 'started', startedAt: new Date().toISOString(), items: planItemsOf(plan).items, excludedSources })
+    // from the whole plan: an excluded row still belongs to its item
+    const itemKeyOf = itemKeyResolver(plan.rows)
     let writerHandedOff = false
     const { crashLog } = this.options
     const { config, runId, timestamp, mode } = plan
@@ -305,11 +308,11 @@ export class GuiSession {
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
       const { rows: results, stopped, finishedVideos, remainingVideos } = await applyRows(videos, writer, {
-        onStart: (row, index) => feed.publish({ type: 'step', index, total, row: toPlanRowView(row) }),
+        onStart: (row, index) => feed.publish({ type: 'step', index, total, itemKey: itemKeyOf(row), row: toPlanRowView(row) }),
         onActivity: (activity) => feed.publish({ type: 'activity', activity }),
         onRow: (row, index, isLeftOut) => {
           crashLog.runStep(index + 1)
-          feed.publish({ type: 'row', index, total, row: toPlanRowView(row), isLeftOut })
+          feed.publish({ type: 'row', index, total, itemKey: itemKeyOf(row), row: toPlanRowView(row), isLeftOut })
         },
         checkpoint: control.checkpoint,
         journal,
@@ -327,6 +330,7 @@ export class GuiSession {
       crashLog.runFinished(statusCountsText(results))
       feed.publish({
         type: 'done',
+        endedAt: new Date().toISOString(),
         logPath,
         summary: summarizeStatuses(results),
         cancelled: stopped,

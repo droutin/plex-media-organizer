@@ -16,7 +16,7 @@ const MAX_REJOINS = 5
 /**
  * Follows a run to its last event and joins it again when the connection breaks; it gives up after
  * MAX_REJOINS joins in a row that got no further than the connections before them. Every connection replays
- * the run from its start, so `onConnect` must reset what the events built. Rejects when the server refuses
+ * the run from its start, so `onConnect` must reset what the replay adds up again. Rejects when the server refuses
  * the first request.
  */
 export async function followToEnd<E extends RunEvent>(run: {
@@ -70,6 +70,7 @@ function positionOf(event: RunEvent): number {
       return event.index
     case 'progress':
       return event.done
+    case 'started':
     case 'activity':
     case 'control':
     case 'finishing':
@@ -99,6 +100,7 @@ async function readToEnd<E extends RunEvent>(
           ends.push({ kind: 'finished' })
           break
         case 'progress':
+        case 'started':
         case 'step':
         case 'activity':
         case 'row':

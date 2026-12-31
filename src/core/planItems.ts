@@ -1,4 +1,6 @@
-import { basename, dirname, relative } from 'node:path'
+import { basename, dirname, extname, relative } from 'node:path'
+import { episodeTitleFromName } from './episodeTitle.ts'
+import { POSTER_FILE } from './metadata/artwork.ts'
 import { isUnderPath, stripTrailingSep } from './paths.ts'
 import type { EpisodeRef, MediaType, PlanAction, PlanRow, PlanStatus } from './types.ts'
 
@@ -10,6 +12,9 @@ export interface PlanItem {
   key: string
   kind: PlanItemKind
   name: string
+  title: string
+  /** Preview of the poster the run saves for this item; null when it saves none. */
+  posterUrl: string | null
   from: string
   folder: string
   status: PlanStatus
@@ -47,15 +52,31 @@ export function videoPath(anchor: PlanRow): string {
 }
 
 export function buildPlanItems(rows: readonly PlanRow[], libraryRoots: readonly string[]): PlanItem[] {
-  const groups = new Map<string, PlanRow[]>()
+  return [...groupRows(rows).groups.values()].map((group) => toItem(group, libraryRoots))
+}
+
+/** Finds the {@link PlanItem.key} of a row of `rows`, also of a copy whose status changed during a run. */
+export function itemKeyResolver(rows: readonly PlanRow[]): (row: PlanRow) => string {
+  const { groups, groupOf } = groupRows(rows)
+  return (row) => keyRow(groups.get(groupOf(row))!).source
+}
+
+function groupRows(rows: readonly PlanRow[]): { groups: Map<string, PlanRow[]>; groupOf: (row: PlanRow) => string } {
   const videos = new Set(rows.filter(isAnchor).map((row) => keyOf(row.source)))
+  const groupOf = (row: PlanRow) => groupKey(row, videos)
+  const groups = new Map<string, PlanRow[]>()
   for (const row of rows) {
-    const key = groupKey(row, videos)
+    const key = groupOf(row)
     const group = groups.get(key)
     if (group) group.push(row)
     else groups.set(key, [row])
   }
-  return [...groups.values()].map((group) => toItem(group, libraryRoots))
+  return { groups, groupOf }
+}
+
+// The row whose source names the item.
+function keyRow(group: readonly PlanRow[]): PlanRow {
+  return group.find(isAnchor) ?? group[0]!
 }
 
 function groupKey(row: PlanRow, videos: ReadonlySet<string>): string {
@@ -73,7 +94,7 @@ export function keyOf(path: string): string {
 
 function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
   const anchor = group.find(isAnchor)
-  const first = anchor ?? group[0]!
+  const first = keyRow(group)
   const status = STATUS_SEVERITY.find((candidate) => group.some((row) => row.status === candidate)) ?? first.status
   const kind: PlanItemKind = anchor ? 'video' : (first.videoSources?.length ?? 0) > 1 ? 'folder' : 'other'
   // A planned item explains itself by its video row; artwork reasons only repeat the step name.
@@ -84,6 +105,8 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
     key: first.source,
     kind,
     name: basename(target),
+    title: titleOf(kind, anchor, basename(target)),
+    posterUrl: posterUrlOf(group),
     from: basename(first.source),
     folder: shortFolder(kind === 'folder' ? target : dirname(target), libraryRoots),
     status,
@@ -95,6 +118,20 @@ function toItem(group: PlanRow[], libraryRoots: readonly string[]): PlanItem {
     sources: [...new Set(group.map((row) => row.source))],
     episode: anchor?.episode ?? null,
   }
+}
+
+function titleOf(kind: PlanItemKind, anchor: PlanRow | undefined, name: string): string {
+  if (kind === 'folder') return name
+  const baseName = basename(name, extname(name))
+  return anchor?.mediaType === 'TV' ? episodeTitleFromName(baseName) : baseName
+}
+
+// A season poster and an episode thumbnail have other file names.
+function posterUrlOf(group: readonly PlanRow[]): string | null {
+  for (const { status, destination, payload } of group) {
+    if (status === 'Planned' && payload?.kind === 'artwork' && basename(destination) === POSTER_FILE) return payload.previewUrl
+  }
+  return null
 }
 
 function stepsOf(group: readonly PlanRow[]): PlanItem['steps'] {

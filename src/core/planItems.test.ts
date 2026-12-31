@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { buildPlanItems } from './planItems.ts'
+import { buildPlanItems, itemKeyResolver } from './planItems.ts'
 import type { PlanRow } from './types.ts'
 
 const inbox = 'C:\\Inbox'
@@ -121,6 +121,8 @@ describe('buildPlanItems', () => {
         key: `${inbox}\\random.mkv`,
         kind: 'other',
         name: 'random.mkv',
+        title: 'random',
+        posterUrl: null,
         from: 'random.mkv',
         folder: 'D:\\Unmatched',
         status: 'NeedsReview',
@@ -130,6 +132,38 @@ describe('buildPlanItems', () => {
         sources: [`${inbox}\\random.mkv`],
         episode: null,
       },
+    ])
+  })
+
+  test('finds the item of every row, also of a copy the run changed, for videos that share a folder', () => {
+    const owners = ['S03E01', 'S03E02'].map((code) => `${inbox}\\Zradci.${code}.mkv`)
+    const rows = [...episode('S03E01'), ...episode('S03E02'), ...showFolderRows(owners)]
+    const keyFor = itemKeyResolver(rows)
+    const keys = rows.map((planned) => keyFor({ ...planned, status: 'Skipped' }))
+    expect(keys).toEqual([owners[0]!, owners[0]!, owners[0]!, owners[1]!, owners[1]!, owners[1]!, show, show])
+    expect(buildPlanItems(rows, roots).map((item) => item.key)).toEqual([...new Set(keys)])
+  })
+
+  test.each([
+    ['an episode by its title', 'TV', `${show}\\Season 03\\Zrádci (2024) - S03E01 - Začiatok.mkv`, 'Začiatok'],
+    ['an episode without a title by its file name', 'TV', `${show}\\Season 03\\Zrádci (2024) - S03E01.mkv`, 'Zrádci (2024) - S03E01'],
+    ['a movie by its file name', 'Movie', `${moviesRoot}\\Heat (1995)\\Heat (1995).mkv`, 'Heat (1995)'],
+  ] as const)('titles %s', (_case, mediaType, destination, title) => {
+    expect(buildPlanItems([row({ mediaType, destination })], roots)[0]?.title).toBe(title)
+  })
+
+  test('takes the poster of an item from its own planned poster, not from a season poster', () => {
+    const owners = ['S03E01', 'S03E02'].map((code) => `${inbox}\\Zradci.${code}.mkv`)
+    const image = (file: string) =>
+      row({
+        action: 'SaveArtwork', source: show, destination: `${show}\\${file}`, videoSources: owners,
+        payload: { kind: 'artwork', url: file, previewUrl: `preview/${file}`, hidden: false, overwrite: false },
+      })
+    const rows = [...episode('S03E01'), ...episode('S03E02'), image('season03-poster.jpg'), image('poster.jpg')]
+    expect(buildPlanItems(rows, roots).map((item) => [item.title, item.posterUrl])).toEqual([
+      ['Zrádci (2024) - S03E01', null],
+      ['Zrádci (2024) - S03E02', null],
+      ['Zrádci (2024)', 'preview/poster.jpg'],
     ])
   })
 

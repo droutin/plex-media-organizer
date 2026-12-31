@@ -16,6 +16,8 @@ function item(overrides: Partial<PlanItem>): PlanItem {
     steps: [{ action: 'Move', count: 1 }],
     sources: ['k'],
     episode: null,
+    title: 'k',
+    posterUrl: null,
     ...overrides,
   }
 }

@@ -410,7 +410,11 @@ describe('following and steering a run', () => {
 
     const [first, second] = await Promise.all([collect(started, applyEventSchema), collect(joined, applyEventSchema)])
 
-    expect(second.slice(0, 2)).toMatchObject([{ type: 'row', index: 0 }, { type: 'step', index: 1, row: { action: 'WriteNfo' } }])
+    expect(second.slice(0, 3)).toMatchObject([
+      { type: 'started', excludedSources: [] },
+      { type: 'row', index: 0 },
+      { type: 'step', index: 1, row: { action: 'WriteNfo' } },
+    ])
     expect(rowsOf(second)).toEqual(rowsOf(first))
     expect(second.slice(-2)).toMatchObject([
       { type: 'finishing' },

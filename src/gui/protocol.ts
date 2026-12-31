@@ -72,6 +72,8 @@ const planItemSchema = z.object({
   key: z.string(),
   kind: z.enum(['video', 'folder', 'other']),
   name: z.string(),
+  title: z.string(),
+  posterUrl: z.string().nullable(),
   from: z.string(),
   folder: z.string(),
   status: planStatusSchema,
@@ -343,13 +345,28 @@ export const planEventSchema = z.discriminatedUnion('type', [
 export type PlanEvent = z.infer<typeof planEventSchema>
 
 export const applyEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('step'), index: z.number(), total: z.number(), row: planRowViewSchema }),
+  /** The first event of a run: what it works on, for a page that no longer has the plan. */
+  z.object({
+    type: z.literal('started'),
+    startedAt: z.iso.datetime(),
+    items: z.array(planItemSchema),
+    excludedSources: z.array(z.string()),
+  }),
+  z.object({ type: z.literal('step'), index: z.number(), total: z.number(), itemKey: z.string(), row: planRowViewSchema }),
   z.object({ type: z.literal('activity'), activity: stepActivitySchema }),
-  z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: planRowViewSchema, isLeftOut: z.boolean() }),
+  z.object({
+    type: z.literal('row'),
+    index: z.number(),
+    total: z.number(),
+    itemKey: z.string(),
+    row: planRowViewSchema,
+    isLeftOut: z.boolean(),
+  }),
   controlEventSchema,
   z.object({ type: z.literal('finishing') }),
   z.object({
     type: z.literal('done'),
+    endedAt: z.iso.datetime(),
     logPath: z.string(),
     summary: planSummarySchema,
     /** True when the run stopped before its last video. */

@@ -35,6 +35,8 @@ function item(overrides: Partial<PlanItem>): PlanItem {
     steps: [{ action: 'Move', count: 1 }],
     sources: ['C:\\Inbox\\a.mkv'],
     episode: null,
+    title: 'a',
+    posterUrl: null,
     ...overrides,
   }
 }
@@ -136,7 +138,7 @@ describe('planningProgress', () => {
 })
 
 describe('runResult', () => {
-  const cancelled = { kind: 'apply' as const, logPath: 'C:\\logs\\a.csv', cancelled: true, finishedVideos: 5, remainingVideos: 18 }
+  const cancelled = { kind: 'apply' as const, endedAt: '2026-12-31T19:05:00.000Z', logPath: 'C:\\logs\\a.csv', cancelled: true, finishedVideos: 5, remainingVideos: 18 }
   const undone = { moved: 2, deleted: 1, restored: 0, skipped: 3, conflicts: 0 }
 
   test.each([

@@ -15,6 +15,8 @@ function item(key: string): PlanItem {
     steps: [{ action: 'Move', count: 1 }],
     sources: [key],
     episode: null,
+    title: key,
+    posterUrl: null,
   }
 }
 

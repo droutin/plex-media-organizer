@@ -288,7 +288,7 @@ describe('apply', () => {
 
     const events = await planAndApply(target)
 
-    expect(events.map((event) => event.type)).toEqual(['error'])
+    expect(events.map((event) => event.type)).toEqual(['started', 'error'])
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
     expect(crashLog.events.some((event) => event.startsWith('started'))).toBe(false)
     logged.mockRestore()
@@ -915,6 +915,42 @@ describe('library flow', () => {
 
     expect(requested).toEqual([1399])
     expect(searched).toBe(false)
+  })
+
+  test('a run of two videos sharing a show folder names the item of every step, also to a late joiner', async () => {
+    const show = join(dir, 'TV Shows', 'Game of Thrones (2011)')
+    const episodes = [1, 2].map((number) => join(show, 'Season 01', `Game of Thrones (2011) - S01E0${number}.mkv`))
+    await mkdir(join(show, 'Season 01'), { recursive: true })
+    for (const episode of episodes) await writeFile(episode, '')
+    await writeFile(join(show, 'tvshow.nfo'), '<tvshow><uniqueid type="tmdb" default="true">1399</uniqueid></tvshow>')
+    const target = await librarySession({
+      config: { downloadArtwork: true },
+      client: fakeTmdbClient({
+        getTvDetails: async () => TmdbTvDetailsSchema.parse(loadJsonFixture('tmdb-tv-1399.json')),
+        getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
+      }),
+    })
+    await target.scanLibrary('shows')
+    await target.buildLibraryPlan({ tab: 'shows', videos: episodes, overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
+    const { items } = target.planItems('library')
+    const excluded = [episodes[1]!]
+    const run = collector<ApplyEvent>()
+    const late = collector<RunEvent>()
+    let following: Promise<void> | null = null
+
+    await target.apply('library', excluded, (event) => {
+      run.emit(event)
+      if (event.type === 'step') following ??= target.followRun(late.emit)
+    })
+    await following
+
+    expect(run.events[0]).toMatchObject({ type: 'started', items, excludedSources: excluded })
+    expect(late.events[0]).toEqual(run.events[0]!)
+    const steps = run.events.flatMap((event) => (event.type === 'step' || event.type === 'row' ? [event] : []))
+    for (const { itemKey, row } of steps) {
+      expect(items.find((item) => item.key === itemKey)?.sources).toContain(row.source)
+    }
+    expect(steps.some(({ row }) => row.source === show)).toBe(true)
   })
 
   describe('regenerating part of a show', () => {

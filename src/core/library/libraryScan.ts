@@ -1,4 +1,5 @@
 import { dirname, join, relative, sep } from 'node:path'
+import { episodeTitleFromName } from '../episodeTitle.ts'
 import { FOLDER_ART_FILES, plexSeasonPosterFileName, seasonPosterFileName } from '../metadata/artwork.ts'
 import { getYearMatch } from '../naming.ts'
 import { parseMovie } from '../parseMovie.ts'
@@ -27,7 +28,6 @@ interface Listing {
 }
 
 const SHOW_NFO_FILE = 'tvshow.nfo'
-const EPISODE_TITLE_PATTERN = /S\d{1,2}E\d{1,3}(?:-?E\d{1,3})?\s+-\s+(.+)$/i
 const TRAILING_YEAR_PATTERN = /\s*\(\d{4}\)$/
 const SPECIALS_SEASON = 0
 // Only release-style `<name>.sample` files count as samples here; the size threshold of a sample
@@ -183,11 +183,6 @@ function bySeasonOrder(a: SeasonNode, b: SeasonNode): number {
 
 function byName(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name, 'sk')
-}
-
-// Plex names an episode `<Show> - S01E02 - <Title>`; without an nfo the title after the code is the best label.
-function episodeTitleFromName(baseName: string): string {
-  return EPISODE_TITLE_PATTERN.exec(baseName)?.[1]?.trim() || baseName
 }
 
 // The year is shown in its own column, so a folder name `Title (1999)` must not repeat it.

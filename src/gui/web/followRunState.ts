@@ -14,7 +14,7 @@ export function joinConnection(kind: RunState['kind']): RunConnection {
 
 /** Follows an apply or undo run and keeps `update` fed with what its events add up to. */
 export function followRunState(run: RunConnection, update: (change: (current: RunState) => RunState) => void): Promise<RunEnd> {
-  const onConnect = () => update(() => initialRunState(run.kind))
+  const onConnect = () => update((current) => initialRunState(run.kind, current))
   switch (run.kind) {
     case 'apply':
       return followToEnd({

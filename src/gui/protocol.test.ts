@@ -51,6 +51,8 @@ describe('NDJSON events', () => {
             key: slovakRow.source,
             kind: 'video',
             name: 'Žltý kôň.mkv',
+            title: 'Žltý kôň',
+            posterUrl: null,
             from: 'zlty.kon.mkv',
             folder: 'Žltý kôň (2020)',
             status: 'Planned',
