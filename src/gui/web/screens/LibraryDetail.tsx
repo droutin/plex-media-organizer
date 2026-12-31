@@ -1,5 +1,5 @@
 import { Film, Image, Tv } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { fetchNfoText, fetchVideoCover } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
@@ -16,6 +16,8 @@ import { useImageCache } from '../useImageCache.ts'
 import { useVideoTags } from '../useVideoTags.ts'
 
 export interface LibraryDetailProps {
+  /** Id of the row the panel is about. */
+  id: string
   info: LibraryInfo
   tags: TagQueue
   onClose(): void
@@ -39,35 +41,11 @@ const KIND_NOUNS: Record<LibraryKind, string> = {
   episode: 'Epizóda',
 }
 
-// the parent remounts the panel for every title, so the chosen tab is kept outside of it
-let chosenTab: TabId = 'overview'
-
-/** The panel beside the library; the caller keys it by the row id. */
-export function LibraryDetail({ info, tags, onClose, onError }: LibraryDetailProps) {
-  const [tab, setTab] = useState(chosenTab)
+/** The panel beside the library. It stays while another row is opened, and so does the chosen tab. */
+export function LibraryDetail({ id, info, tags, onClose, onError }: LibraryDetailProps) {
+  const [tab, setTab] = useState<TabId>('overview')
   const idBase = useId()
   const closeRef = usePanelClose(onClose)
-  const readings = useVideoTags(tags, info.videos)
-  const loadImage = useImageCache(info)
-
-  function choose(id: TabId) {
-    chosenTab = id
-    setTab(id)
-  }
-
-  function content(): ReactElement | null {
-    switch (tab) {
-      case 'overview':
-        return <Overview info={info} readings={readings} loadImage={loadImage} />
-      case 'tags':
-        return <TagsTab info={info} readings={readings} />
-      case 'images':
-        return <ImagesTab info={info} tags={tags} readings={readings} loadImage={loadImage} onError={onError} />
-      case 'nfo':
-        // only a season has no nfo, and it has no panel
-        return info.nfo && <NfoTab kind={info.kind} nfo={info.nfo} onError={onError} />
-    }
-  }
 
   return (
     <PanelFrame
@@ -75,13 +53,30 @@ export function LibraryDetail({ info, tags, onClose, onError }: LibraryDetailPro
       subtitle={info.subtitle || undefined}
       onClose={onClose}
       closeRef={closeRef}
-      tabs={<Tabs label="Časti detailu" idBase={idBase} tabs={TABS} active={tab} onChange={choose} />}
+      tabs={<Tabs label="Časti detailu" idBase={idBase} tabs={TABS} active={tab} onChange={setTab} />}
     >
       <div className="panel-part" role="tabpanel" id={`${idBase}-panel-${tab}`} aria-labelledby={`${idBase}-tab-${tab}`}>
-        {content()}
+        <TabContent key={id} tab={tab} info={info} tags={tags} onError={onError} />
       </div>
     </PanelFrame>
   )
+}
+
+function TabContent({ tab, info, tags, onError }: Pick<LibraryDetailProps, 'info' | 'tags' | 'onError'> & { tab: TabId }) {
+  const readings = useVideoTags(tags, info.videos)
+  const loadImage = useImageCache(info)
+
+  switch (tab) {
+    case 'overview':
+      return <Overview info={info} readings={readings} loadImage={loadImage} />
+    case 'tags':
+      return <TagsTab info={info} readings={readings} />
+    case 'images':
+      return <ImagesTab info={info} tags={tags} readings={readings} loadImage={loadImage} onError={onError} />
+    case 'nfo':
+      // only a season has no nfo, and it has no panel
+      return info.nfo && <NfoTab kind={info.kind} nfo={info.nfo} onError={onError} />
+  }
 }
 
 interface ContentProps {

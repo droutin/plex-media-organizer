@@ -14,7 +14,7 @@ import { quitDialogText, unfinishedRunText } from './runText.ts'
 import { navigate, type Screen } from './screen.ts'
 import { ConfirmModal } from './screens/ConfirmModal.tsx'
 import { InboxScreen } from './screens/InboxScreen.tsx'
-import { LibraryTab } from './screens/LibraryTab.tsx'
+import { LibraryScreen } from './screens/LibraryScreen.tsx'
 import { QuitProgress } from './screens/QuitProgress.tsx'
 import { RunProgress } from './screens/RunProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
@@ -224,10 +224,13 @@ export function App() {
       case 'movies':
       case 'shows':
         return (
-          <LibraryTab
+          <LibraryScreen
             tab={tab}
             scan={workspace[tab]}
             libraryPlan={workspace.libraryPlan}
+            viewMode={workspace.libraryViewMode}
+            onViewModeChange={workspace.setLibraryViewMode}
+            isRunning={workspace.isRunning}
             onSelectedChange={workspace.selectLibrary}
             run={workspace.applyRuns[tab]}
             lastOutputs={workspace.lastOutputs}
@@ -244,6 +247,7 @@ export function App() {
               workspace.runFailed({ kind: 'libraryApply', tab }, error)
             }}
             onError={showError}
+            onUndo={openUndoOf}
           />
         )
       case 'unmatched':

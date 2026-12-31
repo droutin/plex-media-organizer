@@ -20,8 +20,6 @@ export const STATUS_LABELS: Record<BadgeStatus, string> = {
   Pending: 'Čaká',
 }
 
-export { MODE_LABELS } from '../../core/modeLabels.ts'
-
 export const STEP_LABELS: Record<PlanAction, string> = {
   Move: 'Presun',
   MoveUnmatched: 'Presun do nerozpoznaných',

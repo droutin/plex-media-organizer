@@ -32,7 +32,6 @@ export interface RunState {
   isStepRunning: boolean
   control: ControlState
   isFinishing: boolean
-  recentRows: PlanRowView[]
   failed: PlanRowView[]
   recentUndoRows: UndoRow[]
   outcome: RunOutcome | null
@@ -59,7 +58,6 @@ export function initialRunState(kind: RunState['kind'], last?: RunState): RunSta
     isStepRunning: kind === 'undo',
     control: 'running',
     isFinishing: false,
-    recentRows: [],
     failed: [],
     recentUndoRows: [],
     outcome: null,
@@ -95,7 +93,6 @@ export function reduceApply(state: RunState, event: ApplyEvent): RunState {
         currentItemKey: null,
         activity: null,
         isStepRunning: false,
-        recentRows: [...state.recentRows, row].slice(-RECENT_ROW_COUNT),
         failed: [...state.failed, ...failedRows([row])],
         itemRows,
       }

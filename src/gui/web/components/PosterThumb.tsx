@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-/** Loads the image once the thumbnail scrolls into view; `load` must keep its identity between renders. */
+/** Loads the image once the thumbnail scrolls into view, and anew when `path` or `load` changes. */
 export function PosterThumb({
   path,
   alt,
@@ -18,8 +18,12 @@ export function PosterThumb({
   placeholder?: ReactNode
 }) {
   const holder = useRef<HTMLSpanElement>(null)
-  const [src, setSrc] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
+  // the url is null when the load failed
+  const [result, setResult] = useState<{ path: string; load: typeof load; url: string | null } | null>(null)
+  // a picture of another path or loader may be gone or out of date
+  const current = result?.path === path && result.load === load ? result : null
+  const src = current?.url ?? null
+  const failed = current !== null && current.url === null
 
   useEffect(() => {
     const element = holder.current
@@ -30,12 +34,12 @@ export function PosterThumb({
       observer.disconnect()
       load(path).then(
         (url) => {
-          if (!ignore) setSrc(url)
+          if (!ignore) setResult({ path, load, url })
         },
         (error: unknown) => {
           if (ignore) return
           console.error(error)
-          setFailed(true)
+          setResult({ path, load, url: null })
         },
       )
     })
@@ -48,7 +52,7 @@ export function PosterThumb({
 
   return (
     <span ref={holder} className={className}>
-      {path !== null && src !== null ? <img src={src} alt={alt} /> : !failed && placeholder}
+      {src !== null ? <img src={src} alt={alt} /> : !failed && placeholder}
       {failed && (
         <span className="muted small" title="Plagát sa nenačítal.">
           !

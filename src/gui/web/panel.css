@@ -375,6 +375,11 @@
   gap: 16px;
 }
 
+/* a list of files under a sentence or another list */
+.panel-part section:not(.panel-part) > * + div {
+  margin-top: 8px;
+}
+
 .library-hero dl {
   flex: 1;
   min-width: 0;

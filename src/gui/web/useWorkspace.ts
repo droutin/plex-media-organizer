@@ -5,7 +5,8 @@ import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLi
 import { hasApiCode } from './apiError.ts'
 import { LIBRARY_TABS, refreshDecision, startDecision, type FollowedRun, type StartDecision, type Tab, type TabStatus } from './flow.ts'
 import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
-import { moviesView, showsView, type LibraryView } from './libraryRows.ts'
+import type { LibraryViewMode } from './components/ViewSwitch.tsx'
+import { moviesView, showsView } from './libraryView.ts'
 import {
   inboxSelectionAfter,
   libraryPlanAfter,
@@ -52,6 +53,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const [inboxSelection, setInboxSelection] = useState<PlanSelection>({ items: [], selected: new Set() })
   const [libraryPlan, setLibraryPlan] = useState<LibraryPlanState | null>(null)
   const [lastOutputs, setLastOutputs] = useState<PlanOutputs | null>(null)
+  // one choice for both library pages
+  const [libraryViewMode, setLibraryViewMode] = useState<LibraryViewMode>('table')
   const movies = useScan(loadMovies, moviesView)
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
@@ -325,6 +328,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     libraryPlan,
     selectLibrary,
     lastOutputs,
+    libraryViewMode,
+    setLibraryViewMode,
     applyRuns,
     rescan,
     start,

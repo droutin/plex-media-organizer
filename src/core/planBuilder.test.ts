@@ -523,7 +523,7 @@ describe('computePlan tagInPlace scope', () => {
     })
     expect(rows[0]).toMatchObject({ action: 'Review', status: 'NeedsReview' })
     expect(rows[0]?.destination).toBe(`${moviesRoot}\\The Matrix (1999)\\The Matrix (1999).mkv`)
-    expect(rows[0]?.reason).toContain('spusti apply')
+    expect(rows[0]?.reason).toContain('Podľa Plex/TMDb by cieľ bol')
     expect(rows[1]?.destination).toBe(`${moviesRoot}\\matrix\\The.Matrix.1999.nfo`)
     expect(rows.some((row) => row.action === 'Move')).toBe(false)
   })

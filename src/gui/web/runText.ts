@@ -4,7 +4,7 @@ import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import { VIDEO_EXTENSIONS } from '../../core/videoFiles.ts'
 import type { ActiveRun, PlanRowView, PlanSlot } from '../protocol.ts'
-import { RUNNING_STEP_LABELS, STATUS_LABELS, STEP_LABELS } from './labels.ts'
+import { RUNNING_STEP_LABELS, STATUS_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
 import type { RunOutcome, RunState } from './runState.ts'
@@ -35,13 +35,6 @@ export function countPlannedSteps(items: readonly PlanItem[], excludedKeys: Read
     for (const step of item.steps) totals.set(step.action, (totals.get(step.action) ?? 0) + step.count)
   }
   return [...totals].map(([action, count]) => ({ action, count }))
-}
-
-/** The steps of one item, with a count only where a step repeats (its artwork). */
-export function stepsSentence(steps: Steps): string {
-  return steps
-    .map((step) => (step.count === 1 ? STEP_LABELS[step.action] : `${STEP_LABELS[step.action]} ${step.count}`))
-    .join(' · ')
 }
 
 export function planningProgress(progress: PlanProgress): {
@@ -146,10 +139,6 @@ export function failedRows(rows: readonly PlanRowView[]): PlanRowView[] {
   return rows.filter((row) => row.status === 'Failed')
 }
 
-export function stepText(row: PlanRowView): string {
-  return `${STEP_LABELS[row.action]}: ${rowFileName(row)}`
-}
-
 function rowFileName(row: PlanRowView): string {
   return fileName(row.destination || row.source)
 }
@@ -178,6 +167,10 @@ function startsWithSibilant(count: number): boolean {
 
 export function organizeLabel(videos: number): string {
   return videos === 0 ? 'Usporiadať' : `Usporiadať ${videoCountLabel(videos)}`
+}
+
+export function writeLabel(videos: number): string {
+  return videos === 0 ? 'Zapísať' : `Zapísať ${videoCountLabel(videos)}`
 }
 
 /** The line under the page title before a run; `sourcePath` is null until the settings arrive. */

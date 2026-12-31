@@ -185,7 +185,12 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 (stránka Nové videá); ak beží iná operácia, plán počká na jej koniec.
 
 - Seriály sú zoradené ako seriál, séria a epizóda, filmy po priečinkoch. Pri
-  každej položke vidno stav `.nfo`, počet obrázkov a plagát.
+  každej položke vidno stav `.nfo`, počet obrázkov a plagát. Stránky Filmy a
+  Seriály prepneš medzi tabuľkou a mriežkou plagátov, hľadáš v nich a filtrom
+  `Niečo chýba` necháš len tituly, ktorým niečo chýba.
+- Kliknutie na riadok alebo plagát otvorí vedľa panel so záložkami `Prehľad`,
+  `Tagy`, `Obrázky` a `NFO`. Séria panel nemá, iba sa rozbalí. Panel zavrie
+  `Escape`.
 - Zaškrtni seriál, sériu, epizódu alebo film a zvoľ `Doplniť chýbajúce` (len
   to, čo chýba) alebo `Pregenerovať` (všetko nanovo s čerstvými dátami z
   TMDb). Ak existujúce `.nfo` obsahuje TMDb id, použije sa namiesto hľadania
@@ -199,7 +204,7 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   vrátenie behu ho vráti späť.
 - Počas behu vidno hotové kroky, aktuálny súbor a pri prepisovaní MKV aj
   percentá. `Pozastaviť` dokončí aktuálny krok a počká na `Pokračovať`.
-- `Zastaviť` (na stránkach knižnice a pri vrátení `Zrušiť`) dokončí
+- `Zastaviť` (pri vrátení behu `Zrušiť`) dokončí
   rozpracované video, ďalšie nezačne a uloží CSV log. Nezačaté videá ostanú v
   zdrojovom priečinku. Zrušené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
   príprava plánu.

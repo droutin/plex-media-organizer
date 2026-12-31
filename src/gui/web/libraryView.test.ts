@@ -108,6 +108,29 @@ describe('what is missing', () => {
   })
 })
 
+describe('row facts', () => {
+  test.each([
+    ['its own nfo', own, 'nfoOwn', 'Vytvoril ho plexmo.'],
+    ['a foreign nfo', { ...own, own: false }, 'nfoForeign', 'NFO nevytvoril tento program, Pregenerovať ho prepíše so zálohou.'],
+    ['no nfo', missing, 'nfoMissing', null],
+    ['an unreadable nfo', { kind: 'unreadable' as const, reason: 'binárny súbor' }, 'nfoUnreadable', 'binárny súbor'],
+  ])('names the state of %s', (_case, nfo, status, note) => {
+    expect(showsView([show('s', 'S', [], nfo)]).infos.get('s')?.nfo).toMatchObject({ status, note })
+  })
+
+  test('a show takes its poster only from an existing file', () => {
+    const none = { ...SHOWS[0]!, images: [image('poster.jpg', false)] }
+    expect([VIEW.infos.get('bear')?.posterPath, showsView([none]).infos.get('bear')?.posterPath]).toEqual(['C:\\lib\\poster.jpg', null])
+  })
+
+  test('a season counts its Plex poster beside the Kodi one', () => {
+    const [bear] = SHOWS
+    const plex = { ...bear!, seasons: bear!.seasons.map((season) => ({ ...season, plexPoster: image('Season01.jpg', false) })) }
+    const info = showsView([plex]).infos.get(seasonId('bear', 1))
+    expect([info?.imagesPresent, info?.imagesExpected]).toEqual([1, 2])
+  })
+})
+
 describe('keepSelection', () => {
   test('keeps the videos a new scan still has and drops the gone ones', () => {
     const rescanned = showsView(SHOWS.slice(0, 1))

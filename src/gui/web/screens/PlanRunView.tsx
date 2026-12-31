@@ -31,7 +31,6 @@ const NO_SEARCH: PlanSearch = { query: '', filter: 'all' }
 
 export interface PlanRunViewProps {
   slot: PlanSlot
-  mode: Extract<RunSpec, { kind: 'apply' }>['mode']
   title: string
   /** The line under the title before a run. */
   subtitle: (counts: VideoCounts) => string
@@ -67,8 +66,8 @@ export interface PlanRunViewProps {
 
 /** A plan under review, then the run over it. It must stay mounted through the run, so the run is followed only once. */
 export function PlanRunView(props: PlanRunViewProps) {
-  const { slot, mode, run, search, onSearchChange, confirm, extraAction, onRefreshPlan, onError } = props
-  const spec = useMemo<RunSpec | null>(() => (run === null ? null : { kind: 'apply', slot, mode, start: run }), [run, slot, mode])
+  const { slot, run, search, onSearchChange, confirm, extraAction, onRefreshPlan, onError } = props
+  const spec = useMemo<RunSpec | null>(() => (run === null ? null : { kind: 'apply', slot, start: run }), [run, slot])
   const controls = useRun(spec, { onFinished: props.onRunFinished, onLost: props.onRunLost, onError: props.onRunFailed })
   const runState = run === null ? null : controls.state
 

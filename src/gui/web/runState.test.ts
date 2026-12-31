@@ -104,5 +104,4 @@ test('counts finished steps and keeps every failed row beyond the recent ones', 
   const state = applyAll([failed, ...later])
   expect(state.index).toBe(11)
   expect(state.failed.map(({ reason }) => reason)).toEqual(['locked'])
-  expect(state.recentRows).toHaveLength(8)
 })

@@ -23,7 +23,7 @@ export interface LibraryRowsProps {
   label: string
   /** Clears the search and the filter, offered when no row is left. */
   onReset: () => void
-  /** Loads a poster; it must keep its identity between renders. */
+  /** Loads a poster; a new function loads them all again. */
   loadImage: (path: string) => Promise<string>
 }
 
@@ -139,12 +139,12 @@ export function LibraryNothing({ onReset }: { onReset: () => void }) {
   )
 }
 
-/**
- * For `memo`: the rows are made anew on every search, so props are compared by value.
- * Functions are left out, so every function prop must keep its identity.
- */
+/** For `memo`: the rows are made anew on every search, so props are compared by value, function props by identity. */
 export function isSameByValue(previous: object, next: object): boolean {
-  return JSON.stringify(previous) === JSON.stringify(next)
+  const after = new Map(Object.entries(next))
+  return Object.entries(previous).every(([name, value]) =>
+    typeof value === 'function' ? value === after.get(name) : JSON.stringify(value) === JSON.stringify(after.get(name)),
+  )
 }
 
 interface RowProps {

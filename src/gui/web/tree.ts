@@ -7,7 +7,6 @@ import { fileName } from './runText.ts'
 export interface TreeNode {
   id: string
   label: string
-  detail: string | null
   children: TreeNode[]
   leafKeys: string[]
 }
@@ -33,7 +32,7 @@ export function inboxTree(items: readonly PlanItem[]): TreeNode[] {
     }
   }
   const sharedLeaves = (show: string, season: number | null, label: string) =>
-    [...shared].filter(([, place]) => place.show === show && place.season === season).map(([item]) => leaf(item.key, label, null))
+    [...shared].filter(([, place]) => place.show === show && place.season === season).map(([item]) => leaf(item.key, label))
   const shows = showNames.map((name) => {
     const seasons = seasonsOf(
       name,
@@ -42,9 +41,9 @@ export function inboxTree(items: readonly PlanItem[]): TreeNode[] {
       ),
       (season) => sharedLeaves(name, season, 'Spoločné pre sériu'),
     )
-    return parent(`show:${name}`, name, null, [...seasons, ...sharedLeaves(name, null, 'Spoločné pre seriál')])
+    return parent(`show:${name}`, name, [...seasons, ...sharedLeaves(name, null, 'Spoločné pre seriál')])
   })
-  const rest = items.filter((item) => !episodeItems.includes(item) && !shared.has(item)).map((item) => leaf(item.key, item.name, item.folder))
+  const rest = items.filter((item) => !episodeItems.includes(item) && !shared.has(item)).map((item) => leaf(item.key, item.name))
   return [...shows, ...rest]
 }
 
@@ -57,7 +56,7 @@ export function showsTree(nodes: readonly ShowNode[]): TreeNode[] {
         episode: episode.episode,
       })),
     )
-    return parent(show.id, show.year === null ? show.name : `${show.name} (${show.year})`, null, seasonsOf(show.id, leaves))
+    return parent(show.id, show.year === null ? show.name : `${show.name} (${show.year})`, seasonsOf(show.id, leaves))
   })
 }
 
@@ -65,8 +64,8 @@ export function moviesTree(nodes: readonly MovieNode[]): TreeNode[] {
   return nodes.map((movie) => {
     const label = movie.year === null ? movie.name : `${movie.name} (${movie.year})`
     const [only, ...more] = movie.videos
-    if (only !== undefined && more.length === 0) return leaf(only.path, label, null)
-    return parent(movie.id, label, null, movie.videos.map((video) => leaf(video.path, fileName(video.path), null)))
+    if (only !== undefined && more.length === 0) return leaf(only.path, label)
+    return parent(movie.id, label, movie.videos.map((video) => leaf(video.path, fileName(video.path))))
   })
 }
 
@@ -118,18 +117,18 @@ export function expandedDefault(tree: readonly TreeNode[]): Set<string> {
   return shows.length <= SHOWS_EXPANDED_LIMIT ? new Set(shows.map((show) => show.id)) : new Set()
 }
 
-function leaf(key: string, label: string, detail: string | null): TreeNode {
-  return { id: key, label, detail, children: [], leafKeys: [key] }
+function leaf(key: string, label: string): TreeNode {
+  return { id: key, label, children: [], leafKeys: [key] }
 }
 
-function parent(id: string, label: string, detail: string | null, children: TreeNode[]): TreeNode {
-  return { id, label, detail, children, leafKeys: children.flatMap((child) => child.leafKeys) }
+function parent(id: string, label: string, children: TreeNode[]): TreeNode {
+  return { id, label, children, leafKeys: children.flatMap((child) => child.leafKeys) }
 }
 
 function episodeLeaf(episode: Pick<EpisodeRef, 'episode' | 'episodeEnd'>, name: string, key: string): TreeNode {
   const number = (value: number) => `E${String(value).padStart(2, '0')}`
   const range = episode.episodeEnd === null ? number(episode.episode) : `${number(episode.episode)}–${number(episode.episodeEnd)}`
-  return leaf(key, `${range} ${name}`, null)
+  return leaf(key, `${range} ${name}`)
 }
 
 function seasonsOf(
@@ -144,7 +143,7 @@ function seasonsOf(
       .sort((a, b) => a.episode - b.episode)
       .map((entry) => entry.leaf)
     const label = season === SPECIALS_SEASON ? 'Špeciálne' : `Séria ${season}`
-    return parent(seasonId(showId, season), label, null, [...children, ...lastLeaves(season)])
+    return parent(seasonId(showId, season), label, [...children, ...lastLeaves(season)])
   })
 }
 

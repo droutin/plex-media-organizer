@@ -12,6 +12,7 @@ import {
   stoppedText,
   confirmText,
   organizeLabel,
+  writeLabel,
   outOfLabel,
   planSubtitle,
   ranText,
@@ -34,8 +35,6 @@ import {
   runResult,
   runSubtitle,
   stoppingText,
-  stepText,
-  stepsSentence,
   isVideoItem,
   RUN_STATUS_TEXTS,
   runStatus,
@@ -111,12 +110,6 @@ describe('isItemExcluded', () => {
   })
 })
 
-describe('stepsSentence', () => {
-  test('shows a count only for a step that repeats', () => {
-    expect(stepsSentence([{ action: 'Move', count: 1 }, { action: 'SaveArtwork', count: 4 }])).toBe('Presun · Obrázky 4')
-  })
-})
-
 describe('planningProgress', () => {
   test('is indeterminate until the TMDb lookup reports its total', () => {
     expect(planningProgress(null)).toMatchObject({ label: 'Prechádzam zdrojový priečinok…', bar: null })
@@ -168,16 +161,6 @@ describe('failedRows', () => {
   test('keeps only the rows that failed', () => {
     const failed = rowView({ status: 'Failed', reason: 'Prístup zamietnutý.' })
     expect(failedRows([rowView({}), failed])).toEqual([failed])
-  })
-})
-
-describe('stepText', () => {
-  test('names the step and the file it produced', () => {
-    expect(stepText(rowView({ action: 'WriteNfo', destination: 'C:\\Library\\A (2020)\\A (2020).nfo' }))).toBe('NFO: A (2020).nfo')
-  })
-
-  test('falls back to the source when a step has no destination', () => {
-    expect(stepText(rowView({ action: 'Skip', destination: '', source: 'C:\\Inbox\\sample.mkv' }))).toBe('Preskočiť: sample.mkv')
   })
 })
 
@@ -346,6 +329,7 @@ describe('confirmText', () => {
 
   test('names no number of videos on the button when none is selected', () => {
     expect([0, 1].map(organizeLabel)).toEqual(['Usporiadať', 'Usporiadať 1 video'])
+    expect([0, 1].map(writeLabel)).toEqual(['Zapísať', 'Zapísať 1 video'])
   })
 })
 

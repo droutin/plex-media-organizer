@@ -27,6 +27,33 @@
   padding-left: 64px;
 }
 
+/* Scan warnings and the plan of the other page; many warnings scroll, so the table keeps its height. */
+.library-notices {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  padding: 8px 16px 0;
+}
+
+.library-notices:empty {
+  display: none;
+}
+
+.library-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.library-toolbar .plan-toolbar {
+  flex: 1;
+  min-width: 0;
+}
+
+.library-toolbar .view-switch {
+  margin-right: 16px;
+}
+
 .library-count {
   overflow: hidden;
   color: var(--text-muted);

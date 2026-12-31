@@ -197,7 +197,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
         confidence: parsed.confidence,
         reason: inPlace
           ? joinReason(parsed.warning, metadataNote)
-          : joinReason(`Podľa Plex/TMDb by cieľ bol ${targetPath}; spusti apply.`, metadataNote),
+          : joinReason(`Podľa Plex/TMDb by cieľ bol ${targetPath}.`, metadataNote),
         ...episodeField,
       })
       mapping.set(`${file.directoryName}|${file.baseName}`.toLowerCase(), {

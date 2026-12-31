@@ -112,7 +112,6 @@ export function InboxScreen(props: InboxScreenProps) {
   return (
     <PlanRunView
       slot="inbox"
-      mode="Apply"
       title={TAB_LABELS.inbox}
       subtitle={(counts) => planSubtitle({ ...counts, sourcePath: folders?.sourcePath ?? null })}
       tableLabel="Plán nových videí"
