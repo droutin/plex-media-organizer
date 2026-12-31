@@ -9,7 +9,7 @@ export type RunEnd = { kind: 'finished' } | { kind: 'failed'; error: ApiError } 
 
 export const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-// starting guesses, not measured: together they bridge about 10 s without the server
+// starting guesses, not measured; they cover a cut stream while the server still answers, a server that does not ends in `lost` at once
 const REJOIN_DELAY_MS = 2000
 const MAX_REJOINS = 5
 
