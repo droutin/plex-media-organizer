@@ -18,6 +18,7 @@ import {
   type ErrorCode,
   type ErrorMessage,
   type PlanEvent,
+  type RunEvent,
   type UndoEvent,
 } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
@@ -100,11 +101,11 @@ export function createGuiFetchHandler(
         return new Response(null, { status: 204 })
       case 'POST /api/plan': {
         const plan = await parseBody(request, planRequestSchema)
-        return streamRun<PlanEvent>((emit) => session.buildInboxPlan(plan, emit))
+        return streamRun<PlanEvent>((emit, gone) => session.buildInboxPlan(plan, emit, gone))
       }
       case 'POST /api/library/plan': {
         const plan = await parseBody(request, libraryPlanRequestSchema)
-        return streamRun<PlanEvent>((emit) => session.buildLibraryPlan(plan, emit))
+        return streamRun<PlanEvent>((emit, gone) => session.buildLibraryPlan(plan, emit, gone))
       }
       case 'POST /api/plan/close': {
         const { slot } = await parseBody(request, planCloseRequestSchema)
@@ -116,7 +117,7 @@ export function createGuiFetchHandler(
       }
       case 'POST /api/apply': {
         const { slot, excludedSources } = await parseBody(request, applyRequestSchema)
-        return streamRun<ApplyEvent>((emit) => session.apply(slot, excludedSources, emit))
+        return streamRun<ApplyEvent>((emit, gone) => session.apply(slot, excludedSources, emit, gone))
       }
       case 'GET /api/library/image':
         return imageResponse(session, url.searchParams.get('path'))
@@ -130,7 +131,20 @@ export function createGuiFetchHandler(
         return Response.json(await session.previewUndo(logPath))
       }
       case 'POST /api/undo/apply':
-        return streamRun<UndoEvent>((emit) => session.applyUndo(emit))
+        return streamRun<UndoEvent>((emit, gone) => session.applyUndo(emit, gone))
+      case 'GET /api/run/events': {
+        const stream = eventStream<RunEvent>()
+        return stream.response(session.followRun(stream.emit, stream.gone))
+      }
+      case 'POST /api/run/pause':
+        session.pauseRun()
+        return new Response(null, { status: 204 })
+      case 'POST /api/run/resume':
+        session.resumeRun()
+        return new Response(null, { status: 204 })
+      case 'POST /api/run/cancel':
+        session.cancelRun()
+        return new Response(null, { status: 204 })
       case 'POST /api/quit':
         session.requestQuit().catch((error: unknown) => console.error(error))
         return new Response(null, { status: 202 })
@@ -206,47 +220,70 @@ async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> 
  * Answers with the HTTP error status when the run rejects before its first event, because the
  * status line is gone once streaming starts. A later rejection becomes the stream's last event.
  */
-async function streamRun<E extends PlanEvent | ApplyEvent | UndoEvent>(
-  start: (emit: (event: E) => void) => Promise<void>,
+async function streamRun<E extends RunEvent>(
+  start: (emit: (event: E) => void, gone: AbortSignal) => Promise<void>,
 ): Promise<Response> {
+  const stream = eventStream<E>()
+  const running = start(stream.emit, stream.gone)
+  const rejected = await Promise.race([
+    running.then(
+      () => undefined,
+      (error: unknown) => ({ error }),
+    ),
+    stream.firstEvent,
+  ])
+  return rejected === undefined ? stream.response(running) : errorResponse(rejected.error)
+}
+
+/** Sends events to one client; `gone` aborts when it leaves, and events after that are dropped. */
+function eventStream<E extends RunEvent>() {
   const encoder = new TextEncoder()
   const buffered: E[] = []
   const firstEvent = Promise.withResolvers<undefined>()
+  const gone = new AbortController()
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null
-  let cancelled = false
 
-  const emit = (event: E): void => {
-    if (controller === null) {
-      buffered.push(event)
-      firstEvent.resolve(undefined)
-      return
-    }
-    controller.enqueue(encoder.encode(encodeEvent(event)))
+  function send(streamController: ReadableStreamDefaultController<Uint8Array>, event: RunEvent): void {
+    streamController.enqueue(encoder.encode(encodeEvent(event)))
   }
 
-  const settled = start(emit).then(
-    () => undefined,
-    (error: unknown) => ({ error }),
-  )
-  const rejected = await Promise.race([settled, firstEvent.promise])
-  if (rejected !== undefined) return errorResponse(rejected.error)
-
-  const stream = new ReadableStream<Uint8Array>({
-    start(streamController) {
-      for (const event of buffered) streamController.enqueue(encoder.encode(encodeEvent(event)))
-      controller = streamController
-      void settled.then((failure) => {
-        if (cancelled) return
-        if (failure !== undefined) streamController.enqueue(encoder.encode(encodeEvent(toErrorMessage(failure.error))))
-        streamController.close()
+  return {
+    gone: gone.signal,
+    firstEvent: firstEvent.promise,
+    emit(event: E): void {
+      if (gone.signal.aborted) return
+      if (controller === null) {
+        buffered.push(event)
+        firstEvent.resolve(undefined)
+        return
+      }
+      send(controller, event)
+    },
+    /** The stream stays open until `ended` settles; a rejection becomes its last event. */
+    response(ended: Promise<void>): Response {
+      const body = new ReadableStream<Uint8Array>({
+        start(streamController) {
+          for (const event of buffered) send(streamController, event)
+          controller = streamController
+          ended
+            .then(
+              () => null,
+              (error: unknown) => toErrorMessage(error),
+            )
+            .then((failure) => {
+              if (gone.signal.aborted) return
+              if (failure !== null) send(streamController, failure)
+              streamController.close()
+            })
+        },
+        cancel() {
+          console.info('Klient zrušil stream, beh pokračuje bez neho.')
+          gone.abort()
+        },
       })
+      return new Response(body, { headers: { 'content-type': 'application/x-ndjson' } })
     },
-    cancel() {
-      cancelled = true
-      console.warn('Klient zrušil stream, beh pokračuje bez neho.')
-    },
-  })
-  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+  }
 }
 
 function errorResponse(error: unknown): Response {

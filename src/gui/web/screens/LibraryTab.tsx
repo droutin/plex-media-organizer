@@ -172,7 +172,7 @@ function LibraryScan({
           last={lastOutputs}
           onConfirm={(outputs) => {
             setAsking(null)
-            onPlan({ videos, ...asking, outputs })
+            onPlan({ tab, videos, ...asking, outputs })
           }}
           onCancel={() => setAsking(null)}
           onError={onError}

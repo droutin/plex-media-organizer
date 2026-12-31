@@ -64,6 +64,11 @@ export function RunProgress({ run, onFinished, onExit, onError }: RunProgressPro
                   failed: [...current.failed, ...failedRows([event.row])],
                 }))
                 break
+              case 'step':
+              case 'activity':
+              case 'control':
+              case 'finishing':
+                break
               case 'done':
                 update((current) => ({
                   ...current,
@@ -83,6 +88,8 @@ export function RunProgress({ run, onFinished, onExit, onError }: RunProgressPro
                   total: event.total,
                   recentUndoRows: [...current.recentUndoRows, event.row].slice(-RECENT_ROW_COUNT),
                 }))
+                break
+              case 'control':
                 break
               case 'done':
                 update((current) => ({ ...current, outcome: { kind: 'undo', summary: event.summary } }))

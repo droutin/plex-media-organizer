@@ -1,3 +1,4 @@
+import { RUN_STOPPED_REASON } from './applyRun.ts'
 import { isAnchor, keyOf } from './planItems.ts'
 import type { PlanAction, PlanRow } from './types.ts'
 
@@ -37,6 +38,21 @@ export function groupRowsByVideo(rows: readonly PlanRow[]): PlanRow[][] {
     if (video !== null) groupByVideo.set(video, started)
   }
   return groups.map((group) => group.sort((a, b) => STEP_RANK[a.action] - STEP_RANK[b.action]))
+}
+
+/** How many groups with work to do the run got through and how many a stop left untouched; `results` are the run's rows. */
+export function countVideos(videos: PlanRow[][], results: PlanRow[]): { finished: number; remaining: number } {
+  let offset = 0
+  let finished = 0
+  let remaining = 0
+  for (const rows of videos) {
+    const wasStopped = results[offset]?.reason === RUN_STOPPED_REASON
+    offset += rows.length
+    if (!rows.some((row) => row.status === 'Planned')) continue
+    if (wasStopped) remaining += 1
+    else finished += 1
+  }
+  return { finished, remaining }
 }
 
 function videoOf(row: PlanRow, videos: ReadonlyMap<string, PlanRow>): string | null {

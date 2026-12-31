@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import type { z } from 'zod'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
-import { fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
+import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
+import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
 import type { TmdbCache } from '../core/tmdbCache.ts'
 import type { TmdbClient } from '../core/tmdbClient.ts'
+import { TmdbMovieDetailsSchema } from '../core/tmdbSchemas.ts'
 import {
   applyEventSchema,
   errorMessageSchema,
@@ -18,13 +20,17 @@ import {
   planItemsSchema,
   readEvents,
   runLogEntrySchema,
+  statusSchema,
   undoEventSchema,
   undoPreviewSchema,
+  type ApplyEvent,
   type RunLogEntry,
 } from './protocol.ts'
 import { createGuiFetchHandler, startGuiServer } from './server.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { GuiSession } from './session.ts'
+
+type Handler = (request: Request) => Promise<Response>
 
 const PORT = 4321
 const TOKEN = 'a-secret-token'
@@ -161,7 +167,7 @@ describe('status', () => {
   test('answers the errors log path and no unfinished run', async () => {
     const response = await call(handlerFor(newSession()), '/api/status')
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexorg-errors.log', unfinishedRun: null })
+    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexorg-errors.log', unfinishedRun: null, activeRun: null })
   })
 })
 
@@ -334,7 +340,7 @@ describe('apply', () => {
     const session = await configuredSession()
     const handler = handlerFor(session)
     await planThroughApi(handler)
-    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+    const warned = spyOn(console, 'info').mockImplementation(() => undefined)
 
     const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] }))
     if (response.body === null) throw new Error('response has no body')
@@ -347,6 +353,154 @@ describe('apply', () => {
     expect((await readdir(join(dir, 'logs'))).some((name) => name.endsWith('-apply.csv'))).toBe(true)
     expect(warned).toHaveBeenCalled()
     warned.mockRestore()
+  })
+})
+
+describe('following and steering a run', () => {
+  const statusOf = async (handler: Handler) => statusSchema.parse(await (await call(handler, '/api/status')).json())
+  const command = async (handler: Handler, name: 'pause' | 'resume' | 'cancel') =>
+    (await call(handler, `/api/run/${name}`, { method: 'POST' })).status
+  const rowsOf = (events: ApplyEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
+
+  /** An apply of three movies with an NFO and images each, held inside the NFO step of the first one. */
+  async function heldApply() {
+    const entered = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const details = TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json'))
+    await saveConfigDraft(configPath(), draft({ writeNfo: true, downloadArtwork: true }))
+    const session = new GuiSession({
+      configPath: configPath(),
+      planOptions: {
+        client: fakeTmdbClient({
+          searchMovie: async (query, year) => [{ id: 603, title: query, releaseYear: year }],
+          getMovieDetails: async () => details,
+        }),
+        cache: fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+      },
+      createWriter: () =>
+        fakeMetadataWriter({
+          writeNfo: async () => {
+            entered.resolve()
+            await gate.promise
+            return { status: 'Written', reason: '', backupPath: null }
+          },
+        }),
+      crashLog: fakeCrashLog(),
+    })
+    const handler = handlerFor(session)
+    await planThroughApi(handler)
+    const started = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedSources: [] }))
+    await entered.promise
+    return { session, handler, started, release: () => gate.resolve() }
+  }
+
+  test('a client that joins mid-run gets the finished rows, the current step and the rest of the run', async () => {
+    const { handler, started, release } = await heldApply()
+    expect((await statusOf(handler)).activeRun).toEqual({ kind: 'applying', slot: 'inbox' })
+    const joined = await call(handler, '/api/run/events')
+    release()
+
+    const [first, second] = await Promise.all([collect(started, applyEventSchema), collect(joined, applyEventSchema)])
+
+    expect(second.slice(0, 2)).toMatchObject([{ type: 'row', index: 0 }, { type: 'step', index: 1, row: { action: 'WriteNfo' } }])
+    expect(rowsOf(second)).toEqual(rowsOf(first))
+    expect(second.slice(-2)).toMatchObject([
+      { type: 'finishing' },
+      { type: 'done', cancelled: false, finishedVideos: 3, remainingVideos: 0 },
+    ])
+    expect((await statusOf(handler)).activeRun).toBeNull()
+  })
+
+  test('a client that leaves does not disturb the run or the other clients', async () => {
+    const { handler, started, release } = await heldApply()
+    const joined = await call(handler, '/api/run/events')
+    const spies = [spyOn(console, 'warn'), spyOn(console, 'error')].map((spy) => spy.mockImplementation(() => undefined))
+    const informed = spyOn(console, 'info').mockImplementation(() => undefined)
+    await started.body?.cancel()
+    release()
+
+    expect((await collect(joined, applyEventSchema)).at(-1)?.type).toBe('done')
+    expect(spies.map((spy) => spy.mock.calls)).toEqual([[], []])
+    expect(informed).toHaveBeenCalledTimes(1)
+    for (const spy of [...spies, informed]) spy.mockRestore()
+  })
+
+  test('a paused run waits, shows the pause to a client that joins and goes on after resume', async () => {
+    const { handler, started, release } = await heldApply()
+    expect(await command(handler, 'pause')).toBe(204)
+    release()
+    const joined = await call(handler, '/api/run/events')
+    if (joined.body === null) throw new Error('response has no body')
+    const events = readEvents(joined.body, applyEventSchema)
+    const seen: ApplyEvent[] = []
+    while (rowsOf(seen).length < 2) seen.push((await events.next()).value)
+    expect(seen).toContainEqual({ type: 'control', state: 'paused' })
+    await Bun.sleep(20)
+    expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES.slice(1))
+
+    expect(await command(handler, 'resume')).toBe(204)
+    expect((await collect(started, applyEventSchema)).at(-1)).toMatchObject({ type: 'done', cancelled: false })
+  })
+
+  test('cancelling a paused run finishes its video, leaves the others in the inbox and saves the log', async () => {
+    const { handler, started, release } = await heldApply()
+    await command(handler, 'pause')
+    expect(await command(handler, 'cancel')).toBe(204)
+    expect(await command(handler, 'pause')).toBe(409)
+    release()
+
+    const events = await collect(started, applyEventSchema)
+    const done = events.at(-1)
+
+    expect(done).toMatchObject({ type: 'done', cancelled: true, finishedVideos: 1, remainingVideos: 2 })
+    const stopped = rowsOf(events).findIndex(({ row }) => row.status === 'Skipped')
+    expect(rowsOf(events).slice(0, stopped).map(({ row }) => row.action)).toEqual(['Move', 'WriteNfo', 'SaveArtwork', 'SaveArtwork', 'SaveArtwork'])
+    expect(rowsOf(events).slice(stopped).every(({ row }) => row.status === 'Skipped')).toBe(true)
+    expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES.slice(1))
+    expect(done?.type === 'done' && (await Bun.file(done.logPath).exists())).toBe(true)
+  })
+
+  test('quitting during a pause cancels the run and then ends', async () => {
+    const { session, handler, started, release } = await heldApply()
+    await command(handler, 'pause')
+    release()
+    await session.requestQuit()
+    expect((await collect(started, applyEventSchema)).at(-1)).toMatchObject({ type: 'done', cancelled: true })
+  })
+
+  test('cancelling a plan being built frees the session and leaves the slot empty', async () => {
+    const entered = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const client = fakeTmdbClient({
+      searchMovie: async () => {
+        entered.resolve()
+        await gate.promise
+        return []
+      },
+    })
+    const handler = handlerFor(await configuredSession(client))
+    const planning = await call(handler, '/api/plan', post('/api/plan', { refresh: false }))
+    await entered.promise
+    expect((await statusOf(handler)).activeRun).toEqual({ kind: 'planning', slot: 'inbox' })
+    expect(await command(handler, 'pause')).toBe(409)
+    expect(await command(handler, 'cancel')).toBe(204)
+    gate.resolve()
+
+    expect((await collect(planning, planEventSchema)).at(-1)).toEqual({ type: 'cancelled' })
+    expect((await call(handler, '/api/plan/inbox/items')).status).toBe(409)
+    expect((await statusOf(handler)).activeRun).toBeNull()
+  })
+
+  test.each([
+    ['GET', '/api/run/events'],
+    ['POST', '/api/run/pause'],
+    ['POST', '/api/run/resume'],
+    ['POST', '/api/run/cancel'],
+  ])('%s %s answers wrong-state while nothing runs', async (method, path) => {
+    const response = await call(handlerFor(await configuredSession()), path, { method })
+    expect(response.status).toBe(409)
+    expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
   })
 })
 
@@ -381,7 +535,7 @@ describe('undo', () => {
     const events = await collect(await call(handler, '/api/undo/apply', { method: 'POST' }), undoEventSchema)
 
     expect(undoPreviewSchema.parse(await preview.json()).moves).toBe(MOVIES.length)
-    expect(events.at(-1)).toEqual({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 } })
+    expect(events.at(-1)).toEqual({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
     expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
   })
 
@@ -459,7 +613,7 @@ describe('library', () => {
   test('library plan with a path outside the scan is 400', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
-    const request = { videos: [join(dir, 'inbox', MOVIES[0] ?? '')], overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS }
+    const request = { tab: 'movies', videos: [join(dir, 'inbox', MOVIES[0] ?? '')], overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS }
 
     const response = await call(handler, '/api/library/plan', post('/api/library/plan', request))
 
@@ -471,7 +625,7 @@ describe('library', () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
 
-    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { videos: [video()], overwrite: 'own', refresh: false, outputs: ALL_OUTPUTS }))
+    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { tab: 'movies', videos: [video()], overwrite: 'own', refresh: false, outputs: ALL_OUTPUTS }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'bad-request' })
@@ -482,7 +636,7 @@ describe('library', () => {
     await call(handler, '/api/library/movies')
     const outputs = { nfo: false, artwork: false, tags: false }
 
-    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { videos: [video()], overwrite: 'none', refresh: false, outputs }))
+    const response = await call(handler, '/api/library/plan', post('/api/library/plan', { tab: 'movies', videos: [video()], overwrite: 'none', refresh: false, outputs }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'bad-request', message: expect.stringContaining('Vyber aspoň jeden výstup.') })
@@ -491,7 +645,7 @@ describe('library', () => {
   test('library plan streams the plan of a scanned video and answers tag-not-configured without metadata output', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
-    const request = { videos: [video()], overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS }
+    const request = { tab: 'movies', videos: [video()], overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS }
 
     const refused = await call(handler, '/api/library/plan', post('/api/library/plan', request))
     await saveConfigDraft(configPath(), draft({ writeNfo: true }))

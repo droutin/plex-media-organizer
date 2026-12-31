@@ -13,7 +13,8 @@ import type {
   ShowNode,
   UnmatchedNode,
 } from '../core/library/libraryTypes.ts'
-import type { OverwriteMode, PlanAction, PlanRow, PlanStatus, RunMode } from '../core/types.ts'
+import type { ControlState } from '../core/runControl.ts'
+import type { OverwriteMode, PlanAction, PlanRow, PlanStatus, RunMode, StepActivity } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
 
 /** Compiles only when `List` names every member of `Union`, so a new member breaks the build. */
@@ -135,8 +136,12 @@ const LIBRARY_TABS = ['movies', 'shows', 'unmatched'] as const
 export const libraryTabSchema = z.enum(LIBRARY_TABS)
 export type LibraryTab = z.infer<typeof libraryTabSchema>
 
+/** The tabs a library plan can be asked from. */
+const planTabSchema = libraryTabSchema.exclude(['unmatched'])
+
 /** The overwrite modes the GUI can ask for; `own` belongs to the terminal UI only. */
 const GUI_OVERWRITE_MODES = ['none', 'all'] as const satisfies readonly OverwriteMode[]
+const guiOverwriteSchema = z.enum(GUI_OVERWRITE_MODES)
 
 export const planRequestSchema = z.object({ refresh: z.boolean() })
 
@@ -147,8 +152,10 @@ const planOutputsSchema = z
 export type PlanOutputs = z.infer<typeof planOutputsSchema>
 
 export const libraryPlanRequestSchema = z.object({
+  /** Where a refreshed page shows this plan and its run. */
+  tab: planTabSchema,
   videos: z.array(z.string()),
-  overwrite: z.enum(GUI_OVERWRITE_MODES),
+  overwrite: guiOverwriteSchema,
   refresh: z.boolean(),
   outputs: planOutputsSchema,
 })
@@ -311,29 +318,70 @@ const planSummarySchema = z.array(z.tuple([planStatusSchema, z.number()]))
 export const planItemsSchema = z.object({ mode: runModeSchema, items: z.array(planItemSchema) })
 export type PlanItems = z.infer<typeof planItemsSchema>
 
+const stepActivitySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('rewriting'), percent: z.number() }),
+  z.object({ kind: z.literal('waitingForFile') }),
+]) satisfies z.ZodType<StepActivity>
+
+const CONTROL_STATES = ['running', 'paused', 'cancelling'] as const satisfies readonly ControlState[]
+const controlStatesComplete: AssertComplete<ControlState, typeof CONTROL_STATES> = true
+
+/** Sent when the user pauses, resumes or cancels; a run without one is running. */
+const controlEventSchema = z.object({ type: z.literal('control'), state: z.enum(CONTROL_STATES) })
+
 export const planEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('progress'), done: z.number(), total: z.number() }),
   planItemsSchema.extend({ type: z.literal('plan') }),
+  z.object({ type: z.literal('cancelled') }),
   errorMessageSchema,
 ])
 export type PlanEvent = z.infer<typeof planEventSchema>
 
 export const applyEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('step'), index: z.number(), total: z.number(), row: planRowViewSchema }),
+  z.object({ type: z.literal('activity'), activity: stepActivitySchema }),
   z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: planRowViewSchema }),
-  z.object({ type: z.literal('done'), logPath: z.string(), summary: planSummarySchema }),
+  controlEventSchema,
+  z.object({ type: z.literal('finishing') }),
+  z.object({
+    type: z.literal('done'),
+    logPath: z.string(),
+    summary: planSummarySchema,
+    /** True when the run stopped before its last video. */
+    cancelled: z.boolean(),
+    finishedVideos: z.number(),
+    remainingVideos: z.number(),
+  }),
   errorMessageSchema,
 ])
 export type ApplyEvent = z.infer<typeof applyEventSchema>
 
 export const undoEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: undoRowSchema }),
+  controlEventSchema,
   z.object({
     type: z.literal('done'),
     summary: z.object({ moved: z.number(), deleted: z.number(), restored: z.number(), skipped: z.number(), conflicts: z.number() }),
+    cancelled: z.boolean(),
   }),
   errorMessageSchema,
 ])
 export type UndoEvent = z.infer<typeof undoEventSchema>
+
+export type RunEvent = PlanEvent | ApplyEvent | UndoEvent
+
+/** Which plan a run builds or applies, and for a library plan the tab and mode it was asked with. */
+const planPlaceSchema = z.discriminatedUnion('slot', [
+  z.object({ slot: z.literal('inbox') }),
+  z.object({ slot: z.literal('library'), tab: planTabSchema, overwrite: guiOverwriteSchema }),
+])
+export type PlanPlace = z.infer<typeof planPlaceSchema>
+
+const activeRunSchema = z.union([
+  z.intersection(z.object({ kind: z.enum(['planning', 'applying']) }), planPlaceSchema),
+  z.object({ kind: z.literal('undoing') }),
+])
+export type ActiveRun = z.infer<typeof activeRunSchema>
 
 export const undoPreviewSchema = z.object({
   logPath: z.string(),
@@ -348,10 +396,11 @@ export type UndoPreview = z.infer<typeof undoPreviewSchema>
 export const runLogEntrySchema = z.object({ path: z.string(), label: z.string() })
 export type RunLogEntry = z.infer<typeof runLogEntrySchema>
 
-/** What the menu shows on start: a run that never finished and where errors are written. */
+/** What the page shows on start: a run going on now, a run that never finished and where errors are written. */
 export const statusSchema = z.object({
   errorsLogPath: z.string(),
   unfinishedRun: unfinishedRunSchema.nullable(),
+  activeRun: activeRunSchema.nullable(),
 })
 export type Status = z.infer<typeof statusSchema>
 
@@ -371,7 +420,7 @@ export function toPlanRowView(row: PlanRow): PlanRowView {
   }
 }
 
-export function encodeEvent(event: PlanEvent | ApplyEvent | UndoEvent): string {
+export function encodeEvent(event: RunEvent): string {
   return `${JSON.stringify(event)}\n`
 }
 

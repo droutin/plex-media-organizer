@@ -7,6 +7,7 @@ import {
   loadPlan,
   backupDirFor,
   makeRunId,
+  RUN_STOPPED_REASON,
   runLogName,
   TagNotConfiguredError,
   WriterDisposeError,
@@ -32,9 +33,11 @@ import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmd
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
-import { groupRowsByVideo } from '../core/videoOrder.ts'
+import { countVideos, groupRowsByVideo } from '../core/videoOrder.ts'
+import { RunFeed } from './runFeed.ts'
 import {
   toPlanRowView,
+  type ActiveRun,
   type ApplyEvent,
   type ConfigState,
   type ErrorCode,
@@ -43,7 +46,9 @@ import {
   type LibraryTab,
   type PlanEvent,
   type PlanItems,
+  type PlanPlace,
   type PlanSlot,
+  type RunEvent,
   type RunLogEntry,
   type Status,
   type UndoEvent,
@@ -52,7 +57,7 @@ import {
 
 export interface GuiSessionOptions {
   configPath: string
-  planOptions: Omit<BuildPlanOptions, 'onProgress'>
+  planOptions: Omit<BuildPlanOptions, 'onProgress' | 'signal'>
   createWriter: (config: ResolvedConfig, run: { backupDir: string }) => MetadataWriter
   /** Follows apply and undo runs so a run cut short is on record even after the window closes. */
   crashLog: CrashLog
@@ -71,6 +76,7 @@ export class SessionError extends Error {
 
 /** A plan held for review together with the config it was built from. */
 type Plan = {
+  place: PlanPlace
   mode: RunMode
   runId: string
   timestamp: string
@@ -78,13 +84,13 @@ type Plan = {
   config: ResolvedConfig
 }
 
-/** The one thing the session is doing; `slot` names the plan it works on. */
+/** The one thing the session is doing; `place` names the plan it works on. */
 type Run =
   | { kind: 'idle' }
-  | { kind: 'planning'; slot: PlanSlot }
+  | { kind: 'planning'; place: PlanPlace; abort: AbortController; feed: RunFeed<PlanEvent> }
   | { kind: 'closing'; slot: PlanSlot }
-  | { kind: 'applying'; slot: PlanSlot; control: RunControl }
-  | { kind: 'undoing'; control: RunControl }
+  | { kind: 'applying'; place: PlanPlace; control: RunControl; feed: RunFeed<ApplyEvent> }
+  | { kind: 'undoing'; control: RunControl; feed: RunFeed<UndoEvent> }
 
 const PLAN_SLOTS: readonly PlanSlot[] = ['inbox', 'library']
 
@@ -116,7 +122,68 @@ export class GuiSession {
   }
 
   status(): Status {
-    return { errorsLogPath: this.options.crashLog.path(), unfinishedRun: this.startupUnfinishedRun }
+    return {
+      errorsLogPath: this.options.crashLog.path(),
+      unfinishedRun: this.startupUnfinishedRun,
+      activeRun: this.activeRun(),
+    }
+  }
+
+  private activeRun(): ActiveRun | null {
+    const { run } = this
+    switch (run.kind) {
+      case 'planning':
+      case 'applying':
+        return { kind: run.kind, ...run.place }
+      case 'undoing':
+        return { kind: 'undoing' }
+      case 'idle':
+      case 'closing':
+        return null
+    }
+  }
+
+  /** Follows the active run from its first event; resolves when the run ends or the client is gone. */
+  followRun(emit: (event: RunEvent) => void, gone?: AbortSignal): Promise<void> {
+    const { run } = this
+    switch (run.kind) {
+      case 'planning':
+      case 'applying':
+      case 'undoing':
+        return run.feed.follow(emit, gone)
+      case 'idle':
+      case 'closing':
+        throw this.wrongState('Žiadny beh neprebieha.')
+    }
+  }
+
+  pauseRun(): void {
+    const { control, feed } = this.requirePausableRun()
+    if (!control.pause()) throw this.wrongState('Beh sa už ukončuje.')
+    feed.publish({ type: 'control', state: 'paused' })
+  }
+
+  resumeRun(): void {
+    const { control, feed } = this.requirePausableRun()
+    if (!control.resume()) throw this.wrongState('Beh sa už ukončuje.')
+    feed.publish({ type: 'control', state: 'running' })
+  }
+
+  cancelRun(): void {
+    const { run } = this
+    switch (run.kind) {
+      case 'planning':
+        run.abort.abort()
+        break
+      case 'applying':
+      case 'undoing':
+        run.control.cancel()
+        run.feed.publish({ type: 'control', state: 'cancelling' })
+        break
+      case 'idle':
+      case 'closing':
+        throw this.wrongState('Žiadny beh neprebieha.')
+    }
   }
 
   async configState(): Promise<ConfigState> {
@@ -138,22 +205,23 @@ export class GuiSession {
     }
   }
 
-  async buildInboxPlan(request: { refresh: boolean }, emit: (event: PlanEvent) => void): Promise<void> {
+  async buildInboxPlan(request: { refresh: boolean }, emit: (event: PlanEvent) => void, gone?: AbortSignal): Promise<void> {
     await this.buildPlan(
-      'inbox',
+      { slot: 'inbox' },
       'Apply',
       (saved) => saved,
-      (config, runId, timestamp, onProgress) =>
-        loadPlan(config, 'Apply', runId, timestamp, { ...this.options.planOptions, onProgress }, request.refresh),
+      (config, runId, timestamp, progress) =>
+        loadPlan(config, 'Apply', runId, timestamp, { ...this.options.planOptions, ...progress }, request.refresh),
       emit,
+      gone,
     )
   }
 
-  async buildLibraryPlan(request: LibraryPlanRequest, emit: (event: PlanEvent) => void): Promise<void> {
+  async buildLibraryPlan(request: LibraryPlanRequest, emit: (event: PlanEvent) => void, gone?: AbortSignal): Promise<void> {
     this.requireIdle()
     const selection = this.narrowSelection(request.videos)
     await this.buildPlan(
-      'library',
+      { slot: 'library', tab: request.tab, overwrite: request.overwrite },
       'Tag',
       (saved) => ({
         ...saved,
@@ -161,17 +229,18 @@ export class GuiSession {
         downloadArtwork: saved.downloadArtwork && request.outputs.artwork,
         writeFileTags: saved.writeFileTags && request.outputs.tags,
       }),
-      async (config, runId, timestamp, onProgress) => {
+      async (config, runId, timestamp, progress) => {
         assertTagConfigured(config)
         return buildTagPlan(config, runId, timestamp, {
           ...this.options.planOptions,
-          onProgress,
+          ...progress,
           overwrite: request.overwrite,
           refresh: request.refresh,
           selection,
         })
       },
       emit,
+      gone,
     )
   }
 
@@ -192,7 +261,7 @@ export class GuiSession {
     return withPreviousFiles(detail, rows, { readText: readTextOrNull, exists: existsSync })
   }
 
-  async apply(slot: PlanSlot, excludedSources: string[], emit: (event: ApplyEvent) => void): Promise<void> {
+  async apply(slot: PlanSlot, excludedSources: string[], emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
     this.requireIdle()
     const plan = this.requirePlan(slot)
     const planned = new Set(plan.rows.map((row) => row.source))
@@ -205,8 +274,9 @@ export class GuiSession {
     const total = videos.flat().length
     const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
     const control = new RunControl()
-    this.setRun({ kind: 'applying', slot, control })
-    const send = guarded(emit)
+    const feed = new RunFeed<ApplyEvent>()
+    void feed.follow(emit, gone)
+    this.setRun({ kind: 'applying', place: plan.place, control, feed })
     let writerHandedOff = false
     const { crashLog } = this.options
     const { config, runId, timestamp, mode } = plan
@@ -215,16 +285,17 @@ export class GuiSession {
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
       const results = await applyRows(videos, writer, {
-        onStart: () => undefined,
-        onActivity: () => undefined,
+        onStart: (row, index) => feed.publish({ type: 'step', index, total, row: toPlanRowView(row) }),
+        onActivity: (activity) => feed.publish({ type: 'activity', activity }),
         onRow: (row, index) => {
           crashLog.runStep(index + 1)
-          send({ type: 'row', index, total, row: toPlanRowView(row) })
+          feed.publish({ type: 'row', index, total, row: toPlanRowView(row) })
         },
         checkpoint: control.checkpoint,
         journal,
       })
       writerHandedOff = true
+      feed.publish({ type: 'finishing' })
       let logPath: string
       try {
         logPath = await finishApplyRun({ config, writer, rows: results, runId, timestamp, mode })
@@ -234,16 +305,25 @@ export class GuiSession {
         logPath = error.logPath
       }
       crashLog.runFinished(statusCountsText(results))
-      send({ type: 'done', logPath, summary: summarizeStatuses(results) })
+      const { finished, remaining } = countVideos(videos, results)
+      feed.publish({
+        type: 'done',
+        logPath,
+        summary: summarizeStatuses(results),
+        cancelled: wasStopped(results),
+        finishedVideos: finished,
+        remainingVideos: remaining,
+      })
     } catch (error) {
       console.error(error)
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
-      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
+      feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
       this.plans[slot] = null
       this.finishRun()
+      feed.close()
     }
   }
 
@@ -264,28 +344,30 @@ export class GuiSession {
     return { logPath, rows, ...countUndoKinds(rows), retainedTagWrites: countRetainedTagWrites(logRows) }
   }
 
-  async applyUndo(emit: (event: UndoEvent) => void): Promise<void> {
+  async applyUndo(emit: (event: UndoEvent) => void, gone?: AbortSignal): Promise<void> {
     this.requireIdle()
     const review = this.undoReview
     if (review === null) throw this.wrongState('Nie je pripravený náhľad vrátenia.')
     const control = new RunControl()
-    this.setRun({ kind: 'undoing', control })
-    const send = guarded(emit)
+    const feed = new RunFeed<UndoEvent>()
+    void feed.follow(emit, gone)
+    this.setRun({ kind: 'undoing', control, feed })
     const { crashLog } = this.options
     const total = review.rows.length
     try {
       const results = await trackedUndo(review.logPath, review.rows, crashLog, {
-        onRow: (row, index) => send({ type: 'row', index, total, row }),
+        onRow: (row, index) => feed.publish({ type: 'row', index, total, row }),
         checkpoint: control.checkpoint,
       })
-      send({ type: 'done', summary: summarizeUndo(results) })
+      feed.publish({ type: 'done', summary: summarizeUndo(results), cancelled: wasStopped(results) })
     } catch (error) {
       console.error(error)
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
-      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
+      feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       this.undoReview = null
       this.finishRun()
+      feed.close()
     }
   }
 
@@ -362,11 +444,10 @@ export class GuiSession {
   }
 
   async requestQuit(): Promise<void> {
-    const current = this.run
-    switch (current.kind) {
+    switch (this.run.kind) {
       case 'applying':
       case 'undoing':
-        current.control.cancel()
+        this.cancelRun()
         break
       case 'idle':
       case 'planning':
@@ -384,44 +465,56 @@ export class GuiSession {
   }
 
   private async buildPlan(
-    slot: PlanSlot,
+    place: PlanPlace,
     mode: RunMode,
     configFor: (saved: ResolvedConfig) => ResolvedConfig,
     build: (
       config: ResolvedConfig,
       runId: string,
       timestamp: string,
-      onProgress: (progress: { done: number; total: number }) => void,
+      progress: Required<Pick<BuildPlanOptions, 'onProgress' | 'signal'>>,
     ) => Promise<PlanRow[]>,
     emit: (event: PlanEvent) => void,
+    gone: AbortSignal | undefined,
   ): Promise<void> {
+    const { slot } = place
     this.requireIdle()
     if (!configFileExists(this.options.configPath)) throw configMissing()
     if (this.plans[slot] !== null) await this.closeSlot(slot)
     this.requireIdle()
-    this.setRun({ kind: 'planning', slot })
-    const send = guarded(emit)
+    const abort = new AbortController()
+    const feed = new RunFeed<PlanEvent>()
+    void feed.follow(emit, gone)
+    this.setRun({ kind: 'planning', place, abort, feed })
 
-    let plan: Plan
+    let plan: Plan | null = null
     try {
       const config = configFor(await loadConfig(this.options.configPath))
       const runId = makeRunId(new Date())
       const timestamp = new Date().toISOString()
-      const rows = await build(config, runId, timestamp, ({ done, total }) => send({ type: 'progress', done, total }))
-      plan = { mode, runId, timestamp, rows, config }
+      const rows = await build(config, runId, timestamp, {
+        onProgress: ({ done, total }) => feed.publish({ type: 'progress', done, total }),
+        signal: abort.signal,
+      })
+      if (!abort.signal.aborted) plan = { place, mode, runId, timestamp, rows, config }
     } catch (error) {
-      this.finishRun()
-      if (error instanceof TagNotConfiguredError) {
-        throw new SessionError('tag-not-configured', error.message, { cause: error })
+      if (!abort.signal.aborted) {
+        this.finishRun()
+        if (error instanceof TagNotConfiguredError) {
+          feed.close()
+          throw new SessionError('tag-not-configured', error.message, { cause: error })
+        }
+        console.error(error)
+        feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
+        feed.close()
+        return
       }
-      console.error(error)
-      send({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
-      return
     }
 
     this.plans[slot] = plan
     this.finishRun()
-    send({ type: 'plan', ...planItemsOf(plan) })
+    feed.publish(plan === null ? { type: 'cancelled' } : { type: 'plan', ...planItemsOf(plan) })
+    feed.close()
   }
 
   /** Saves the slot's plan log and empties the slot; a failed save keeps the plan so a retry works. */
@@ -459,6 +552,20 @@ export class GuiSession {
 
   private requireIdle(): void {
     if (this.run.kind !== 'idle') throw new SessionError('busy', 'Práve beží iná operácia.')
+  }
+
+  private requirePausableRun(): Extract<Run, { kind: 'applying' | 'undoing' }> {
+    const { run } = this
+    switch (run.kind) {
+      case 'applying':
+      case 'undoing':
+        return run
+      case 'planning':
+        throw this.wrongState('Príprava plánu sa nedá pozastaviť, len zrušiť.')
+      case 'idle':
+      case 'closing':
+        throw this.wrongState('Žiadny beh neprebieha.')
+    }
   }
 
   private requirePlan(slot: PlanSlot): Plan {
@@ -566,16 +673,6 @@ function configMissing(): SessionError {
   return new SessionError('config-missing', 'Konfiguračný súbor neexistuje.')
 }
 
-/** Wraps an emit callback so a client that went away cannot abort the run. */
-function guarded<T>(emit: (event: T) => void): (event: T) => void {
-  let warned = false
-  return (event) => {
-    try {
-      emit(event)
-    } catch (error) {
-      if (warned) return
-      warned = true
-      console.warn('Klient sa odpojil, beh pokračuje bez neho.', error)
-    }
-  }
+function wasStopped(rows: ReadonlyArray<{ reason: string }>): boolean {
+  return rows.some((row) => row.reason === RUN_STOPPED_REASON)
 }

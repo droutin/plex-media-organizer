@@ -58,6 +58,9 @@ export function useWorkspace(onError: (error: unknown) => void) {
         case 'plan':
           setInbox({ kind: 'ready', items: event.items })
           break
+        case 'cancelled':
+          setInbox({ kind: 'error', message: 'Príprava plánu bola zrušená.' })
+          break
         case 'error':
           throw streamError(event)
       }
@@ -94,6 +97,9 @@ export function useWorkspace(onError: (error: unknown) => void) {
             break
           case 'plan':
             setLibraryPlan({ tab, overwrite: request.overwrite, plan: { kind: 'ready', items: event.items } })
+            break
+          case 'cancelled':
+            setLibraryPlan(null)
             break
           case 'error':
             throw streamError(event)

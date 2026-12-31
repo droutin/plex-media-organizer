@@ -451,6 +451,7 @@ describe('status', () => {
     expect(target.status()).toEqual({
       errorsLogPath: join(logs, 'plexorg-errors.log'),
       unfinishedRun: { kind: 'run', label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
+      activeRun: null,
     })
     const first = target.status().unfinishedRun
     expect(target.status().unfinishedRun).toEqual(first)
@@ -518,7 +519,7 @@ describe('undo', () => {
     await target.applyUndo(undo.emit)
 
     expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
-    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 } })
+    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
   })
 
@@ -595,7 +596,7 @@ describe('requestQuit', () => {
     await quit
 
     expect(undoRowsOf(undo.events).map((event) => event.row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
-    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 } })
+    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 }, cancelled: true })
   })
 })
 
@@ -638,7 +639,7 @@ describe('library flow', () => {
   const nothing = () => undefined
 
   const ALL_OUTPUTS = { nfo: true, artwork: true, tags: true }
-  const libraryPlan = (videos: string[]): LibraryPlanRequest => ({ videos, overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS })
+  const libraryPlan = (videos: string[]): LibraryPlanRequest => ({ tab: 'movies', videos, overwrite: 'none', refresh: false, outputs: ALL_OUTPUTS })
 
   function matrixClient(overrides: Partial<TmdbClient> = {}): TmdbClient {
     return fakeTmdbClient({
@@ -673,6 +674,19 @@ describe('library flow', () => {
     await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), nothing)
     return target
   }
+
+  test('status names the tab and mode of a library plan while it is built and applied', async () => {
+    const target = await librarySession()
+    await target.scanLibrary('movies')
+    const seen = new Set<string>()
+    const look = () => void seen.add(JSON.stringify(target.status().activeRun))
+
+    await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), (event) => event.type === 'progress' && look())
+    await target.apply('library', [], (event) => event.type === 'row' && look())
+
+    const place = { slot: 'library', tab: 'movies', overwrite: 'none' }
+    expect([...seen].map((run) => JSON.parse(run))).toEqual([{ kind: 'planning', ...place }, { kind: 'applying', ...place }])
+  })
 
   test('a library plan does not close the inbox plan', async () => {
     const target = await librarySession()
@@ -736,7 +750,7 @@ describe('library flow', () => {
     await writeFile(poster, 'old image')
     expect(() => target.imageFile(poster)).toThrow(expect.objectContaining({ code: 'unknown-source' }))
 
-    await target.buildLibraryPlan({ videos: [MATRIX_VIDEO()], overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
+    await target.buildLibraryPlan({ tab: 'movies', videos: [MATRIX_VIDEO()], overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
 
     expect(target.imageFile(poster)).toEqual({ path: poster, contentType: 'image/jpeg' })
     expect(target.planDetail('library', MATRIX_VIDEO()).artwork.find((image) => image.destination === poster)?.previousPath).toBe(poster)
@@ -810,7 +824,7 @@ describe('library flow', () => {
     }
 
     const regenerate = (target: GuiSession, videos: string[]) =>
-      target.buildLibraryPlan({ videos, overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
+      target.buildLibraryPlan({ tab: 'shows', videos, overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
 
     const showWideRows = (target: GuiSession) => {
       const detail = target.planDetail('library', episode(1))
