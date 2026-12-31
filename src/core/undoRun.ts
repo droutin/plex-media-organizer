@@ -7,7 +7,8 @@ import type { Checkpoint } from './runControl.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
 
 interface UndoHooks {
-  onRow: (row: UndoRow, index: number) => void
+  /** `isLeftOut` marks a row a stopped run never started. */
+  onRow: (row: UndoRow, index: number, isLeftOut: boolean) => void
   checkpoint: Checkpoint
 }
 
@@ -32,7 +33,7 @@ export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoR
       ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }
       : await applyUndoRow(row)
     results.push(result)
-    hooks.onRow(result, index)
+    hooks.onRow(result, index, stopped)
   }
   return { rows: results, stopped }
 }
@@ -44,9 +45,9 @@ export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoR
 export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: CrashLog, hooks: UndoHooks): Promise<UndoResult> {
   crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(logPath), total: rows.length, logPath })
   const result = await undoRows(rows, {
-    onRow: (row, index) => {
+    onRow: (row, index, isLeftOut) => {
       crashLog.runStep(index + 1)
-      hooks.onRow(row, index)
+      hooks.onRow(row, index, isLeftOut)
     },
     checkpoint: hooks.checkpoint,
   })

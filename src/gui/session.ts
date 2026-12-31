@@ -286,9 +286,9 @@ export class GuiSession {
       const { rows: results, stopped, finishedVideos, remainingVideos } = await applyRows(videos, writer, {
         onStart: (row, index) => feed.publish({ type: 'step', index, total, row: toPlanRowView(row) }),
         onActivity: (activity) => feed.publish({ type: 'activity', activity }),
-        onRow: (row, index) => {
+        onRow: (row, index, isLeftOut) => {
           crashLog.runStep(index + 1)
-          feed.publish({ type: 'row', index, total, row: toPlanRowView(row) })
+          feed.publish({ type: 'row', index, total, row: toPlanRowView(row), isLeftOut })
         },
         checkpoint: control.checkpoint,
         journal,
@@ -354,7 +354,7 @@ export class GuiSession {
     const total = review.rows.length
     try {
       const { rows: results, stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
-        onRow: (row, index) => feed.publish({ type: 'row', index, total, row }),
+        onRow: (row, index, isLeftOut) => feed.publish({ type: 'row', index, total, row, isLeftOut }),
         checkpoint: control.checkpoint,
       })
       feed.publish({ type: 'done', summary: summarizeUndo(results), cancelled: stopped })

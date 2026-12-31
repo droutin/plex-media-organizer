@@ -4,7 +4,7 @@ import { RunFeed } from './runFeed.ts'
 
 const movie = { action: 'Move', mediaType: 'Movie', source: 'a.mkv', destination: 'A.mkv', status: 'Planned', confidence: 'High', reason: '' } as const
 const step = (index: number): ApplyEvent => ({ type: 'step', index, total: 2, row: movie })
-const rowDone = (index: number): ApplyEvent => ({ type: 'row', index, total: 2, row: { ...movie, status: 'Moved' } })
+const rowDone = (index: number): ApplyEvent => ({ type: 'row', index, total: 2, isLeftOut: false, row: { ...movie, status: 'Moved' } })
 const rewriting = (percent: number): ApplyEvent => ({ type: 'activity', activity: { kind: 'rewriting', percent } })
 
 test('a late follower gets every row, only the newest state, and then what comes next', async () => {

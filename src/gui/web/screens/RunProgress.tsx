@@ -10,7 +10,7 @@ import { StatusBadge } from '../components/StatusBadge.tsx'
 import { followRunState, joinConnection, type RunConnection } from '../followRunState.ts'
 import { MODE_LABELS } from '../labels.ts'
 import { initialRunState } from '../runState.ts'
-import { controlText, fileName, runResult, stepText } from '../runText.ts'
+import { controlText, fileName, runPhase, runResult, stepText, type RunPhase } from '../runText.ts'
 
 /** How a plan's run gets on the screen: started by this page, or joined because it already runs. */
 export type ApplyStart = { kind: 'start'; excludedSources: string[] } | { kind: 'join' }
@@ -90,7 +90,7 @@ export function RunProgress({ run, onFinished, onExit, onError }: RunProgressPro
   const result = outcome === null ? null : runResult(outcome, run.kind === 'apply' ? run.slot : null)
   return (
     <section className="card">
-      <h2>{runTitle(run, outcome === null ? 'running' : outcome.cancelled ? 'cancelled' : 'done')}</h2>
+      <h2>{runTitle(run, runPhase(state))}</h2>
       {lostMessage === null ? (
         <RunSteps state={state} />
       ) : (
@@ -200,8 +200,8 @@ function startConnection(run: RunSpec): RunConnection {
   return { kind: 'apply', connect: (onEvent) => startApply(slot, start.excludedSources, onEvent) }
 }
 
-const PHASE_LABELS = { running: 'prebieha…', done: 'dokončené', cancelled: 'zrušené' }
+const PHASE_LABELS: Record<RunPhase, string> = { running: 'prebieha…', paused: 'pozastavené', done: 'dokončené', cancelled: 'zrušené' }
 
-function runTitle(run: RunSpec, phase: keyof typeof PHASE_LABELS): string {
+function runTitle(run: RunSpec, phase: RunPhase): string {
   return `${run.kind === 'apply' ? MODE_LABELS[run.mode] : 'Vrátiť beh'}: ${PHASE_LABELS[phase]}`
 }

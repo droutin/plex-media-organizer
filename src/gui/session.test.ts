@@ -622,6 +622,7 @@ describe('requestQuit', () => {
     await quit
 
     expect(undoRowsOf(undo.events).map((event) => event.row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
+    expect(undoRowsOf(undo.events).map((event) => event.isLeftOut)).toEqual([false, true, true])
     expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 }, cancelled: true })
   })
 })

@@ -53,6 +53,7 @@ export function reduceApply(state: RunState, event: ApplyEvent): RunState {
     case 'activity':
       return { ...state, activity: event.activity }
     case 'row':
+      if (event.isLeftOut) return { ...state, total: event.total }
       return {
         ...state,
         index: event.index + 1,
@@ -79,6 +80,7 @@ export function reduceApply(state: RunState, event: ApplyEvent): RunState {
 export function reduceUndo(state: RunState, event: UndoEvent): RunState {
   switch (event.type) {
     case 'row':
+      if (event.isLeftOut) return { ...state, total: event.total }
       return {
         ...state,
         index: event.index + 1,

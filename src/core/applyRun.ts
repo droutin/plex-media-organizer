@@ -29,7 +29,8 @@ interface ApplyHooks {
   onStart: (row: PlanRow, index: number) => void
   /** Belongs to the row of the last `onStart`. */
   onActivity: (activity: StepActivity) => void
-  onRow: (row: PlanRow, index: number) => void
+  /** `isLeftOut` marks a row a stopped run never started. */
+  onRow: (row: PlanRow, index: number, isLeftOut: boolean) => void
   checkpoint: Checkpoint
   /** Gets every finished row before `onRow`, so the run log on disk is never behind the screen. */
   journal: Pick<RunJournal, 'record'>
@@ -121,7 +122,7 @@ export async function applyRows(videos: PlanRow[][], writer: MetadataWriter, hoo
       }
       results.push(result)
       journalFailed = recordRow(hooks.journal, result, journalFailed)
-      hooks.onRow(result, index)
+      hooks.onRow(result, index, stopped)
     }
   }
   return { rows: results, stopped, finishedVideos, remainingVideos }

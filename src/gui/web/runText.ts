@@ -99,6 +99,14 @@ export function currentStepView(
   }
 }
 
+export type RunPhase = 'running' | 'paused' | 'done' | 'cancelled'
+
+/** A run is paused only once the step it was in has ended. */
+export function runPhase(state: RunState): RunPhase {
+  if (state.outcome !== null) return state.outcome.cancelled ? 'cancelled' : 'done'
+  return state.control === 'paused' && !state.isStepRunning && !state.isFinishing ? 'paused' : 'running'
+}
+
 /** What a pause or cancel is waiting for; empty while the run goes on or only saves its log. */
 export function controlText(state: RunState): string {
   if (state.outcome !== null || state.isFinishing) return ''
@@ -106,7 +114,7 @@ export function controlText(state: RunState): string {
     case 'running':
       return ''
     case 'paused':
-      return state.isStepRunning ? 'Pozastavím po dokončení aktuálneho kroku…' : 'Pozastavené'
+      return runPhase(state) === 'paused' ? 'Pozastavené' : 'Pozastavím po dokončení aktuálneho kroku…'
     case 'cancelling':
       return state.kind === 'undo' ? 'Dokončujem aktuálny krok, potom skončím…' : 'Dokončujem rozpracované video, potom skončím…'
   }

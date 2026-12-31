@@ -457,6 +457,7 @@ describe('following and steering a run', () => {
     const stopped = rowsOf(events).findIndex(({ row }) => row.status === 'Skipped')
     expect(rowsOf(events).slice(0, stopped).map(({ row }) => row.action)).toEqual(['Move', 'WriteNfo', 'SaveArtwork', 'SaveArtwork', 'SaveArtwork'])
     expect(rowsOf(events).slice(stopped).every(({ row }) => row.status === 'Skipped')).toBe(true)
+    expect(rowsOf(events).findIndex(({ isLeftOut }) => isLeftOut)).toBe(stopped)
     expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES.slice(1))
     expect(done?.type === 'done' && (await Bun.file(done.logPath).exists())).toBe(true)
   })

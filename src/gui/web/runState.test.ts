@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ApplyEvent, PlanRowView, UndoEvent } from '../protocol.ts'
 import { initialRunState, reduceApply, reduceUndo } from './runState.ts'
-import { controlText, currentStepView } from './runText.ts'
+import { controlText, currentStepView, runPhase } from './runText.ts'
 
 const row: PlanRowView = {
   action: 'WriteTags',
@@ -13,7 +13,7 @@ const row: PlanRowView = {
   reason: '',
 }
 const step: ApplyEvent = { type: 'step', index: 0, total: 3, row }
-const written: ApplyEvent = { type: 'row', index: 0, total: 3, row: { ...row, status: 'Written' } }
+const written: ApplyEvent = { type: 'row', index: 0, total: 3, isLeftOut: false, row: { ...row, status: 'Written' } }
 const rewriting = (percent: number): ApplyEvent => ({ type: 'activity', activity: { kind: 'rewriting', percent } })
 const paused = { type: 'control', state: 'paused' } as const
 const cancelling = { type: 'control', state: 'cancelling' } as const
@@ -21,6 +21,7 @@ const undone: UndoEvent = {
   type: 'row',
   index: 0,
   total: 2,
+  isLeftOut: false,
   row: { kind: 'move', source: 'C:\\b', destination: 'C:\\a', status: 'Moved', reason: '' },
 }
 
@@ -61,6 +62,26 @@ describe('controlText', () => {
   ])('describes %s', (_case, state, text) => {
     expect(controlText(state)).toBe(text)
   })
+})
+
+describe('runPhase', () => {
+  test.each([
+    ['running', applyAll([step])],
+    ['running', applyAll([step, paused])],
+    ['paused', applyAll([step, paused, written])],
+    ['running', applyAll([step, paused, written, { type: 'finishing' }])],
+    ['paused', undoAll([paused, undone])],
+    ['cancelled', undoAll([undone, { type: 'done', cancelled: true, summary: { moved: 1, deleted: 0, restored: 0, skipped: 1, conflicts: 0 } }])],
+  ] as const)('is %s', (phase, state) => {
+    expect(runPhase(state)).toBe(phase)
+  })
+})
+
+test('steps a stopped run left out do not count as finished', () => {
+  const applied = applyAll([step, written, { ...written, index: 1, isLeftOut: true }, { ...written, index: 2, isLeftOut: true }])
+  const reverted = undoAll([undone, { ...undone, index: 1, isLeftOut: true }])
+  expect([applied.index, applied.total]).toEqual([1, 3])
+  expect([reverted.index, reverted.total]).toEqual([1, 2])
 })
 
 test('counts finished steps and keeps every failed row beyond the recent ones', () => {
