@@ -458,6 +458,7 @@ export type ActiveRun = z.infer<typeof activeRunSchema>
 
 export const undoPreviewSchema = z.object({
   logPath: z.string(),
+  mode: runModeSchema,
   rows: z.array(undoRowSchema),
   counts: undoCountsSchema,
 })

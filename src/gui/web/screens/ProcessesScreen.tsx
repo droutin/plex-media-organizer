@@ -2,10 +2,9 @@ import { Activity, CircleAlert, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorMessage } from '../../../core/errors.ts'
 import type { ProcessEntry } from '../../../core/runHistory.ts'
-import type { RunMode } from '../../../core/types.ts'
 import { undoRowPath } from '../../../core/undoRowPath.ts'
 import type { UndoPreview } from '../../protocol.ts'
-import { cancelRun, fetchProcesses, pauseRun, previewUndo, resumeRun } from '../api.ts'
+import { fetchProcesses, previewUndo } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
@@ -15,7 +14,8 @@ import { PageHeader } from '../components/PageHeader.tsx'
 import { ProcessCard, type ProcessControls } from '../components/ProcessCard.tsx'
 import type { Tab } from '../flow.ts'
 import { delay } from '../followRun.ts'
-import { processList, undoConfirm, undoFile, type RunningCard } from '../processView.ts'
+import { planControls } from '../planControls.ts'
+import { processList, undoConfirm, undoFile, undoWaitText, type RunningCard } from '../processView.ts'
 import { useRuns, type Runs } from '../RunsProvider.tsx'
 import type { Workspace } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
@@ -44,13 +44,21 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
   const [selected, setSelected] = useState<string | null>(undoOf ?? null)
   const [isPanelOpen, setPanelOpen] = useState(false)
   const [undoTarget, setUndoTarget] = useState(workspace.isRunning ? null : (undoOf ?? null))
-  const [isCancellingPlan, setCancellingPlan] = useState(false)
-  const lastUndone = useRef<string | null>(null)
+  // the run or undo that went on last while the page is open; `undone` is the run an undo was of
+  const lastRun = useRef<{ undone: string | null } | null>(null)
   const side = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    workspace.followActiveRun().catch(onError)
+    const follow = () => void workspace.followActiveRun().catch(onError)
+    follow()
+    // another tab may have started or finished a run meanwhile
+    const catchUp = () => {
+      follow()
+      setAttempt((count) => count + 1)
+    }
+    window.addEventListener('focus', catchUp)
+    return () => window.removeEventListener('focus', catchUp)
   }, [])
 
   useEffect(() => {
@@ -68,24 +76,24 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
     }
   }, [workspace.runEnds, attempt])
 
-  useEffect(() => {
-    if (isPanelOpen) side.current?.querySelector<HTMLElement>('.panel-close')?.focus()
-  }, [isPanelOpen])
-
   const running = runningProcess(workspace, runs)
-  if (running?.operation.kind !== 'planning' && isCancellingPlan) setCancellingPlan(false)
-  // the undone run stays selected once its undo has ended
-  if (running?.operation.kind === 'undo') lastUndone.current = running.operation.state.undo?.logPath ?? null
-  else if (running?.operation.kind === 'apply') lastUndone.current = null
+  if (running?.operation.kind === 'undo') lastRun.current = { undone: running.operation.state.undo?.logPath ?? null }
+  else if (running?.operation.kind === 'apply') lastRun.current = { undone: null }
 
   const now = new Date()
   const entries = list.kind === 'ready' ? list.entries : []
   const { subtitle, running: runningCard, finished } = processList(running?.operation ?? null, entries, now)
-  const isRunningSelected = runningCard !== null && (selected === null || selected === RUNNING_ID)
-  const finishedId = selected === null || selected === RUNNING_ID ? lastUndone.current : selected
+  // the plan made after a run does not take the panel from its result
+  const isFollowed = runningCard?.operation !== 'planning' || lastRun.current === null
+  const isRunningSelected = runningCard !== null && (selected === RUNNING_ID || (selected === null && isFollowed))
+  const finishedId = selected === null || selected === RUNNING_ID ? (lastRun.current?.undone ?? null) : selected
   const shown = isRunningSelected ? undefined : (finished.find((card) => card.id === finishedId) ?? finished[0])
   const shownEntry = entries.find((entry) => entry.logPath === shown?.logPath)
   const selectedId = isRunningSelected ? RUNNING_ID : shown?.id
+
+  useEffect(() => {
+    if (isPanelOpen) side.current?.querySelector<HTMLElement>('.panel-close')?.focus()
+  }, [isPanelOpen, selectedId])
 
   function select(id: string) {
     setSelected(id)
@@ -101,30 +109,12 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
     if (event.key === 'Escape') closePanel()
   }
 
-  async function sendToPlan(request: () => Promise<void>) {
-    try {
-      await request()
-    } catch (error) {
-      setCancellingPlan(false)
-      // a plan that has just finished takes no more control
-      if (!hasApiCode(error, 'wrong-state')) onError(error)
-    }
-  }
-
   function controlsOf(process: RunningProcess, card: RunningCard): ProcessControls {
     if ('run' in process) {
       const { isEnding, lostMessage, pause, resume, cancel } = process.run
       return { isEnding: isEnding || lostMessage !== null, pause, resume, cancel }
     }
-    return {
-      isEnding: isCancellingPlan || card.control === 'cancelling',
-      pause: () => void sendToPlan(pauseRun),
-      resume: () => void sendToPlan(resumeRun),
-      cancel: () => {
-        setCancellingPlan(true)
-        void sendToPlan(cancelRun)
-      },
-    }
+    return { isEnding: card.control === 'cancelling', ...planControls(onError) }
   }
 
   return (
@@ -135,7 +125,8 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
         <UndoDialog
           key={undoTarget}
           logPath={undoTarget}
-          mode={entries.find((entry) => entry.logPath === undoTarget)?.mode ?? null}
+          waitText={undoWaitText(running?.operation ?? null)}
+          onBusy={() => void workspace.followActiveRun().catch(onError)}
           onConfirm={(logPath) => {
             setUndoTarget(null)
             setSelected(null)
@@ -255,14 +246,15 @@ type Preview =
 
 interface UndoDialogProps {
   logPath: string
-  /** Null until the list says how the run wrote. */
-  mode: RunMode | null
+  waitText: string
+  /** Called when the preview has to wait for another operation. */
+  onBusy: () => void
   onConfirm: (logPath: string) => void
   onCancel: () => void
 }
 
 /** Loads the preview of an undo and asks for it with every file it touches. */
-function UndoDialog({ logPath, mode, onConfirm, onCancel }: UndoDialogProps) {
+function UndoDialog({ logPath, waitText, onBusy, onConfirm, onCancel }: UndoDialogProps) {
   const [state, setState] = useState<Preview>({ kind: 'loading', isBlocked: false })
 
   useEffect(() => {
@@ -281,6 +273,7 @@ function UndoDialog({ logPath, mode, onConfirm, onCancel }: UndoDialogProps) {
             return
           }
           setState({ kind: 'loading', isBlocked: true })
+          onBusy()
           await delay(BUSY_RETRY_MS)
         }
       }
@@ -292,7 +285,7 @@ function UndoDialog({ logPath, mode, onConfirm, onCancel }: UndoDialogProps) {
   }, [logPath])
 
   const preview = state.kind === 'ready' ? state.preview : null
-  const texts = preview === null || mode === null ? null : undoConfirm(mode, preview.counts)
+  const texts = preview === null ? null : undoConfirm(preview.mode, preview.counts)
   const canUndo = preview !== null && preview.rows.length > 0
   return (
     <ConfirmModal
@@ -302,7 +295,7 @@ function UndoDialog({ logPath, mode, onConfirm, onCancel }: UndoDialogProps) {
       onConfirm={canUndo ? () => onConfirm(preview.logPath) : null}
       onCancel={onCancel}
     >
-      {state.kind === 'loading' && <BusyBar label={state.isBlocked ? 'Náhľad sa načíta, keď skončí príprava plánu.' : 'Načítavam náhľad…'} />}
+      {state.kind === 'loading' && <BusyBar label={state.isBlocked ? waitText : 'Načítavam náhľad…'} />}
       {state.kind === 'error' && (
         <Notice tone="danger" role="alert">
           {state.message}

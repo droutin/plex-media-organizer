@@ -193,7 +193,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       }
       if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
       if (library?.kind === 'applying') joinApplyRun(library.tab)
-      if (open === 'undo') joinUndo()
+      if (open === 'processes') joinUndo()
     }
 
     /** Joins the run of `tab`, in place of a result still shown there. */

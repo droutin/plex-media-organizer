@@ -316,7 +316,7 @@ export function isFew(count: number): boolean {
   return count >= 2 && count <= 4
 }
 
-function isSameDay(a: Date, b: Date): boolean {
+export function isSameDay(a: Date, b: Date): boolean {
   return a.toDateString() === b.toDateString()
 }
 

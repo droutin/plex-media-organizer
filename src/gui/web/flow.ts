@@ -21,12 +21,12 @@ export const LIBRARY_TABS: readonly LibraryTab[] = ['movies', 'shows', 'unmatche
 export interface StartDecision {
   inbox: 'plan' | 'joinPlanning' | 'joinApply' | 'wait'
   library: Extract<ActiveRun, { slot: 'library' }> | null
-  open: Tab | 'undo' | null
+  open: Tab | 'processes' | null
 }
 
 export function startDecision(run: ActiveRun | null): StartDecision {
   if (run === null) return { inbox: 'plan', library: null, open: null }
-  if (run.kind === 'undoing') return { inbox: 'wait', library: null, open: 'undo' }
+  if (run.kind === 'undoing') return { inbox: 'wait', library: null, open: 'processes' }
   if (run.slot === 'library') return { inbox: 'wait', library: run, open: run.tab }
   return { inbox: run.kind === 'planning' ? 'joinPlanning' : 'joinApply', library: null, open: 'inbox' }
 }

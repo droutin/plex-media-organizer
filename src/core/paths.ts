@@ -1,6 +1,7 @@
 import { constants, existsSync, mkdirSync } from 'node:fs'
 import { access, copyFile, link, rm } from 'node:fs/promises'
 import { join, parse, sep } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 export async function pathExists(path: string): Promise<boolean> {
   try {
@@ -28,6 +29,22 @@ export function samePath(a: string, b: string): boolean {
 
 export function hasErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code
+}
+
+// Starting guess: a reader holds the file only for a moment.
+const MAX_BUSY_TRIES = 10
+
+/** Windows refuses to open or rename over a file that something else is using at that moment. */
+export async function retryWhileBusy<T>(operation: () => Promise<T>, pollMs: number, maxTries = MAX_BUSY_TRIES): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation()
+    } catch (error) {
+      const busy = hasErrorCode(error, 'EPERM') || hasErrorCode(error, 'EBUSY')
+      if (!busy || attempt === maxTries) throw error
+      await sleep(pollMs)
+    }
+  }
 }
 
 export function isFileExistsError(error: unknown): boolean {

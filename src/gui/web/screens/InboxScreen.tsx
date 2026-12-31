@@ -25,7 +25,8 @@ export interface InboxScreenProps {
   onRunClosed: () => void
   onError: (error: unknown) => void
   /** Opens the undo dialog of the run that wrote this log. */
-  onUndo: (logPath: string) => void
+  /** Null while another run goes on. */
+  onUndo: ((logPath: string) => void) | null
 }
 
 const NO_ITEMS: PlanItem[] = []

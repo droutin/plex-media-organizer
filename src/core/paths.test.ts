@@ -4,7 +4,7 @@ import * as fsPromises from 'node:fs/promises'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
-import { backupPathFor, ensureDirectory, hasErrorCode, isUnderPath, moveFileNoClobber, samePath, shouldCopyInsteadOfLink, stripTrailingSep } from './paths.ts'
+import { backupPathFor, ensureDirectory, hasErrorCode, isUnderPath, moveFileNoClobber, samePath, shouldCopyInsteadOfLink, stripTrailingSep, retryWhileBusy } from './paths.ts'
 
 describe('stripTrailingSep', () => {
   test('removes trailing backslashes and slashes', () => {
@@ -164,5 +164,27 @@ describe('ensureDirectory', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('retryWhileBusy', () => {
+  const failing = (code: string, times: number) => {
+    let calls = 0
+    return async () => {
+      if (calls++ < times) throw Object.assign(new Error(code), { code })
+      return calls
+    }
+  }
+
+  test.each(['EPERM', 'EBUSY'])('tries again after %s', async (code) => {
+    expect(await retryWhileBusy(failing(code, 2), 1)).toBe(3)
+  })
+
+  test('gives up on a file that stays busy', async () => {
+    await expect(retryWhileBusy(failing('EBUSY', 100), 1)).rejects.toThrow('EBUSY')
+  })
+
+  test('fails at once on another error', async () => {
+    await expect(retryWhileBusy(failing('ENOENT', 1), 1)).rejects.toThrow('ENOENT')
   })
 })

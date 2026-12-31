@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { claimInstance, extendPresence, instanceFilePath, retryWhileBusy } from './runningInstance.ts'
+import { claimInstance, extendPresence, instanceFilePath } from './runningInstance.ts'
 
 const LIMITS = { statusTimeoutMs: 200, waitMs: 300, urlWaitMs: 300, claimMaxAgeMs: 60_000, pollMs: 10 }
 const TOKEN = 'secret'
@@ -156,28 +156,6 @@ describe('claimInstance', () => {
     claim.release()
 
     expect(await readFile(file, 'utf8')).toContain('other')
-  })
-})
-
-describe('retryWhileBusy', () => {
-  const failing = (code: string, times: number) => {
-    let calls = 0
-    return async () => {
-      if (calls++ < times) throw Object.assign(new Error(code), { code })
-      return calls
-    }
-  }
-
-  test.each(['EPERM', 'EBUSY'])('tries again after %s', async (code) => {
-    expect(await retryWhileBusy(failing(code, 2), 1)).toBe(3)
-  })
-
-  test('gives up on a file that stays busy', async () => {
-    await expect(retryWhileBusy(failing('EBUSY', 100), 1)).rejects.toThrow('EBUSY')
-  })
-
-  test('fails at once on another error', async () => {
-    await expect(retryWhileBusy(failing('ENOENT', 1), 1)).rejects.toThrow('ENOENT')
   })
 })
 

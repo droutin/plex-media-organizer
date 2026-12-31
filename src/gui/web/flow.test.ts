@@ -11,7 +11,7 @@ describe('flow', () => {
     ['joins an inbox run', { kind: 'applying', slot: 'inbox' }, { inbox: 'joinApply', library: null, open: 'inbox' }],
     ['joins a library plan, the inbox waits', libraryPlanning, { inbox: 'wait', library: libraryPlanning, open: 'movies' }],
     ['joins a library run, the inbox waits', libraryApplying, { inbox: 'wait', library: libraryApplying, open: 'shows' }],
-    ['opens the undo, the inbox waits', { kind: 'undoing' }, { inbox: 'wait', library: null, open: 'undo' }],
+    ['opens the undo, the inbox waits', { kind: 'undoing' }, { inbox: 'wait', library: null, open: 'processes' }],
   ]
   test.each(decisions)('start %s', (_case, activeRun, decision) => {
     expect(startDecision(activeRun)).toEqual(decision)

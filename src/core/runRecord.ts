@@ -57,6 +57,11 @@ export const crashedUndoSchema = z.object({
 export const undoInfoSchema = z.discriminatedUnion('kind', [runningUndoSchema, doneUndoSchema, crashedUndoSchema])
 export type UndoInfo = z.infer<typeof undoInfoSchema>
 
-/** The JSON file next to a run log; `run` is null when only the undo of an older version's run made it. */
-export const runRecordSchema = z.object({ run: runInfoSchema.nullable(), undo: undoInfoSchema.nullable() })
+/** The JSON file next to a run log; `run` is null when an undo made the record: the run is of an older version or its record was damaged. */
+export const runRecordSchema = z.object({
+  run: runInfoSchema.nullable(),
+  undo: undoInfoSchema.nullable(),
+  /** The steps all undos of the run have finished; the next undo leaves them out. */
+  undoneSteps: z.array(z.string()),
+})
 export type RunRecord = z.infer<typeof runRecordSchema>

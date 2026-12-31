@@ -1,7 +1,7 @@
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import { listRunLogs, readRunLog } from './csvLog.ts'
-import { hasErrorCode } from './paths.ts'
+import { hasErrorCode, retryWhileBusy } from './paths.ts'
 import { runRecordSchema, type RunInfo, type RunRecord, type RunStart, type UndoInfo } from './runRecord.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from './types.ts'
 import { buildUndoPlan, countRetainedTagWrites } from './undoPlan.ts'
@@ -36,6 +36,10 @@ export interface ActiveLogs {
   undoing: string | null
 }
 
+export type PastUndo = Pick<RunRecord, 'undo' | 'undoneSteps'>
+
+// a starting guess, not measured
+const RENAME_POLL_MS = 50
 const WRITTEN_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Moved', 'Written', 'Removed'])
 // a saved plan that never ran holds none of these
 const EXECUTED_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>([...WRITTEN_STATUSES, 'Failed', 'Restored'])
@@ -46,16 +50,23 @@ export async function writeRunRecord(logPath: string, record: RunRecord): Promis
   const path = recordPath(logPath)
   try {
     await writeFile(`${path}.tmp`, JSON.stringify(record), 'utf8')
-    await rename(`${path}.tmp`, path)
+    // the page may be reading the record, and Windows then refuses to replace it
+    await retryWhileBusy(() => rename(`${path}.tmp`, path), RENAME_POLL_MS)
   } catch (error) {
-    console.error('Záznam behu sa nepodarilo zapísať.', error)
+    console.error(`Záznam behu sa nepodarilo zapísať: ${path}`, error)
   }
 }
 
 /** Sets the undo part of a run's record and keeps what it says about the run. */
-export async function writeUndoInfo(logPath: string, undo: UndoInfo): Promise<void> {
+export async function writeUndoInfo(logPath: string, { undo, undoneSteps }: PastUndo): Promise<void> {
   const record = await readRunRecord(logPath)
-  await writeRunRecord(logPath, { run: record?.run ?? null, undo })
+  await writeRunRecord(logPath, { run: record?.run ?? null, undo, undoneSteps })
+}
+
+/** What is on record about the undos of a run so far. */
+export async function readPastUndo(logPath: string): Promise<PastUndo> {
+  const record = await readRunRecord(logPath)
+  return { undo: record?.undo ?? null, undoneSteps: record?.undoneSteps ?? [] }
 }
 
 /** The runs of the logs folder from the newest, without the one being written. */
@@ -96,7 +107,7 @@ async function processEntry(logPath: string, active: () => ActiveLogs): Promise<
   if (run === null) return null
   const isUndoing = before.undoing === logPath || after.undoing === logPath
   const undo = record?.undo ? settledUndo(record.undo, isUndoing) : null
-  return { logPath, mode: logMode(logPath), run, undo, undoBlock: undoBlockOf(undo, rows) }
+  return { logPath, mode: logMode(logPath), run, undo, undoBlock: undoBlockOf(record?.undoneSteps ?? [], rows) }
 }
 
 function settledRun(run: RunInfo): ProcessRun {
@@ -114,9 +125,9 @@ function settledUndo(undo: UndoInfo, isUndoing: boolean): ProcessUndo {
   return undo.kind === 'running' && !isUndoing ? { kind: 'interrupted', startedAt: undo.startedAt } : undo
 }
 
-function undoBlockOf(undo: ProcessUndo | null, rows: PlanRow[]): ProcessEntry['undoBlock'] {
-  if (undo?.kind === 'done' && !undo.isStopped && undo.problems.length === 0) return 'undone'
-  if (buildUndoPlan(rows).length > 0) return null
+function undoBlockOf(undoneSteps: string[], rows: PlanRow[]): ProcessEntry['undoBlock'] {
+  if (buildUndoPlan(rows, new Set(undoneSteps)).length > 0) return null
+  if (undoneSteps.length > 0) return 'undone'
   return countRetainedTagWrites(rows) > 0 ? 'tagsOnly' : 'nothing'
 }
 

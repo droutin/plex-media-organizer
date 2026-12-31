@@ -31,7 +31,7 @@ export function App() {
   const showError = useCallback((error: unknown) => setBannerMessage(errorMessage(error)), [])
   const open = useCallback((next: Screen) => setScreen((current) => navigate(current, next)), [])
   const openPlace = useCallback((place: NonNullable<StartDecision['open']>) => {
-    if (place === 'undo') {
+    if (place === 'processes') {
       open({ kind: 'processes' })
       return
     }
@@ -212,7 +212,7 @@ export function App() {
             onApply={(excludedKeys) => workspace.startApply('inbox', excludedKeys)}
             onRunClosed={() => workspace.closeApply('inbox')}
             onError={showError}
-            onUndo={openUndoOf}
+            onUndo={workspace.isRunning ? null : openUndoOf}
           />
         )
       case 'movies':
@@ -235,7 +235,7 @@ export function App() {
             onApply={(excludedKeys) => workspace.startApply(tab, excludedKeys)}
             onRunClosed={() => workspace.closeApply(tab)}
             onError={showError}
-            onUndo={openUndoOf}
+            onUndo={workspace.isRunning ? null : openUndoOf}
           />
         )
       case 'unmatched':

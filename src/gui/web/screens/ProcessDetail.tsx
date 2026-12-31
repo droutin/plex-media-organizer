@@ -67,6 +67,8 @@ export function RunningDetail({ card, process, now, onOpen, onClose }: RunningDe
   }
   const { state, lostMessage, controlError, retry } = process.run
   const waitText = controlText(state)
+  // the state row says the same once the step before a pause is done
+  const isRepeated = waitText === card.statusText
   return (
     <PanelFrame
       title={card.title}
@@ -88,7 +90,7 @@ export function RunningDetail({ card, process, now, onOpen, onClose }: RunningDe
         </Notice>
       )}
       <p role="status" className="muted small">
-        {waitText}
+        {isRepeated ? '' : waitText}
       </p>
       {controlError !== null && (
         <Notice tone="danger" role="alert">

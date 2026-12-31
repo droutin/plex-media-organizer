@@ -1,8 +1,6 @@
 import { Pause, Play, Search, X } from 'lucide-react'
-import { useState } from 'react'
 import type { ControlState } from '../../../core/runControl.ts'
-import { cancelRun, pauseRun, resumeRun } from '../api.ts'
-import { hasApiCode } from '../apiError.ts'
+import { planControls } from '../planControls.ts'
 import type { PlanProgress } from '../planState.ts'
 import { planningProgress } from '../runText.ts'
 import { Button } from './Button.tsx'
@@ -18,32 +16,10 @@ export interface PlanningProgressProps {
 }
 
 export function PlanningProgress({ title, subtitle, progress, control, onError }: PlanningProgressProps) {
-  const [isCancelling, setIsCancelling] = useState(false)
   const { label, detail, announcement, bar } = planningProgress(progress, control)
-
-  async function send(request: () => Promise<void>) {
-    try {
-      await request()
-    } catch (error) {
-      // a plan that has just finished takes no more control
-      if (!hasApiCode(error, 'wrong-state')) onError(error)
-    }
-  }
-
-  async function cancel() {
-    setIsCancelling(true)
-    await send(async () => {
-      try {
-        await cancelRun()
-      } catch (error) {
-        setIsCancelling(false)
-        throw error
-      }
-    })
-  }
-
+  const { pause, resume, cancel } = planControls(onError)
   const isPaused = control === 'paused'
-  const isEnding = isCancelling || control === 'cancelling'
+  const isEnding = control === 'cancelling'
   const isUnknownLength = isEnding || bar === null
   return (
     <>
@@ -62,14 +38,14 @@ export function PlanningProgress({ title, subtitle, progress, control, onError }
         }
         action={
           <div className="actions">
-            <Button icon={X} disabled={isEnding} onClick={() => void cancel()}>
+            <Button icon={X} disabled={isEnding} onClick={cancel}>
               Zrušiť
             </Button>
             <Button
               kind={isPaused ? 'primary' : 'normal'}
               icon={isPaused ? Play : Pause}
               disabled={isEnding}
-              onClick={() => void send(isPaused ? resumeRun : pauseRun)}
+              onClick={isPaused ? resume : pause}
             >
               {isPaused ? 'Pokračovať' : 'Pozastaviť'}
             </Button>

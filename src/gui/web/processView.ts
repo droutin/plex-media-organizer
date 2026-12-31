@@ -13,6 +13,7 @@ import {
   fileCountLabel,
   fileName,
   isFew,
+  isSameDay,
   leftBehindText,
   ofText,
   outOfLabel,
@@ -93,7 +94,7 @@ export interface FinishedPanel extends ProcessStatus, ProcessProgress {
   } | null
 }
 
-const BUSY_REASON = 'Vrátiť sa dá, keď skončí to, čo práve beží.'
+export const UNDO_BUSY_REASON = 'Vrátiť sa dá, keď skončí to, čo práve beží.'
 const TAGS_ONLY_REASON = 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'
 const NOTHING_WRITTEN_REASON = 'Beh nezapísal nič, čo sa dá vrátiť.'
 
@@ -184,6 +185,14 @@ export function undoWorkRows(counts: UndoPreview['counts']): LabelledText[] {
   ]
 }
 
+/** What the dialog says while the undo has to wait for the operation that goes on. */
+export function undoWaitText(operation: ProcessOperation | null): string {
+  if (operation?.kind !== 'planning') return 'Náhľad sa načíta, keď skončí to, čo práve beží.'
+  return operation.control === 'paused'
+    ? 'Príprava plánu je pozastavená. Náhľad sa načíta, keď bude pokračovať a skončí, alebo keď ju zrušíš.'
+    : 'Náhľad sa načíta, keď skončí príprava plánu.'
+}
+
 /** What the dialog asks before an undo. */
 export function undoConfirm(mode: RunMode, counts: UndoPreview['counts']): { title: string; text: string; note: string } {
   const { videos, subtitles, deletes, restores, retainedTagWrites } = counts
@@ -248,12 +257,12 @@ function timeLine(run: ProcessRun, now: Date): string {
   }
 }
 
-function finishedStatus({ run, undo }: ProcessEntry): ProcessStatus {
+function finishedStatus({ run, undo, undoBlock }: ProcessEntry): ProcessStatus {
   // a running undo has its own card, this one still shows how the run ended
   if (undo === null || undo.kind === 'running') return runEndStatus(run)
   switch (undo.kind) {
     case 'done':
-      return !undo.isStopped && undo.problems.length === 0
+      return undoBlock === 'undone'
         ? { statusText: 'Vrátené', tone: 'muted', icon: 'undone' }
         : { statusText: 'Vrátené čiastočne', tone: 'danger', icon: 'failed' }
     case 'crashed':
@@ -272,9 +281,10 @@ function leftBehindOf(run: ProcessRun, slot: PlanSlot): string {
     case 'stopped':
       return stoppedText(run.videosFinished, run.videosTotal - run.videosFinished, slot)
     case 'done':
+      return leftBehindText(run.leftOut, run.review, slot)
+    // how many videos it got to is not on record
     case 'crashed':
     case 'interrupted':
-      return leftBehindText(run.leftOut, run.review, slot)
     case 'legacy':
       return ''
   }
@@ -391,7 +401,7 @@ function undoButtonOf({ undoBlock }: ProcessEntry, isBusy: boolean): UndoButton 
     case 'nothing':
       return { kind: 'disabled', reason: NOTHING_WRITTEN_REASON }
     case null:
-      return isBusy ? { kind: 'disabled', reason: BUSY_REASON } : { kind: 'enabled' }
+      return isBusy ? { kind: 'disabled', reason: UNDO_BUSY_REASON } : { kind: 'enabled' }
   }
 }
 
@@ -408,8 +418,8 @@ function finishedDetail({ mode, run, undo }: ProcessEntry, now: Date): string {
 function dayText(at: Date, now: Date): string {
   const time = timeText(at)
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
-  if (at.toDateString() === now.toDateString()) return `Dnes o ${time}`
-  if (at.toDateString() === yesterday.toDateString()) return `Včera o ${time}`
+  if (isSameDay(at, now)) return `Dnes o ${time}`
+  if (isSameDay(at, yesterday)) return `Včera o ${time}`
   const year = at.getFullYear() === now.getFullYear() ? '' : ` ${at.getFullYear()}`
   return `${at.getDate()}. ${at.getMonth() + 1}.${year} o ${time}`
 }

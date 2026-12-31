@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
-import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
@@ -536,7 +536,7 @@ describe('undo', () => {
     const logPath = await applyDoneLog(target)
 
     const preview = await target.previewUndo(logPath)
-    expect(preview).toMatchObject({ logPath, counts: { moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 } })
+    expect(preview).toMatchObject({ logPath, mode: 'Apply', counts: { moves: 3, videos: 3, subtitles: 0, deletes: 0, restores: 0, retainedTagWrites: 0 } })
 
     const undo = collector<UndoEvent>()
     await target.applyUndo(logPath, undo.emit)
@@ -662,6 +662,32 @@ describe('run records', () => {
     logged.mockRestore()
   })
 
+  test('a second undo does only what the first one left and then the run is undone', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    await target.previewUndo(logPath)
+    await target.applyUndo(logPath, (event) => {
+      if (event.type === 'row' && event.index === 0) target.cancelRun()
+    })
+
+    expect((await target.previewUndo(logPath)).counts).toMatchObject({ moves: 2, videos: 2 })
+    await target.applyUndo(logPath, () => undefined)
+
+    expect(await only(target)).toMatchObject({ undo: { kind: 'done', summary: { moved: 3, conflicts: 0 } }, undoBlock: 'undone' })
+    await expect(target.previewUndo(logPath)).rejects.toMatchObject({ code: 'wrong-state' })
+  })
+
+  test('an undo that found nothing to move back can be tried again', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    const library = join(dir, 'movies')
+    await rename(library, `${library}-away`)
+    await target.previewUndo(logPath)
+    await target.applyUndo(logPath, () => undefined)
+
+    expect(await only(target)).toMatchObject({ undo: { kind: 'done', summary: { moved: 0 } }, undoBlock: null })
+  })
+
   test('keeps the run being undone in the list and tells a joining page what is undone', async () => {
     const target = await session()
     const logPath = await applyDoneLog(target)
@@ -673,11 +699,13 @@ describe('run records', () => {
     await target.applyUndo(logPath, (event) => {
       if (event.type !== 'row' || event.index !== 0) return
       following = target.followRun(joined.emit)
+      target.pauseRun()
       listed = only(target)
+      void listed.finally(() => target.resumeRun())
     })
     await following
 
-    expect((await listed!).logPath).toBe(logPath)
+    expect(await listed!).toMatchObject({ logPath, undo: { kind: 'running' } })
     expect(joined.events[0]).toMatchObject({ type: 'started', mode: 'Apply', logPath, counts: { moves: 3, deletes: 0, restores: 0 } })
   })
 })
@@ -726,6 +754,21 @@ describe('pausing a plan in preparation', () => {
     await Promise.all([planning, following])
 
     expect(searched).toHaveLength(MOVIES.length)
+    expect(events.at(-1)?.type).toBe('plan')
+  })
+
+  test('pauses before the source folder is read', async () => {
+    const target = await session()
+    const events: PlanEvent[] = []
+    const planning = target.buildInboxPlan({ refresh: false }, (event) => events.push(event))
+    while (target.status().activeRun === null) await setTimeout(1)
+    target.pauseRun()
+    await setTimeout(50)
+    expect(events).toEqual([{ type: 'control', state: 'paused' }])
+
+    target.resumeRun()
+    await planning
+
     expect(events.at(-1)?.type).toBe('plan')
   })
 

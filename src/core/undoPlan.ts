@@ -1,8 +1,9 @@
 import { mkdir, rename, rm } from 'node:fs/promises'
-import { dirname, extname } from 'node:path'
+import { dirname, extname, parse } from 'node:path'
 import { isPlexmoNfoFile } from './metadata/kodiNfo.ts'
 import { moveFileNoClobber, pathExists } from './paths.ts'
 import type { PlanAction, PlanRow } from './types.ts'
+import { undoRowPath } from './undoRowPath.ts'
 
 /** One reversible step of an undo run: move a file back, delete a file the run created, or put a replaced file back from its backup. */
 export type UndoRow =
@@ -16,7 +17,8 @@ const REVERSIBLE_ACTIONS: ReadonlySet<PlanAction> = new Set(['Move', 'MoveSideca
 const CREATED_FILE_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteNfo', 'SaveArtwork'])
 const NFO_EXTENSION = '.nfo'
 
-export function buildUndoPlan(logRows: PlanRow[]): UndoRow[] {
+/** `undone` holds the keys of the steps earlier undos of this log have finished; those are left out. */
+export function buildUndoPlan(logRows: PlanRow[], undone: ReadonlySet<string>): UndoRow[] {
   const createdFiles = logRows
     .filter((row) => row.status === 'Written' && CREATED_FILE_ACTIONS.has(row.action))
     .reverse()
@@ -29,7 +31,12 @@ export function buildUndoPlan(logRows: PlanRow[]): UndoRow[] {
     .filter((row) => row.status === 'Moved' && REVERSIBLE_ACTIONS.has(row.action))
     .reverse()
     .map((row): UndoRow => ({ kind: 'move', source: row.destination, destination: row.source, status: 'Pending', reason: '' }))
-  return [...createdFiles, ...moves]
+  return [...createdFiles, ...moves].filter((row) => !undone.has(undoStepKey(row)))
+}
+
+/** Names a step of one run log, the same in every undo of it. */
+export function undoStepKey(row: UndoRow): string {
+  return `${row.kind}:${undoRowPath(row)}`
 }
 
 export function countRetainedTagWrites(logRows: PlanRow[]): number {
@@ -39,7 +46,12 @@ export function countRetainedTagWrites(logRows: PlanRow[]): number {
 export async function checkUndoRow(row: UndoRow): Promise<UndoRow> {
   switch (row.kind) {
     case 'delete':
-      if (!(await pathExists(row.path))) return { ...row, status: 'Skipped', reason: 'Súbor už neexistuje.' }
+      if (!(await pathExists(row.path))) {
+        // on a drive that is not there the file only looks deleted
+        const { root } = parse(row.path)
+        if (!(await pathExists(root))) return { ...row, status: 'Failed', reason: `Disk nie je pripojený: ${root}` }
+        return { ...row, status: 'Skipped', reason: 'Súbor už neexistuje.' }
+      }
       if (extname(row.path).toLowerCase() === NFO_EXTENSION && !isPlexmoNfoFile(row.path)) {
         return { ...row, status: 'Conflict', reason: 'Súbor nevytvoril plexmo; nezmaže sa.' }
       }
@@ -48,7 +60,7 @@ export async function checkUndoRow(row: UndoRow): Promise<UndoRow> {
       if (!(await pathExists(row.backupPath))) return { ...row, status: 'Conflict', reason: `Záloha chýba: ${row.backupPath}` }
       return row
     case 'move':
-      if (!(await pathExists(row.source))) return { ...row, status: 'Skipped', reason: 'Cieľ už neexistuje.' }
+      if (!(await pathExists(row.source))) return { ...row, status: 'Conflict', reason: 'Súbor tu už nie je alebo disk nie je pripojený.' }
       if (await pathExists(row.destination)) return { ...row, status: 'Conflict', reason: 'Pôvodná cesta už existuje.' }
       return row
   }

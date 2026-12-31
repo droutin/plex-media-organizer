@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RUN_STOPPED_REASON, runLogName } from './applyRun.ts'
 import { saveRunLog } from './csvLog.ts'
-import { listProcesses, writeRunRecord, type ActiveLogs } from './runHistory.ts'
+import { listProcesses, processDetail, writeRunRecord, writeUndoInfo, type ActiveLogs } from './runHistory.ts'
 import type { PlanRow } from './types.ts'
 
 let dir: string
@@ -56,10 +56,18 @@ describe('listProcesses', () => {
 
   test('shows a run still recorded as running as interrupted unless it is being written', async () => {
     const logPath = await logOf([row({})])
-    await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null })
+    await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null, undoneSteps: [] })
 
     expect(await listProcesses(dir, idle)).toMatchObject([{ run: { kind: 'interrupted' }, undoBlock: null }])
     expect(await listProcesses(dir, () => ({ writing: logPath, undoing: null }))).toEqual([])
+  })
+
+  test('shows an undo still recorded as running as interrupted unless it goes on', async () => {
+    const logPath = await logOf([row({})])
+    await writeUndoInfo(logPath, { undo: { kind: 'running', startedAt: runStart.startedAt }, undoneSteps: [] })
+
+    expect(await listProcesses(dir, idle)).toMatchObject([{ undo: { kind: 'interrupted' }, undoBlock: null }])
+    expect(await listProcesses(dir, () => ({ writing: null, undoing: logPath }))).toMatchObject([{ undo: { kind: 'running' } }])
   })
 
   test.each([
@@ -72,12 +80,18 @@ describe('listProcesses', () => {
   })
 })
 
+test('details a run by its finished steps and the files with a problem', async () => {
+  const logPath = await logOf([row({}), row({ action: 'WriteTags', destination: '', status: 'Failed', reason: 'zamknutý' }), row({ status: 'Skipped' })])
+
+  expect(await processDetail(logPath)).toEqual({ written: { Move: 1 }, problems: [{ file: 'a', action: 'WriteTags', reason: 'zamknutý' }] })
+})
+
 test('a record that cannot be written is only logged', async () => {
   const logPath = await logOf([row({})])
   await mkdir(logPath.replace('.csv', '.json'))
   const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
-  await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null })
+  await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null, undoneSteps: [] })
 
   expect(logged).toHaveBeenCalled()
   logged.mockRestore()

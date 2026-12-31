@@ -130,6 +130,7 @@ test.each<[string, Partial<ProcessEntry>, string]>([
   ['finished', {}, 'V zdrojovom priečinku ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
   ['was stopped', { run: STOPPED }, 'Hotových je 6 videí. Zvyšných 6 ostalo v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
   ['was undone', { undo: undone(false, []) }, ''],
+  ['was cut short', { run: { kind: 'interrupted', ...START } }, ''],
 ])('tells in the panel what stayed behind a run that %s', (_, overrides, leftBehind) => {
   expect(finishedPanel(entry(overrides), { written: {}, problems: [] }, NOW).leftBehind).toBe(leftBehind)
 })

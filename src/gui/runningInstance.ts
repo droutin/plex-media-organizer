@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { z } from 'zod'
-import { hasErrorCode, isFileExistsError } from '../core/paths.ts'
+import { hasErrorCode, isFileExistsError, retryWhileBusy } from '../core/paths.ts'
 
 const entrySchema = z.object({
   pid: z.int().positive(),
@@ -40,8 +40,6 @@ const LIMITS = {
 }
 // Starting guess: each round means another start replaced the file in between.
 const MAX_ROUNDS = 3
-// Starting guess: a reader holds the file only for a moment.
-const MAX_BUSY_TRIES = 10
 // About a minute: an unpublished url lets a later start take the claim over, so a virus scan must not end this early.
 const MAX_PUBLISH_TRIES = 1_200
 
@@ -95,19 +93,6 @@ export async function claimInstance(file: string, limits: typeof LIMITS = LIMITS
 export async function extendPresence(url: string): Promise<void> {
   const response = await callProgram(url, 'POST', '/api/presence/extend', LIMITS.statusTimeoutMs)
   if (!response.ok) throw new Error(`Bežiaci program odpovedal ${response.status}.`)
-}
-
-// Windows refuses to open or rename over a file that another start is using at that moment.
-export async function retryWhileBusy<T>(operation: () => Promise<T>, pollMs: number, maxTries = MAX_BUSY_TRIES): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await operation()
-    } catch (error) {
-      const busy = hasErrorCode(error, 'EPERM') || hasErrorCode(error, 'EBUSY')
-      if (!busy || attempt === maxTries) throw error
-      await setTimeout(pollMs)
-    }
-  }
 }
 
 /** `text` is the dead owner's file as last read, null when it is already gone. */

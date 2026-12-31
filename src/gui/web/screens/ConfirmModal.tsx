@@ -1,5 +1,5 @@
 import { Check, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '../components/Button.tsx'
 
 export interface ConfirmModalProps {
@@ -16,6 +16,15 @@ export interface ConfirmModalProps {
 /** Zrušiť leads and the named action trails, as in a macOS alert; focus starts on Zrušiť so a stray Enter never confirms. */
 export function ConfirmModal({ title, confirmLabel, confirmIcon = Check, confirmDisabled = false, children, onConfirm, onCancel }: ConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
+  // read while rendering, before Zrušiť takes the focus
+  const [opener] = useState(() => document.activeElement)
+
+  useEffect(
+    () => () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    },
+    [opener],
+  )
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {

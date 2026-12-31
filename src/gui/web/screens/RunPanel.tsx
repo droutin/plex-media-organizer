@@ -29,6 +29,7 @@ import {
   stoppingText,
   type RunStatus,
 } from '../runText.ts'
+import { UNDO_BUSY_REASON } from '../processView.ts'
 import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } from '../runView.ts'
 import type { RunControls } from '../useRun.ts'
 
@@ -38,7 +39,8 @@ export type RunPanelProps = {
   run: RunControls
   now: Date
 } & (
-  | { onUndo: (logPath: string) => void; onDone: () => void }
+  /** `onUndo` is null while another run goes on. */
+  | { onUndo: ((logPath: string) => void) | null; onDone: () => void }
   /** On the process page, where the run is steered from its card. */
   | { footer: ReactNode; onClose: () => void }
 )
@@ -201,7 +203,13 @@ export function RunPanel(props: RunPanelProps) {
     return (
       <>
         {outcome.kind === 'apply' && written.length > 0 && (
-          <Button key="undo" icon={Undo2} onClick={() => onUndo(outcome.logPath)}>
+          <Button
+            key="undo"
+            icon={Undo2}
+            disabled={onUndo === null}
+            title={onUndo === null ? UNDO_BUSY_REASON : undefined}
+            onClick={() => onUndo?.(outcome.logPath)}
+          >
             Vrátiť
           </Button>
         )}

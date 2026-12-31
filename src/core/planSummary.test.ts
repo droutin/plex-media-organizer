@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { planItem } from './testing/planItemFakes.ts'
 import { canExclude, countVideos, isVideoItem, skipExcludedItems, summarizeStatuses } from './planSummary.ts'
 import { buildPlanItems, type PlanItem } from './planItems.ts'
 import type { PlanRow } from './types.ts'
@@ -61,28 +62,10 @@ describe('skipExcludedItems', () => {
   })
 })
 
-function item(overrides: Partial<PlanItem>): PlanItem {
-  return {
-    key: 'C:\\Inbox\\a.mkv',
-    kind: 'video',
-    name: 'A (2020).mkv',
-    from: 'a.mkv',
-    folder: 'A (2020)',
-    status: 'Planned',
-    reason: '',
-    notes: [],
-    steps: [{ action: 'Move', count: 1 }],
-    episode: null,
-    title: 'a',
-    posterUrl: null,
-    ...overrides,
-  }
-}
-
 describe('canExclude', () => {
   test('offers exclusion only for an item that runs a step', () => {
-    expect(canExclude(item({}))).toBe(true)
-    expect(canExclude(item({ status: 'NeedsReview', steps: [] }))).toBe(false)
+    expect(canExclude(planItem({}))).toBe(true)
+    expect(canExclude(planItem({ status: 'NeedsReview', steps: [] }))).toBe(false)
   })
 })
 
@@ -90,10 +73,10 @@ describe('countVideos', () => {
   test('tells apart the videos a run takes, leaves out and cannot move', () => {
     const move = [{ action: 'Move' as const, count: 1 }]
     const items = [
-      item({ key: 'a', steps: move }),
-      item({ key: 'b', steps: move }),
-      item({ key: 'c', steps: [], status: 'NeedsReview' }),
-      item({ key: 'd', kind: 'folder', steps: move }),
+      planItem({ key: 'a', steps: move }),
+      planItem({ key: 'b', steps: move }),
+      planItem({ key: 'c', steps: [], status: 'NeedsReview' }),
+      planItem({ key: 'd', kind: 'folder', steps: move }),
     ]
     expect(countVideos(items, new Set(['a', 'c', 'd']))).toEqual({ videos: 3, taken: 1, leftOut: 1, review: 1 })
   })
@@ -106,6 +89,6 @@ describe('isVideoItem', () => {
     ['a folder several videos share', { kind: 'folder', steps: [{ action: 'SaveArtwork', count: 1 }] }, false],
     ['a library folder that needs review', { kind: 'other', status: 'NeedsReview', from: 'Filmy', steps: [] }, false],
   ])('tells whether %s is a video', (_case, overrides, expected) => {
-    expect(isVideoItem(item(overrides))).toBe(expected)
+    expect(isVideoItem(planItem(overrides))).toBe(expected)
   })
 })

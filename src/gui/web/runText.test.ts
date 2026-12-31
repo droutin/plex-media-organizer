@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { planItem } from '../../core/testing/planItemFakes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
 import {
@@ -39,24 +40,6 @@ import {
 } from './runText.ts'
 import { end, endStep, pictureRun, runningRun, send } from './planFixtures.ts'
 
-function item(overrides: Partial<PlanItem>): PlanItem {
-  return {
-    key: 'C:\\Inbox\\a.mkv',
-    kind: 'video',
-    name: 'A (2020).mkv',
-    from: 'a.mkv',
-    folder: 'A (2020)',
-    status: 'Planned',
-    reason: '',
-    notes: [],
-    steps: [{ action: 'Move', count: 1 }],
-    episode: null,
-    title: 'a',
-    posterUrl: null,
-    ...overrides,
-  }
-}
-
 function rowView(overrides: Partial<PlanRowView>): PlanRowView {
   return {
     action: 'Move',
@@ -73,9 +56,9 @@ function rowView(overrides: Partial<PlanRowView>): PlanRowView {
 describe('countPlannedSteps', () => {
   test('adds the steps of the items still in the run and leaves out excluded ones', () => {
     const items = [
-      item({ steps: [{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }] }),
-      item({ key: 'b', steps: [{ action: 'Move', count: 1 }, { action: 'MoveSidecar', count: 1 }] }),
-      item({ key: 'c', steps: [{ action: 'Move', count: 1 }] }),
+      planItem({ steps: [{ action: 'Move', count: 1 }, { action: 'WriteTags', count: 1 }] }),
+      planItem({ key: 'b', steps: [{ action: 'Move', count: 1 }, { action: 'MoveSidecar', count: 1 }] }),
+      planItem({ key: 'c', steps: [{ action: 'Move', count: 1 }] }),
     ]
     expect(countPlannedSteps(items, new Set(['c']))).toEqual([
       { action: 'Move', count: 2 },
@@ -87,7 +70,7 @@ describe('countPlannedSteps', () => {
 
 describe('unselectedKeys', () => {
   test('leaves out the items that run a step and are not selected', () => {
-    const items = [item({ key: 'a' }), item({ key: 'b' }), item({ key: 'c', steps: [] })]
+    const items = [planItem({ key: 'a' }), planItem({ key: 'b' }), planItem({ key: 'c', steps: [] })]
     expect([...unselectedKeys(items, new Set(['b']))]).toEqual(['a'])
     expect([...unselectedKeys(items, new Set(['a', 'b']))]).toEqual([])
   })
@@ -95,7 +78,7 @@ describe('unselectedKeys', () => {
 
 describe('isItemExcluded', () => {
   test('counts an item as excluded when its key is', () => {
-    const subject = item({ key: 'b' })
+    const subject = planItem({ key: 'b' })
     expect(isItemExcluded(subject, new Set(['a']))).toBe(false)
     expect(isItemExcluded(subject, new Set(['b']))).toBe(true)
   })
@@ -291,7 +274,7 @@ describe('run times', () => {
 })
 
 describe('confirmText', () => {
-  const video = (key: string, overrides: Partial<PlanItem> = {}) => item({ key, ...overrides })
+  const video = (key: string, overrides: Partial<PlanItem> = {}) => planItem({ key, ...overrides })
   const full = [
     { action: 'Move' as const, count: 1 },
     { action: 'MoveSidecar' as const, count: 2 },
@@ -342,14 +325,14 @@ describe('panel sentences', () => {
     ['a double episode', { episode: { ...episode, episodeEnd: 5 } }, 'The Bear, séria 3, epizóda 4 až 5'],
     ['a movie', { episode: null, folder: 'Dune (2024)' }, 'Dune (2024)'],
   ])('places %s under its title', (_case, overrides, subtitle) => {
-    expect(episodeSubtitle(item(overrides))).toBe(subtitle)
+    expect(episodeSubtitle(planItem(overrides))).toBe(subtitle)
   })
 
   test.each<[string, Partial<PlanItem>, string]>([
     ['a video that stays', { episode, steps: [], reason: 'Cieľ už existuje.' }, 'The Bear S03E04 sa nepresunie. Cieľ už existuje.'],
     ['a video with steps', { episode: null, title: 'Heat', steps: [{ action: 'Move', count: 1 }], reason: 'Titulky už existujú.' }, 'Heat: Titulky už existujú.'],
   ])('says why %s waits for a look', (_case, overrides, sentence) => {
-    expect(reviewSentence(item(overrides))).toBe(sentence)
+    expect(reviewSentence(planItem(overrides))).toBe(sentence)
   })
 
   test('counts videos for moves and tags and files for the rest', () => {
