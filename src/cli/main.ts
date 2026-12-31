@@ -193,7 +193,7 @@ async function runGui(configPath: string): Promise<void> {
   openBrowser(gui.url, process.platform, (argv) => {
     Bun.spawn(argv, { stdio: ['ignore', 'ignore', 'ignore'] })
   })
-  // First Ctrl+C stops a running apply or undo between rows and saves its log; a second one exits at once.
+  // First Ctrl+C stops an apply after the current video or an undo after the current row and saves the log; a second one exits at once.
   let interrupted = false
   process.on('SIGINT', () => {
     if (interrupted) {

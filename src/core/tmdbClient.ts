@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { z } from 'zod'
 import { yearFromDate } from './metadata/mediaMetadata.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from './tmdbSchemas.ts'
@@ -30,19 +31,26 @@ function resolveAuth(apiKey: string): TmdbAuth {
   return { queryApiKey: apiKey, headers: undefined }
 }
 
-async function fetchJson(url: string, headers: Record<string, string> | undefined): Promise<unknown> {
+interface TmdbRequestInit {
+  headers: TmdbAuth['headers']
+  signal: AbortSignal | undefined
+}
+
+async function fetchJson(url: string, init: TmdbRequestInit): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(url, { headers })
+    response = await fetch(url, init)
   } catch (error) {
+    init.signal?.throwIfAborted()
     throw new TmdbNetworkError(`TMDb požiadavka zlyhala: ${error instanceof Error ? error.message : String(error)}`)
   }
 
   if (response.status === 429) {
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await sleep(500, undefined, { signal: init.signal })
     try {
-      response = await fetch(url, { headers })
+      response = await fetch(url, init)
     } catch (error) {
+      init.signal?.throwIfAborted()
       throw new TmdbNetworkError(`TMDb požiadavka zlyhala: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
@@ -56,10 +64,10 @@ async function fetchJson(url: string, headers: Record<string, string> | undefine
 
 async function fetchParsed<T extends z.ZodType>(
   url: string,
-  headers: Record<string, string> | undefined,
+  init: TmdbRequestInit,
   schema: T,
 ): Promise<z.output<T> | null> {
-  const data = await fetchJson(url, headers)
+  const data = await fetchJson(url, init)
   if (data === null) return null
   const parsed = schema.safeParse(data)
   if (!parsed.success) {
@@ -68,8 +76,10 @@ async function fetchParsed<T extends z.ZodType>(
   return parsed.data
 }
 
-export function createTmdbClient(apiKey: string): TmdbClient {
+/** An aborted `signal` rejects the running request with its reason, not with a TmdbNetworkError. */
+export function createTmdbClient(apiKey: string, signal?: AbortSignal): TmdbClient {
   const auth = resolveAuth(apiKey)
+  const init: TmdbRequestInit = { headers: auth.headers, signal }
 
   function buildParams(extra: Record<string, string>): URLSearchParams {
     const params = new URLSearchParams(extra)
@@ -81,7 +91,7 @@ export function createTmdbClient(apiKey: string): TmdbClient {
     async searchMovie(query, year) {
       const params = buildParams({ query, language: 'en-US', include_adult: 'false' })
       if (year !== null) params.set('primary_release_year', String(year))
-      const data = (await fetchJson(`${BASE_URL}/search/movie?${params}`, auth.headers)) as
+      const data = (await fetchJson(`${BASE_URL}/search/movie?${params}`, init)) as
         | { results?: unknown[] }
         | null
       const results = data?.results ?? []
@@ -93,7 +103,7 @@ export function createTmdbClient(apiKey: string): TmdbClient {
 
     async searchTv(query) {
       const params = buildParams({ query, language: 'en-US' })
-      const data = (await fetchJson(`${BASE_URL}/search/tv?${params}`, auth.headers)) as
+      const data = (await fetchJson(`${BASE_URL}/search/tv?${params}`, init)) as
         | { results?: unknown[] }
         | null
       const results = data?.results ?? []
@@ -113,7 +123,7 @@ export function createTmdbClient(apiKey: string): TmdbClient {
         language: 'en-US',
         append_to_response: 'credits,release_dates,keywords,external_ids',
       })
-      return fetchParsed(`${BASE_URL}/movie/${movieId}?${params}`, auth.headers, TmdbMovieDetailsSchema)
+      return fetchParsed(`${BASE_URL}/movie/${movieId}?${params}`, init, TmdbMovieDetailsSchema)
     },
 
     getTvDetails(showId) {
@@ -121,12 +131,12 @@ export function createTmdbClient(apiKey: string): TmdbClient {
         language: 'en-US',
         append_to_response: 'credits,content_ratings,keywords,external_ids',
       })
-      return fetchParsed(`${BASE_URL}/tv/${showId}?${params}`, auth.headers, TmdbTvDetailsSchema)
+      return fetchParsed(`${BASE_URL}/tv/${showId}?${params}`, init, TmdbTvDetailsSchema)
     },
 
     getSeason(showId, season) {
       const params = buildParams({ language: 'en-US' })
-      return fetchParsed(`${BASE_URL}/tv/${showId}/season/${season}?${params}`, auth.headers, TmdbSeasonSchema)
+      return fetchParsed(`${BASE_URL}/tv/${showId}/season/${season}?${params}`, init, TmdbSeasonSchema)
     },
   }
 }

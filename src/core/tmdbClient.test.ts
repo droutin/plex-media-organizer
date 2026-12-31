@@ -32,6 +32,17 @@ function mockFetchCapture(status: number, body: unknown): { calls: Array<[string
 }
 
 describe('createTmdbClient', () => {
+  test('an abort ends the running request with the abort reason, not as a network failure', async () => {
+    globalThis.fetch = ((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('socket closed')))
+      })) as unknown as typeof fetch
+    const abort = new AbortController()
+    const search = createTmdbClient('test-key', abort.signal).searchMovie('Heat', 1995)
+    abort.abort()
+    await expect(search).rejects.toBe(abort.signal.reason)
+  })
+
   describe('searchMovie', () => {
     test('maps TMDb results to TmdbMovieResult with a parsed release year', async () => {
       mockFetchOnce(200, { results: [{ id: 27205, title: 'Inception', release_date: '2010-07-15' }] })

@@ -3,10 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
+import type { Checkpoint } from './runControl.ts'
 import type { UndoRow } from './undoPlan.ts'
 import { fakeCrashLog } from './testing/crashLogFakes.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo, undoRows } from './undoRun.ts'
 
+const goOn: Checkpoint = async () => 'continue'
 let dir: string
 
 beforeEach(async () => {
@@ -54,7 +56,7 @@ describe('trackedUndo', () => {
     const reported: number[] = []
     await trackedUndo('C:\logs\plex-organizer-20260101-120000-apply.csv', rows, crashLog, {
       onRow: (_row, index) => reported.push(index),
-      shouldStop: () => false,
+      checkpoint: goOn,
     })
     expect(reported).toEqual([0, 1])
     expect(crashLog.events).toEqual(['started undo Vrátiť beh 2', 'step 1', 'step 2', expect.stringMatching(/^finished /)])
@@ -69,7 +71,7 @@ describe('undoRows', () => {
 
     const results = await undoRows([deleteRow(file)], {
       onRow: (_row, index) => reported.push(index),
-      shouldStop: () => false,
+      checkpoint: goOn,
     })
 
     expect(results.map((result) => result.status)).toEqual(['Deleted'])
@@ -90,7 +92,7 @@ describe('undoRows', () => {
         reported.push([index, row.status])
         stop = true
       },
-      shouldStop: () => stop,
+      checkpoint: async () => (stop ? 'stop' : 'continue'),
     })
 
     expect(results.map((result) => result.status)).toEqual(['Deleted', 'Skipped'])

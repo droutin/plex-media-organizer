@@ -3,23 +3,25 @@ import { MODE_LABELS } from './modeLabels.ts'
 import { statusCountsText } from './planSummary.ts'
 import type { RunMode } from './types.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
+import type { Checkpoint } from './runControl.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
 
 interface UndoHooks {
   onRow: (row: UndoRow, index: number) => void
-  shouldStop: () => boolean
+  checkpoint: Checkpoint
 }
 
 export function isUndoableLog(path: string): boolean {
   return path.includes('-apply.csv') || path.includes('-tag.csv')
 }
 
-/** Undoes rows in order; once `shouldStop` is true, the current and all later rows become Skipped. */
+/** Undoes rows in order; once the checkpoint says stop, that row and all later ones become Skipped. */
 export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoRow[]> {
   const results: UndoRow[] = []
   let stopped = false
   for (const [index, row] of rows.entries()) {
-    stopped ||= hooks.shouldStop()
+    // each undo row stands alone, so the run may stop before any of them
+    stopped ||= (await hooks.checkpoint({ startsVideo: true })) === 'stop'
     const result: UndoRow = stopped
       ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }
       : await applyUndoRow(row)
@@ -40,7 +42,7 @@ export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: Cr
       crashLog.runStep(index + 1)
       hooks.onRow(row, index)
     },
-    shouldStop: hooks.shouldStop,
+    checkpoint: hooks.checkpoint,
   })
   crashLog.runFinished(statusCountsText(results))
   return results

@@ -149,6 +149,27 @@ describe('matchFilesOnTmdb', () => {
     expect(searchCalls).toBeLessThan(5)
   })
 
+  test('an abort rejects the lookup, asks TMDb for nothing more and caches nothing', async () => {
+    const files = Array.from({ length: 9 }, (_, index) =>
+      sourceFile({ fullPath: `C:\\Inbox\\Movie${index}.1999.mkv`, baseName: `Movie${index}.1999` }),
+    )
+    const abort = new AbortController()
+    const cached: string[] = []
+    let searchCalls = 0
+    const client = fakeClient({
+      searchMovie: async () => {
+        searchCalls += 1
+        abort.abort()
+        throw abort.signal.reason
+      },
+    })
+    const cache = { ...fakeCache(), set: (key: string) => void cached.push(key) }
+    const lookup = matchFilesOnTmdb(files, baseConfig(), client, cache, undefined, { refresh: false, signal: abort.signal })
+    await expect(lookup).rejects.toBe(abort.signal.reason)
+    expect(searchCalls).toBe(1)
+    expect(cached).toEqual([])
+  })
+
   test('reports progress as files are processed', async () => {
     const file = sourceFile({ fullPath: 'C:\\Inbox\\Movie.1999.mkv', baseName: 'Movie.1999' })
     const progressUpdates: Array<{ done: number; total: number }> = []

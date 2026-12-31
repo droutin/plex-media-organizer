@@ -194,8 +194,8 @@ prechod je iba lokálny, číta `.nfo` a obrázky na disku a TMDb nevolá.
 - Server počúva iba na `127.0.0.1` na náhodnom porte. Adresa s jednorazovým
   tokenom je vypísaná v konzolovom okne, bez tokenu API odmietne požiadavku.
 - Konzolové okno nechaj otvorené. GUI ukončíš tlačidlom `Ukončiť`, cez Ctrl+C
-  alebo zatvorením okna. `Ukončiť` aj prvé Ctrl+C dokončia rozpracovaný
-  riadok a zapíšu CSV log, ďalšie Ctrl+C ukončí program okamžite.
+  alebo zatvorením okna. `Ukončiť` aj prvé Ctrl+C dokončia rozpracované
+  video a zapíšu CSV log, ďalšie Ctrl+C ukončí program okamžite.
 - `plexorg menu` otvorí pôvodné textové menu. Príkazy `preview`, `apply`,
   `tag`, `undo` a `config` naďalej bežia v TUI.
 

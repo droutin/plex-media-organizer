@@ -67,7 +67,7 @@ function groupKey(row: PlanRow, videos: ReadonlySet<string>): string {
 }
 
 // Same normalization as samePath, so one key stands for every spelling of a path.
-function keyOf(path: string): string {
+export function keyOf(path: string): string {
   return stripTrailingSep(path).toLowerCase()
 }
 

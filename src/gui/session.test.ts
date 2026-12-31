@@ -540,7 +540,7 @@ describe('undo', () => {
 })
 
 describe('requestQuit', () => {
-  test('stops an apply after the current row, saves the log and disposes before it resolves', async () => {
+  test('stops an apply after the current video, saves the log and disposes before it resolves', async () => {
     const target = await session()
     await target.buildInboxPlan({ refresh: false }, () => undefined)
     let quit: Promise<void> | null = null

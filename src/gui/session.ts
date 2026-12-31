@@ -27,10 +27,12 @@ import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/
 import { buildPlanItems } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
 import { skipExcludedSources, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
+import { RunControl } from '../core/runControl.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
+import { groupRowsByVideo } from '../core/videoOrder.ts'
 import {
   toPlanRowView,
   type ApplyEvent,
@@ -81,8 +83,8 @@ type Run =
   | { kind: 'idle' }
   | { kind: 'planning'; slot: PlanSlot }
   | { kind: 'closing'; slot: PlanSlot }
-  | { kind: 'applying'; slot: PlanSlot; stopRequested: boolean }
-  | { kind: 'undoing'; stopRequested: boolean }
+  | { kind: 'applying'; slot: PlanSlot; control: RunControl }
+  | { kind: 'undoing'; control: RunControl }
 
 const PLAN_SLOTS: readonly PlanSlot[] = ['inbox', 'library']
 
@@ -199,10 +201,11 @@ export class GuiSession {
       throw new SessionError('unknown-source', `Zdroje nie sú v pláne: ${unknown.join(', ')}`)
     }
 
-    const rows = skipExcludedSources(plan.rows, new Set(excludedSources))
+    const videos = groupRowsByVideo(skipExcludedSources(plan.rows, new Set(excludedSources)))
+    const total = videos.flat().length
     const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
-    const running: Extract<Run, { kind: 'applying' }> = { kind: 'applying', slot, stopRequested: false }
-    this.setRun(running)
+    const control = new RunControl()
+    this.setRun({ kind: 'applying', slot, control })
     const send = guarded(emit)
     let writerHandedOff = false
     const { crashLog } = this.options
@@ -210,15 +213,15 @@ export class GuiSession {
     try {
       const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
       crashLog.setDir(config.logsPath)
-      crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total: rows.length, logPath: journal.path })
-      const results = await applyRows(rows, writer, {
+      crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
+      const results = await applyRows(videos, writer, {
         onStart: () => undefined,
         onActivity: () => undefined,
         onRow: (row, index) => {
           crashLog.runStep(index + 1)
-          send({ type: 'row', index, total: rows.length, row: toPlanRowView(row) })
+          send({ type: 'row', index, total, row: toPlanRowView(row) })
         },
-        shouldStop: () => running.stopRequested,
+        checkpoint: control.checkpoint,
         journal,
       })
       writerHandedOff = true
@@ -265,15 +268,15 @@ export class GuiSession {
     this.requireIdle()
     const review = this.undoReview
     if (review === null) throw this.wrongState('Nie je pripravený náhľad vrátenia.')
-    const running: Extract<Run, { kind: 'undoing' }> = { kind: 'undoing', stopRequested: false }
-    this.setRun(running)
+    const control = new RunControl()
+    this.setRun({ kind: 'undoing', control })
     const send = guarded(emit)
     const { crashLog } = this.options
     const total = review.rows.length
     try {
       const results = await trackedUndo(review.logPath, review.rows, crashLog, {
         onRow: (row, index) => send({ type: 'row', index, total, row }),
-        shouldStop: () => running.stopRequested,
+        checkpoint: control.checkpoint,
       })
       send({ type: 'done', summary: summarizeUndo(results) })
     } catch (error) {
@@ -363,7 +366,7 @@ export class GuiSession {
     switch (current.kind) {
       case 'applying':
       case 'undoing':
-        current.stopRequested = true
+        current.control.cancel()
         break
       case 'idle':
       case 'planning':

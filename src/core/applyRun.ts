@@ -5,6 +5,7 @@ import { saveRunLog, type RunJournal } from './csvLog.ts'
 import { errorMessage } from './errors.ts'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
+import type { Checkpoint } from './runControl.ts'
 import type { PlanRow, RunMode, StepActivity } from './types.ts'
 
 /** Reason set on rows a stopped run never processed. */
@@ -27,7 +28,7 @@ interface ApplyHooks {
   /** Belongs to the row of the last `onStart`. */
   onActivity: (activity: StepActivity) => void
   onRow: (row: PlanRow, index: number) => void
-  shouldStop: () => boolean
+  checkpoint: Checkpoint
   /** Gets every finished row before `onRow`, so the run log on disk is never behind the screen. */
   journal: Pick<RunJournal, 'record'>
 }
@@ -77,13 +78,14 @@ export async function loadPlan(
   return buildPlan(config, runId, timestamp, mode, { ...options, refresh })
 }
 
-/** Applies rows in order; once `shouldStop` is true, the current and all later rows become Skipped. */
-export async function applyRows(rows: PlanRow[], writer: MetadataWriter, hooks: ApplyHooks): Promise<PlanRow[]> {
+/** Applies the rows of each video in order; once the checkpoint says stop, that row and all later ones become Skipped. */
+export async function applyRows(videos: PlanRow[][], writer: MetadataWriter, hooks: ApplyHooks): Promise<PlanRow[]> {
+  const steps = videos.flatMap((rows) => rows.map((row, position) => ({ row, startsVideo: position === 0 })))
   const results: PlanRow[] = []
   let stopped = false
   let journalFailed = false
-  for (const [index, row] of rows.entries()) {
-    stopped ||= hooks.shouldStop()
+  for (const [index, { row, startsVideo }] of steps.entries()) {
+    stopped ||= (await hooks.checkpoint({ startsVideo })) === 'stop'
     if (!stopped) hooks.onStart(row, index)
     const result: PlanRow = stopped
       ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }

@@ -133,6 +133,7 @@ interface MovieGroup {
 export interface TmdbLookupOptions {
   refresh: boolean
   tmdbIds?: ReadonlyMap<string, number>
+  signal?: AbortSignal
 }
 
 interface EpisodeNeed {
@@ -224,6 +225,7 @@ export async function matchFilesOnTmdb(
     fetchFn: () => Promise<T>,
     parse: (value: unknown) => T | undefined,
   ): Promise<T | undefined> {
+    lookup.signal?.throwIfAborted()
     const cached = lookup.refresh ? undefined : parse(cache.get(key))
     if (cached !== undefined) return cached
     const fetched = await withCircuitBreaker(fetchFn)

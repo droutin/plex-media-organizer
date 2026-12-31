@@ -17,6 +17,7 @@ import {
 } from './applyRun.ts'
 import { baseConfig } from './testing/baseConfig.ts'
 import { fakeMetadataWriter, matrixFields } from './testing/metadataFakes.ts'
+import type { Checkpoint } from './runControl.ts'
 import type { PlanRow } from './types.ts'
 
 let dir: string
@@ -83,6 +84,8 @@ describe('tag guard', () => {
 })
 
 const noSteps = { onStart: () => undefined, onActivity: () => undefined }
+const goOn: Checkpoint = async () => 'continue'
+const videosOf = (...rows: PlanRow[]) => rows.map((single) => [single])
 const noJournal = { record: () => undefined }
 
 describe('applyRows', () => {
@@ -90,10 +93,10 @@ describe('applyRows', () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const recorded: string[] = []
     const reported: string[] = []
-    await applyRows([skipRow, { ...skipRow, reason: 'second' }], fakeMetadataWriter(), {
+    await applyRows(videosOf(skipRow, { ...skipRow, reason: 'second' }), fakeMetadataWriter(), {
       ...noSteps,
       onRow: (reportedRow) => reported.push(`${reportedRow.reason} after ${recorded.length}`),
-      shouldStop: () => false,
+      checkpoint: goOn,
       journal: { record: (recordedRow) => recorded.push(recordedRow.reason) },
     })
     expect(recorded).toEqual(['kept', 'second'])
@@ -103,10 +106,10 @@ describe('applyRows', () => {
   test('keeps running when the journal cannot write and reports it once', async () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const reported = spyOn(console, 'error').mockImplementation(() => undefined)
-    const results = await applyRows([skipRow, skipRow, skipRow], fakeMetadataWriter(), {
+    const results = await applyRows(videosOf(skipRow, skipRow, skipRow), fakeMetadataWriter(), {
       ...noSteps,
       onRow: () => undefined,
-      shouldStop: () => false,
+      checkpoint: goOn,
       journal: {
         record: () => {
           throw new Error('disk plný')
@@ -127,7 +130,7 @@ describe('applyRows', () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const writer = fakeMetadataWriter({ writeNfo: async () => { throw new Error('disk gone') } })
 
-    const results = await applyRows([nfoRow, skipRow], writer, { ...noSteps, onRow: () => undefined, shouldStop: () => false, journal: noJournal })
+    const results = await applyRows(videosOf(nfoRow, skipRow), writer, { ...noSteps, onRow: () => undefined, checkpoint: goOn, journal: noJournal })
 
     expect(results[0]).toEqual({ ...nfoRow, status: 'Failed', reason: 'disk gone' })
     expect(results[1]).toEqual(skipRow)
@@ -143,14 +146,14 @@ describe('applyRows', () => {
     const started: number[] = []
     let stop = false
 
-    const results = await applyRows([first, second, third], fakeMetadataWriter(), {
+    const results = await applyRows(videosOf(first, second, third), fakeMetadataWriter(), {
       ...noSteps,
       onStart: (_row, index) => started.push(index),
       onRow: (reportedRow, index) => {
         reported.push([index, reportedRow.status])
         stop = true
       },
-      shouldStop: () => stop,
+      checkpoint: async () => (stop ? 'stop' : 'continue'),
       journal: noJournal,
     })
 
@@ -163,6 +166,21 @@ describe('applyRows', () => {
 })
 
 describe('applyRows steps', () => {
+  test('tells the checkpoint which rows start a video', async () => {
+    const skipRow = row({ status: 'Skipped' })
+    const starts: boolean[] = []
+    await applyRows([[skipRow, skipRow], [skipRow]], fakeMetadataWriter(), {
+      ...noSteps,
+      onRow: () => undefined,
+      checkpoint: async ({ startsVideo }) => {
+        starts.push(startsVideo)
+        return 'continue'
+      },
+      journal: noJournal,
+    })
+    expect(starts).toEqual([true, false, true])
+  })
+
   test('announces a row before its activity and its result', async () => {
     const video = join(dir, 'movie.mkv')
     await writeFile(video, 'x')
@@ -177,11 +195,11 @@ describe('applyRows steps', () => {
       },
     })
     const events: string[] = []
-    await applyRows([tagsRow], writer, {
+    await applyRows(videosOf(tagsRow), writer, {
       onStart: (startedRow, index) => events.push(`start ${index} ${startedRow.status}`),
       onActivity: (activity) => events.push(`${activity.kind} ${activity.kind === 'rewriting' ? activity.percent : ''}`),
       onRow: (finishedRow, index) => events.push(`row ${index} ${finishedRow.status}`),
-      shouldStop: () => false,
+      checkpoint: goOn,
       journal: noJournal,
     })
     expect(events).toEqual(['start 0 Planned', 'rewriting 43', 'row 0 Written'])

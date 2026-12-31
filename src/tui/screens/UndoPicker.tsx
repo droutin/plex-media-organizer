@@ -62,7 +62,7 @@ export function UndoPicker({ logsPath, crashLog, onExit }: UndoPickerProps) {
         progress[index] = row
         setStage({ kind: 'applying', undoRows: [...progress], index: index + 1 })
       },
-      shouldStop: () => false,
+      checkpoint: async () => 'continue',
     })
     setStage({ kind: 'done', undoRows: results })
   }

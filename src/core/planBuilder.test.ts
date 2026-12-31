@@ -201,6 +201,11 @@ describe('computePlan', () => {
 })
 
 describe('scanSourceFiles', () => {
+  test('rejects with the abort reason when the scan is cancelled', async () => {
+    const signal = AbortSignal.abort()
+    await expect(scanSourceFiles(import.meta.dir, signal)).rejects.toBe(signal.reason)
+  })
+
   let dir: string
 
   beforeEach(async () => {

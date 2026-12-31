@@ -4,6 +4,7 @@ import { Box, Text } from 'ink'
 import { applyRows } from '../../core/applyRun.ts'
 import type { RunJournal } from '../../core/csvLog.ts'
 import type { MetadataWriter } from '../../core/metadata/metadataWriter.ts'
+import { groupRowsByVideo } from '../../core/videoOrder.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import type { PlanRow, StepActivity } from '../../core/types.ts'
 
@@ -21,7 +22,8 @@ interface CurrentStep {
 }
 
 export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: ApplyProgressProps) {
-  const [results, setResults] = useState<PlanRow[]>(rows)
+  const [videos] = useState(() => groupRowsByVideo(rows))
+  const [results, setResults] = useState<PlanRow[]>(() => videos.flat())
   const [currentIndex, setCurrentIndex] = useState(0)
   const [step, setStep] = useState<CurrentStep | null>(null)
 
@@ -29,8 +31,8 @@ export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: App
     let cancelled = false
 
     async function run() {
-      const next = [...rows]
-      const finished = await applyRows(rows, writer, {
+      const next = videos.flat()
+      const finished = await applyRows(videos, writer, {
         onStart: (row) => setStep({ fileName: basename(row.destination || row.source), activity: null }),
         onActivity: (activity) => setStep((current) => current && { ...current, activity }),
         onRow: (row, index) => {
@@ -39,7 +41,7 @@ export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: App
           setCurrentIndex(index + 1)
           onStep(index + 1)
         },
-        shouldStop: () => cancelled,
+        checkpoint: async () => (cancelled ? 'stop' : 'continue'),
         journal,
       })
       if (!cancelled) onFinished(finished)
