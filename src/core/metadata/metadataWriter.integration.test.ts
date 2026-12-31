@@ -9,7 +9,7 @@ import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes
 import type { MatroskaTagsPayload, StepActivity } from '../types.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { fixturePath } from './fixtures/fixtures.ts'
-import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
+import { rebuildSeekHeadInPlace, type HeaderRebuild } from './matroskaHeader.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { buildMatroskaTagsXml } from './matroskaTags.ts'
 import type { MediaMetadata } from './mediaMetadata.ts'
@@ -189,6 +189,30 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(activities.at(-1)).toEqual({ kind: 'rewriting', percent: 100 })
     expect(readMissingSeekHeadTargets(video)).toEqual([])
     expect(await firstClusterOffset(video)).not.toBe(clusterOffset)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  async function writeWithRebuild(outcome: HeaderRebuild) {
+    const video = await copyFixture('clip.mkv')
+    const activities: StepActivity[] = []
+    const failing = createMetadataWriter(config, { backupDir: join(dir, 'backup') }, () => outcome)
+    try {
+      const written = await failing.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), (activity) => activities.push(activity))
+      return { video, written, activities }
+    } finally {
+      await failing.dispose()
+    }
+  }
+
+  test('fails and leaves the file alone when the header is damaged beyond restore', async () => {
+    const { written, activities } = await writeWithRebuild({ kind: 'damaged', error: 'disk odpojený' })
+    expect(written).toEqual({ status: 'Failed', reason: expect.stringContaining('disk odpojený'), backupPath: null })
+    expect(activities).toEqual([])
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('remuxes after a failed in-place rebuild that put the old header back', async () => {
+    const { video, written } = await writeWithRebuild({ kind: 'restored', error: 'chyba zápisu' })
+    expect(written).toEqual({ status: 'Written', reason: expect.stringContaining('chyba zápisu'), backupPath: null })
+    expect(readMissingSeekHeadTargets(video)).toEqual([])
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('keeps the edited MKV and warns when the remux cannot write its output', async () => {

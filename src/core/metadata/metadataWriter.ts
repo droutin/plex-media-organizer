@@ -52,6 +52,10 @@ function written(...warnings: string[]): WriteOutcome {
   return { status: 'Written', reason: warnings.filter((warning) => warning !== '').join(' '), backupPath: null }
 }
 
+function usable(warning: string): SeekHeadResult {
+  return { kind: 'usable', warning }
+}
+
 function failed(reason: string): WriteOutcome {
   return { status: 'Failed', reason, backupPath: null }
 }
@@ -65,7 +69,14 @@ function readsAsPlexorgNfo(path: string): boolean {
   }
 }
 
-export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: string }): MetadataWriter {
+/** Whether players can read the header after tagging; `damaged` means the video itself needs a restore. */
+type SeekHeadResult = { kind: 'usable'; warning: string } | { kind: 'damaged'; error: string }
+
+export function createMetadataWriter(
+  config: ResolvedConfig,
+  run: { backupDir: string },
+  rebuildSeekHead: typeof rebuildSeekHeadInPlace = rebuildSeekHeadInPlace,
+): MetadataWriter {
   const tools = mkvToolNixPaths(config.mkvToolNixPath)
   const downloads = new Map<string, Promise<string>>()
   let workDirectory: Promise<string> | null = null
@@ -120,24 +131,26 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
   }
 
   // mkvpropedit appends what no longer fits and chains a second SeekHead, which Jellyfin's keyframe reader rejects
-  async function rebuildSeekHeadWarning(videoPath: string, onActivity: (activity: StepActivity) => void): Promise<string> {
+  async function completeSeekHead(videoPath: string, onActivity: (activity: StepActivity) => void): Promise<SeekHeadResult> {
     try {
       const missing = readMissingSeekHeadTargets(videoPath)
-      if (missing === 'unknown') return 'SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.'
-      if (missing.length === 0) return ''
-      const rebuild = rebuildSeekHeadInPlace(videoPath)
+      if (missing === 'unknown') return usable('SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.')
+      if (missing.length === 0) return usable('')
+      const rebuild = rebuildSeekHead(videoPath)
       switch (rebuild.kind) {
         case 'rebuilt':
-          return rebuild.warning
+          return usable(rebuild.warning)
         case 'damaged':
-          return `Hlavička videa je poškodená, obnov súbor z vlastnej zálohy: ${rebuild.error}`
+          return rebuild
         case 'restored':
-          return `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}. ${await remuxWarning(videoPath, onActivity)}`.trim()
+          return usable(
+            `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}. ${await remuxWarning(videoPath, onActivity)}`.trim(),
+          )
         case 'notPossible':
-          return await remuxWarning(videoPath, onActivity)
+          return usable(await remuxWarning(videoPath, onActivity))
       }
     } catch (error) {
-      return `SeekHead sa neopravil: ${errorMessage(error)}`
+      return usable(`SeekHead sa neopravil: ${errorMessage(error)}`)
     }
   }
 
@@ -154,8 +167,11 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
         await writeFile(tagsPath, payload.tagsXml, 'utf8')
         const tags = await writeTags(tools, videoPath, payload.segmentTitle, tagsPath)
         if (!tags.ok) return failed(tags.error)
-        const seekHeadWarning = await rebuildSeekHeadWarning(videoPath, onActivity)
-        return written(coverWarning, tags.warning, seekHeadWarning, await verifyTitle(videoPath, payload.segmentTitle))
+        const seekHead = await completeSeekHead(videoPath, onActivity)
+        if (seekHead.kind === 'damaged') {
+          return failed(`Hlavička videa je poškodená, obnov súbor z vlastnej zálohy: ${seekHead.error}`)
+        }
+        return written(coverWarning, tags.warning, seekHead.warning, await verifyTitle(videoPath, payload.segmentTitle))
       } catch (error) {
         return failed(`Zápis MKV tagov zlyhal: ${errorMessage(error)}`)
       }
