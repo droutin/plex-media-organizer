@@ -1,4 +1,4 @@
-import { Ban, Equal, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react'
+import { Ban, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
@@ -8,7 +8,7 @@ import { fetchPlanDetail } from '../api.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
-import { ImageCard, NfoDiff, PanelFrame, TagTable } from '../components/PlanDetailParts.tsx'
+import { ImageCard, Line, Lines, NfoDiff, PanelFrame, TagTable, usePanelClose } from '../components/PlanDetailParts.tsx'
 import { Poster } from '../components/PlanTable.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Tabs } from '../components/Tabs.tsx'
@@ -40,20 +40,9 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
   const [tab, setTab] = useState<TabId>('overview')
   const [loaded, setLoaded] = useState<{ item: PlanItem; detail: PlanItemDetail } | null>(null)
   const idBase = useId()
-  const closeRef = useRef<HTMLButtonElement>(null)
+  const closeRef = usePanelClose(props.onClose)
   const latest = useRef(props)
   latest.current = props
-
-  useEffect(() => {
-    closeRef.current?.focus()
-    function onKeyDown(event: KeyboardEvent) {
-      // a panel on a hidden page stays mounted
-      if (event.key !== 'Escape' || !closeRef.current?.checkVisibility()) return
-      if (document.querySelector('[aria-modal="true"]') === null) latest.current.onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [])
 
   useEffect(() => {
     let ignore = false
@@ -331,33 +320,6 @@ function NfoTab({ nfos }: { nfos: PlanItemDetail['nfos'] }) {
         </section>
       ))}
     </>
-  )
-}
-
-function Lines({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <p className="panel-label">{label}</p>
-      {children}
-    </div>
-  )
-}
-
-const LINE_KINDS = {
-  removed: { icon: Minus, name: 'teraz' },
-  added: { icon: Plus, name: 'bude' },
-  same: { icon: Equal, name: 'bez zmeny' },
-}
-
-function Line({ kind, text, children }: { kind: keyof typeof LINE_KINDS; text: string; children?: ReactNode }) {
-  const { icon: Icon, name } = LINE_KINDS[kind]
-  return (
-    <p className={`panel-line panel-line-${kind}`}>
-      <Icon size={12} aria-label={name} />
-      <span className="path">
-        {text} {children}
-      </span>
-    </p>
   )
 }
 

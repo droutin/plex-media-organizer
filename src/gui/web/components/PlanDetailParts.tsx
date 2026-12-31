@@ -1,5 +1,5 @@
-import { X } from 'lucide-react'
-import { useEffect, useId, useState, type ReactNode, type Ref } from 'react'
+import { Equal, Minus, Plus, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanStatus } from '../../../core/types.ts'
 import { fetchImageBlobUrl } from '../api.ts'
@@ -19,7 +19,7 @@ export interface PanelFrameProps {
   children: ReactNode
 }
 
-/** The panel beside the plan table. */
+/** The panel beside the plan table and the library. */
 export function PanelFrame({ title, subtitle, poster, onClose, closeRef, tabs, footer, children }: PanelFrameProps) {
   const titleId = useId()
   return (
@@ -42,6 +42,53 @@ export function PanelFrame({ title, subtitle, poster, onClose, closeRef, tabs, f
       <div className="panel-content">{children}</div>
       {footer !== undefined && <footer className="panel-footer">{footer}</footer>}
     </aside>
+  )
+}
+
+/** Focuses the close button when a panel opens and closes the panel on Escape; the ref goes to that button. */
+export function usePanelClose(onClose: () => void): RefObject<HTMLButtonElement | null> {
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const latest = useRef(onClose)
+  latest.current = onClose
+
+  useEffect(() => {
+    closeRef.current?.focus()
+    function onKeyDown(event: KeyboardEvent) {
+      // a panel on a hidden page stays mounted
+      if (event.key !== 'Escape' || !closeRef.current?.checkVisibility()) return
+      if (document.querySelector('[aria-modal="true"]') === null) latest.current()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  return closeRef
+}
+
+export function Lines({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="panel-label">{label}</p>
+      {children}
+    </div>
+  )
+}
+
+const LINE_KINDS = {
+  removed: { icon: Minus, name: 'teraz' },
+  added: { icon: Plus, name: 'bude' },
+  same: { icon: Equal, name: 'bez zmeny' },
+}
+
+export function Line({ kind, text, children }: { kind: keyof typeof LINE_KINDS; text: string; children?: ReactNode }) {
+  const { icon: Icon, name } = LINE_KINDS[kind]
+  return (
+    <p className={`panel-line panel-line-${kind}`}>
+      <Icon size={12} aria-label={name} />
+      <span className="path">
+        {text} {children}
+      </span>
+    </p>
   )
 }
 
