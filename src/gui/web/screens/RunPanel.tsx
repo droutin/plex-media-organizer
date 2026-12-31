@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
+import type { PlanSlot } from '../../protocol.ts'
 import { STEP_LABELS } from '../labels.ts'
 import type { CellState } from '../planView.ts'
 import type { ItemRow, RunState } from '../runState.ts'
@@ -20,6 +21,7 @@ import {
   outOfLabel,
   ranText,
   RUN_STATUS_TEXTS,
+  RUN_TITLES,
   runResult,
   runStatus,
   startedText,
@@ -31,13 +33,13 @@ import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } fr
 import type { RunControls } from '../useRun.ts'
 
 export interface RunPanelProps {
+  /** The plan the run applies; its texts say where the other videos stay. */
+  slot: PlanSlot
   run: RunControls
   now: Date
   onUndo: (logPath: string) => void
   onDone: () => void
 }
-
-const TITLE = 'Usporiadať videá'
 
 const STATUS_ICONS: Record<RunStatus, LucideIcon> = {
   running: LoaderCircle,
@@ -56,7 +58,7 @@ const STEP_ICONS: Record<CellState, LucideIcon> = {
   none: Minus,
 }
 
-export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
+export function RunPanel({ slot, run, now, onUndo, onDone }: RunPanelProps) {
   const { state, lostMessage, controlError, isEnding } = run
   const { outcome, startedAt, endedAt } = state
   // the keys keep a focused Pozastaviť from turning into Vrátiť under a key press
@@ -64,7 +66,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
   if (lostMessage !== null) {
     return (
       <PanelFrame
-        title={TITLE}
+        title={RUN_TITLES[slot]}
         footer={
           <Button kind="primary" icon={RefreshCw} onClick={run.retry}>
             Skúsiť znova
@@ -87,7 +89,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
   const subtitle =
     startedAt === null ? undefined : endedAt === null ? startedText(startedAt, now) : ranText(startedAt, endedAt, now)
   const written = PLAN_COLUMNS.filter((column) => view.written[column] > 0)
-  const announcement = outcome === null ? (step?.announcement ?? '') : runResult(outcome, 'inbox').text
+  const announcement = outcome === null ? (step?.announcement ?? '') : runResult(outcome, slot).text
   const footer =
     outcome === null ? (
       <>
@@ -116,7 +118,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
     )
 
   return (
-    <PanelFrame title={TITLE} subtitle={subtitle} footer={footer}>
+    <PanelFrame title={RUN_TITLES[slot]} subtitle={subtitle} footer={footer}>
       <div className={`panel-run panel-run-${status}`}>
         <p>
           <StatusIcon size={20} className={status === 'running' ? 'spin' : undefined} />
@@ -149,9 +151,9 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
         )
       )}
       {outcome === null ? (
-        <p className="muted small">{hintOf(state, view)}</p>
+        <p className="muted small">{hintOf(state, view, slot)}</p>
       ) : (
-        outcome.kind === 'apply' && outcome.cancelled && <p className="muted panel-keep">{stoppedText(outcome.finishedVideos, outcome.remainingVideos)}</p>
+        outcome.kind === 'apply' && outcome.cancelled && <p className="muted panel-keep">{stoppedText(outcome.finishedVideos, outcome.remainingVideos, slot)}</p>
       )}
       <Problems state={state} view={view} />
       {outcome !== null && !outcome.cancelled && (
@@ -169,7 +171,7 @@ export function RunPanel({ run, now, onUndo, onDone }: RunPanelProps) {
               </dl>
             </section>
           )}
-          <p className="muted small">{leftBehind(state)}</p>
+          <p className="muted small">{leftBehind(state, slot)}</p>
         </>
       )}
       {(outcome === null || outcome.cancelled) && view.recent.length > 0 && (
@@ -233,7 +235,7 @@ function CurrentVideo({ current }: { current: NonNullable<RunView['current']> })
   )
 }
 
-function hintOf(state: RunState, view: RunView): string {
+function hintOf(state: RunState, view: RunView, slot: PlanSlot): string {
   if (state.isFinishing) return currentStepView(state)?.label ?? ''
   switch (state.control) {
     case 'running':
@@ -241,7 +243,7 @@ function hintOf(state: RunState, view: RunView): string {
     case 'paused':
       return runStatus(state) === 'paused' ? 'Rozrobený krok sa dokončil. Ďalší začne, keď dáš Pokračovať.' : controlText(state)
     case 'cancelling':
-      return view.current === null ? controlText(state) : stoppingText(view.current.label)
+      return view.current === null ? controlText(state) : stoppingText(view.current.label, slot)
   }
 }
 
@@ -296,9 +298,9 @@ function Problems({ state, view }: { state: RunState; view: RunView }) {
   )
 }
 
-function leftBehind(state: RunState): string {
+function leftBehind(state: RunState, slot: PlanSlot): string {
   const excluded = new Set(state.excludedKeys)
   const taken = state.items.filter((item) => !isItemExcluded(item, excluded))
   const { leftOut, review } = countVideos(state.items, new Set(taken.map((item) => item.key)))
-  return leftBehindText(leftOut, review)
+  return leftBehindText(leftOut, review, slot)
 }

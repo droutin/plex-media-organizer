@@ -30,6 +30,8 @@ import {
   outcomeSentence,
   planningProgress,
   runResult,
+  runSubtitle,
+  stoppingText,
   stepText,
   stepsSentence,
   isVideoItem,
@@ -400,7 +402,7 @@ describe('panel sentences', () => {
     [0, 2, 'Hotových je 0 videí. Zvyšné 2 videá ostali v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
     [7, 5, 'Hotových je 7 videí. Zvyšných 5 ostalo v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
   ])('tells what a stopped run did with %i done and %i left', (finished, remaining, sentence) => {
-    expect(stoppedText(finished, remaining)).toBe(sentence)
+    expect(stoppedText(finished, remaining, 'inbox')).toBe(sentence)
   })
 
   test.each<[number, number, string]>([
@@ -409,6 +411,15 @@ describe('panel sentences', () => {
     [1, 1, 'V zdrojovom priečinku ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
     [5, 0, 'V zdrojovom priečinku ostalo 5 videí: 5 vynechaných.'],
   ])('tells what a finished run left behind with %i left out and %i to review', (leftOut, review, sentence) => {
-    expect(leftBehindText(leftOut, review)).toBe(sentence)
+    expect(leftBehindText(leftOut, review, 'inbox')).toBe(sentence)
+  })
+
+  test.each<[string, string, string]>([
+    ['the subtitle', runSubtitle('stopped', 'library'), 'Zápis je zastavený'],
+    ['a stopping run', stoppingText('Dune', 'library'), 'Dokončí sa ešte Dune. Ostatné videá ostanú bez zmeny a zapísané metadáta ostanú.'],
+    ['a stopped run', stoppedText(3, 1, 'library'), 'Hotové sú 3 videá. Zvyšné 1 video ostalo bez zmeny a dá sa zapísať neskôr.'],
+    ['what a finished run left', leftBehindText(1, 1, 'library'), 'Bez zmeny ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
+  ])('speaks of unchanged videos in the library, never of the source folder: %s', (_, text, sentence) => {
+    expect(text).toBe(sentence)
   })
 })

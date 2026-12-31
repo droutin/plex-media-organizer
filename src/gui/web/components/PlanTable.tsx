@@ -1,14 +1,17 @@
 import { Check, ChevronDown, ChevronRight, Film, LoaderCircle, Minus, Plus, Tv, X, type LucideIcon } from 'lucide-react'
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { CellState, PlanTableRow } from '../planView.ts'
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import type { CellState, PlanColumn, PlanTableRow } from '../planView.ts'
 import { COLUMN_LABELS, PLAN_COLUMNS } from '../runView.ts'
 import { nodeState, toggleNode, type TreeNode } from '../tree.ts'
+import { isOpenAt, useGridKeys } from '../useGridKeys.ts'
 import { Button } from './Button.tsx'
 import { Checkbox } from './Checkbox.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
 export interface PlanTableProps {
   rows: readonly PlanTableRow[]
+  /** The plan columns shown, in order. */
+  columns: readonly PlanColumn[]
   onToggleExpanded: (id: string) => void
   /** Keys of the selected leaves. */
   selected: ReadonlySet<string>
@@ -38,106 +41,46 @@ interface RowHandlers {
   open: (id: string) => void
   toggleExpanded: (id: string) => void
   toggleSelected: (id: string) => void
-  key: (id: string, event: KeyboardEvent<HTMLDivElement>) => void
+  key: (id: string, event: KeyboardEvent<HTMLElement>) => void
 }
 
 export function PlanTable(props: PlanTableProps) {
-  const { rows, selected, onSelectedChange, selectionLocked, activeId, opensDetails, label, onReset } = props
-  const grid = useRef<HTMLDivElement>(null)
+  const { rows, columns, selected, onSelectedChange, selectionLocked, activeId, opensDetails, label, onReset } = props
   const latest = useRef(props)
-  const focused = useRef<string | null>(null)
-  const [focusedId, setFocusedId] = useState<string | null>(null)
-  const tabbableId = rows.some((row) => row.id === focusedId) ? focusedId : (rows[0]?.id ?? null)
   const canSelect = rows.some((row) => row.isSelectable)
   // the title rows hold every shown leaf, those of closed rows too
   const shown = treeNode('', label, rows.filter((row) => row.depth === 0).flatMap((row) => row.leafKeys))
+  const rowOf = (id: string) => latest.current.rows.find((row) => row.id === id)!
+  const toggleSelected = (id: string) => {
+    const row = rowOf(id)
+    latest.current.onSelectedChange(toggleNode(treeNode(row.id, row.label, row.leafKeys), latest.current.selected))
+  }
+  const open = (id: string) => latest.current.onOpen(rowOf(id))
+  const toggleExpanded = (id: string) => latest.current.onToggleExpanded(id)
+  const keys = useGridKeys({
+    items: rows,
+    columns: 1,
+    onToggleExpanded: toggleExpanded,
+    onToggleSelected: (id) => {
+      if (rowOf(id).isSelectable && !latest.current.selectionLocked) toggleSelected(id)
+    },
+    onOpen: open,
+  })
 
   // one object for the life of the table, so a row redraws only when what it shows changes
-  const [handlers] = useState<RowHandlers>(() => {
-    const rowOf = (id: string) => latest.current.rows.find((row) => row.id === id)!
-    const toggleSelected = (id: string) => {
-      const row = rowOf(id)
-      latest.current.onSelectedChange(toggleNode(treeNode(row.id, row.label, row.leafKeys), latest.current.selected))
-    }
-    const focusAt = (index: number) => grid.current?.querySelectorAll<HTMLElement>('[data-row]')[index]?.focus()
-    return {
-      focus: (id) => {
-        focused.current = id
-        setFocusedId(id)
-      },
-      open: (id) => latest.current.onOpen(rowOf(id)),
-      toggleExpanded: (id) => latest.current.onToggleExpanded(id),
-      toggleSelected,
-      key: (id, event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey) return
-        // a button or box inside the row answers Space and Enter itself
-        if (event.target !== event.currentTarget && (event.key === ' ' || event.key === 'Enter')) return
-        const { rows, selectionLocked } = latest.current
-        const index = rows.findIndex((row) => row.id === id)
-        const row = rows[index]!
-        const isOpen = isOpenAt(rows, index)
-        switch (event.key) {
-          case 'ArrowUp':
-            focusAt(Math.max(index - 1, 0))
-            break
-          case 'ArrowDown':
-            focusAt(index + 1)
-            break
-          case 'Home':
-            focusAt(0)
-            break
-          case 'End':
-            focusAt(rows.length - 1)
-            break
-          case 'ArrowRight':
-            if (row.isExpandable && !isOpen) latest.current.onToggleExpanded(id)
-            break
-          case 'ArrowLeft':
-            // a row a search or filter holds open cannot close; then the key goes to the parent
-            if (row.isExpandable && isOpen) latest.current.onToggleExpanded(id)
-            else focusAt(rows.slice(0, index).findLastIndex((above) => above.depth < row.depth))
-            break
-          case ' ':
-            if (row.isSelectable && !selectionLocked) toggleSelected(id)
-            break
-          case 'Enter':
-            latest.current.onOpen(row)
-            break
-          default:
-            return
-        }
-        event.preventDefault()
-      },
-    }
-  })
+  const [handlers] = useState<RowHandlers>(() => ({ focus: keys.onFocus, key: keys.onKeyDown, open, toggleExpanded, toggleSelected }))
 
   useLayoutEffect(() => {
     latest.current = props
   })
 
-  // the focused row left the table, and the browser dropped the focus with it
-  useLayoutEffect(() => {
-    if (focused.current === null || rows.some((row) => row.id === focused.current)) return
-    if (document.activeElement !== document.body) return
-    grid.current?.querySelector<HTMLElement>('[data-row]')?.focus()
-  }, [rows])
+  const style: CSSProperties & Record<'--plan-cells' | '--plan-cell-count', string | number> = {
+    '--plan-cells': columns.map(() => '48px').join(' '),
+    '--plan-cell-count': columns.length,
+  }
 
   return (
-    <div
-      ref={grid}
-      className="plan-grid"
-      role="treegrid"
-      aria-label={label}
-      onBlur={(event) => {
-        const element = event.target
-        // a removed row blurs too; only a row that stays means the user left
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          queueMicrotask(() => {
-            if (element.isConnected) focused.current = null
-          })
-        }
-      }}
-    >
+    <div ref={keys.ref} className="plan-grid" style={style} role="treegrid" aria-label={label} onBlur={keys.onBlur}>
       <div className="plan-row plan-head" role="row">
         <span role="columnheader">
           <Checkbox
@@ -149,7 +92,7 @@ export function PlanTable(props: PlanTableProps) {
         </span>
         <span role="columnheader">Názov</span>
         <span role="columnheader">Zdroj</span>
-        {PLAN_COLUMNS.map((column) => (
+        {columns.map((column) => (
           <span key={column} role="columnheader" className="plan-cell">
             {COLUMN_LABELS[column]}
           </span>
@@ -162,6 +105,7 @@ export function PlanTable(props: PlanTableProps) {
         <Row
           key={row.id}
           row={row}
+          columns={columns}
           isOpen={isOpenAt(rows, index)}
           // a row the run writes nothing for stays unticked, though its key may be among the selected
           check={
@@ -172,7 +116,7 @@ export function PlanTable(props: PlanTableProps) {
           isLocked={selectionLocked}
           isClickable={row.isExpandable || (opensDetails && !row.isShow && row.kind !== 'season')}
           isActive={row.id === activeId}
-          isTabbable={row.id === tabbableId}
+          isTabbable={row.id === keys.tabbableId}
           handlers={handlers}
         />
       ))}
@@ -206,6 +150,7 @@ export function Poster({ url, isShow }: { url: string | null; isShow: boolean })
 
 interface RowProps {
   row: PlanTableRow
+  columns: readonly PlanColumn[]
   isOpen: boolean
   check: ReturnType<typeof nodeState>
   isLocked: boolean
@@ -215,7 +160,7 @@ interface RowProps {
   handlers: RowHandlers
 }
 
-const Row = memo(function Row({ row, isOpen, check, isLocked, isClickable, isActive, isTabbable, handlers }: RowProps) {
+const Row = memo(function Row({ row, columns, isOpen, check, isLocked, isClickable, isActive, isTabbable, handlers }: RowProps) {
   const chevron = row.isExpandable && (
     <button
       type="button"
@@ -263,7 +208,7 @@ const Row = memo(function Row({ row, isOpen, check, isLocked, isClickable, isAct
       <span role="gridcell" className="plan-source" title={row.source}>
         {row.source}
       </span>
-      {PLAN_COLUMNS.map((column) => {
+      {columns.map((column) => {
         const state = row.cells[column]
         const { icon: Icon, text } = CELL_LOOKS[state]
         return (
@@ -283,6 +228,7 @@ const Row = memo(function Row({ row, isOpen, check, isLocked, isClickable, isAct
 // the rows are made anew for every event of a run, so they are compared by value
 function isSameRow(previous: RowProps, next: RowProps): boolean {
   return (
+    previous.columns.join() === next.columns.join() &&
     previous.isOpen === next.isOpen &&
     previous.check === next.check &&
     previous.isLocked === next.isLocked &&
@@ -291,10 +237,6 @@ function isSameRow(previous: RowProps, next: RowProps): boolean {
     previous.isTabbable === next.isTabbable &&
     JSON.stringify(previous.row) === JSON.stringify(next.row)
   )
-}
-
-function isOpenAt(rows: readonly PlanTableRow[], index: number): boolean {
-  return (rows[index + 1]?.depth ?? 0) > rows[index]!.depth
 }
 
 // the selection helpers of the tree read only the leaf keys

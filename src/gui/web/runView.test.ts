@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { end, endStep, finish, pictureRun, RUN_ORDER, runningRun } from './planFixtures.ts'
-import { runView } from './runView.ts'
+import { runView, visibleColumns } from './runView.ts'
 
 describe('runView', () => {
   test('tells the progress, the video in work and the videos done last', () => {
@@ -27,5 +27,17 @@ describe('runView', () => {
     const name = 'The Mentalist (2008) E09'
     const run = endStep(pictureRun(), name, 'WriteTags', 'Failed', 'Súbor používa iný program.')
     expect(runView(end(run)).failed).toMatchObject([{ label: 'The Mentalist E09', step: 'Tagy', reason: 'Súbor používa iný program.' }])
+  })
+})
+
+describe('visibleColumns', () => {
+  const items = pictureRun().items.map((item) => ({ ...item, steps: item.steps.filter((step) => step.action === 'WriteNfo') }))
+
+  test('hides the columns no library item uses', () => {
+    expect(visibleColumns('library', items)).toEqual(['nfo'])
+  })
+
+  test('keeps every column for new videos', () => {
+    expect(visibleColumns('inbox', items)).toEqual(['move', 'sidecar', 'tags', 'nfo', 'artwork'])
   })
 })

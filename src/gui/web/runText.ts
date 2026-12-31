@@ -199,6 +199,27 @@ export const RUN_STATUS_TEXTS: Record<RunStatus, { label: string; subtitle: stri
   failed: { label: 'Hotové s chybou', subtitle: 'Usporiadanie skončilo s chybou' },
 }
 
+const LIBRARY_RUN_SUBTITLES: Record<RunStatus, string> = {
+  running: 'Zápis prebieha',
+  paused: 'Zápis je pozastavený',
+  stopping: 'Zápis sa zastavuje',
+  done: 'Zápis je hotový',
+  stopped: 'Zápis je zastavený',
+  failed: 'Zápis skončil s chybou',
+}
+
+/** The line under the page title during and after a run. */
+export function runSubtitle(status: RunStatus, slot: PlanSlot): string {
+  switch (slot) {
+    case 'inbox':
+      return RUN_STATUS_TEXTS[status].subtitle
+    case 'library':
+      return LIBRARY_RUN_SUBTITLES[status]
+  }
+}
+
+export const RUN_TITLES: Record<PlanSlot, string> = { inbox: 'Usporiadať videá', library: 'Zapísať metadáta' }
+
 export function runStatus(state: RunState): RunStatus {
   switch (runPhase(state)) {
     case 'cancelled':
@@ -418,30 +439,40 @@ export function columnCountLabel(column: PlanColumn, count: number): string {
   return column === 'move' || column === 'tags' ? videoCountLabel(count) : fileCountLabel(count)
 }
 
-export function stoppingText(video: string): string {
-  return `Dokončí sa ešte ${video}. Ostatné videá ostanú v zdrojovom priečinku.`
+export function stoppingText(video: string, slot: PlanSlot): string {
+  switch (slot) {
+    case 'inbox':
+      return `Dokončí sa ešte ${video}. Ostatné videá ostanú v zdrojovom priečinku.`
+    case 'library':
+      return `Dokončí sa ešte ${video}. Ostatné videá ostanú bez zmeny a zapísané metadáta ostanú.`
+  }
 }
 
-export function stoppedText(finished: number, remaining: number): string {
+export function stoppedText(finished: number, remaining: number, slot: PlanSlot): string {
   const verb = finished === 1 ? 'Hotové je' : isFew(finished) ? 'Hotové sú' : 'Hotových je'
   const done = `${verb} ${videoCountLabel(finished)}.`
   if (remaining === 0) return done
+  const [stayed, later] = {
+    inbox: ['v zdrojovom priečinku', 'usporiadať'],
+    library: ['bez zmeny', 'zapísať'],
+  }[slot]
   const rest =
     remaining === 1
-      ? 'Zvyšné 1 video ostalo v zdrojovom priečinku a dá sa usporiadať neskôr.'
-      : `${isFew(remaining) ? `Zvyšné ${remaining} videá ostali` : `Zvyšných ${remaining} ostalo`} v zdrojovom priečinku a dajú sa usporiadať neskôr.`
+      ? `Zvyšné 1 video ostalo ${stayed} a dá sa ${later} neskôr.`
+      : `${isFew(remaining) ? `Zvyšné ${remaining} videá ostali` : `Zvyšných ${remaining} ostalo`} ${stayed} a dajú sa ${later} neskôr.`
   return `${done} ${rest}`
 }
 
-/** What a finished run left in the source folder; empty when it left nothing. */
-export function leftBehindText(leftOut: number, review: number): string {
+/** What a finished run left as it was; empty when it left nothing. */
+export function leftBehindText(leftOut: number, review: number, slot: PlanSlot): string {
   const total = leftOut + review
   if (total === 0) return ''
   const parts = [
     ...(leftOut > 0 ? [`${counted(leftOut)} ${leftOutWord(leftOut)}`] : []),
     ...(review > 0 ? [`${counted(review)} na kontrolu`] : []),
   ]
-  return `V zdrojovom priečinku ${isFew(total) ? 'ostali' : 'ostalo'} ${videoCountLabel(total)}: ${parts.join(', ')}.`
+  const where = { inbox: 'V zdrojovom priečinku', library: 'Bez zmeny' }[slot]
+  return `${where} ${isFew(total) ? 'ostali' : 'ostalo'} ${videoCountLabel(total)}: ${parts.join(', ')}.`
 }
 
 export function fileName(path: string): string {

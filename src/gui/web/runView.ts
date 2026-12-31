@@ -1,5 +1,6 @@
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
+import type { PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS } from './labels.ts'
 import type { CellState, ItemState, PlanColumn } from './planView.ts'
 import type { ItemRow, RunState } from './runState.ts'
@@ -30,6 +31,18 @@ export const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
 
 const WRITTEN_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Moved', 'Written'])
 const RECENT_COUNT = 4
+
+/** The columns of a plan table. The library moves nothing, so there a column with no planned step is hidden. */
+export function visibleColumns(slot: PlanSlot, items: readonly PlanItem[]): readonly PlanColumn[] {
+  switch (slot) {
+    case 'inbox':
+      return PLAN_COLUMNS
+    case 'library': {
+      const used = new Set(items.flatMap((item) => item.steps.map((step) => ACTION_COLUMNS[step.action])))
+      return PLAN_COLUMNS.filter((column) => used.has(column))
+    }
+  }
+}
 
 export interface ItemProgress {
   cells: Record<PlanColumn, CellState>

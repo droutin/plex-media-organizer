@@ -6,7 +6,10 @@ type Look = { icon: LucideIcon; tone: 'accent' | 'muted' | 'success' | 'warning'
 
 const DONE: Look = { icon: CircleCheck, tone: 'success' }
 
-const LOOKS: Record<BadgeStatus | ItemState, Look> = {
+/** What a library video's nfo is: ours, someone else's, not there or broken. */
+export type NfoStatus = 'nfoOwn' | 'nfoForeign' | 'nfoMissing' | 'nfoUnreadable'
+
+const LOOKS: Record<BadgeStatus | ItemState | NfoStatus, Look> = {
   Planned: { icon: Clock, tone: 'accent' },
   Skipped: { icon: Ban, tone: 'muted' },
   NeedsReview: { icon: TriangleAlert, tone: 'warning' },
@@ -27,9 +30,13 @@ const LOOKS: Record<BadgeStatus | ItemState, Look> = {
   done: DONE,
   review: { icon: TriangleAlert, tone: 'warning' },
   failed: { icon: CircleAlert, tone: 'danger' },
+  nfoOwn: DONE,
+  nfoForeign: { icon: TriangleAlert, tone: 'warning' },
+  nfoMissing: { icon: Minus, tone: 'muted' },
+  nfoUnreadable: { icon: CircleAlert, tone: 'danger' },
 }
 
-const LABELS: Record<BadgeStatus | ItemState, string> = {
+const LABELS: Record<BadgeStatus | ItemState | NfoStatus, string> = {
   ...STATUS_LABELS,
   planned: 'Naplánované',
   unchanged: 'Bez zmeny',
@@ -39,10 +46,14 @@ const LABELS: Record<BadgeStatus | ItemState, string> = {
   done: 'Hotové',
   review: 'Na kontrolu',
   failed: 'Zlyhalo',
+  nfoOwn: 'Vlastné',
+  nfoForeign: 'Cudzie',
+  nfoMissing: 'Chýba',
+  nfoUnreadable: 'Nečitateľné',
 }
 
-/** A status of a plan or undo row, or the state of a plan item; `reason` shows on hover. */
-export function StatusBadge({ status, reason }: { status: BadgeStatus | ItemState; reason?: string }) {
+/** A status of a plan or undo row, the state of a plan item or of an nfo; `reason` shows on hover. */
+export function StatusBadge({ status, reason }: { status: BadgeStatus | ItemState | NfoStatus; reason?: string }) {
   const { icon: Icon, tone, spins } = LOOKS[status]
   return (
     <span className={`status status-${tone}`} title={reason || undefined}>

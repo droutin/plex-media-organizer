@@ -1,21 +1,21 @@
 import { Check, Search, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import type { filtersOf, PlanFilter } from '../planView.ts'
 
-export interface PlanToolbarProps {
+export interface PlanToolbarProps<Filter extends string> {
   query: string
   onQueryChange: (query: string) => void
-  filters: ReturnType<typeof filtersOf>
-  filter: PlanFilter
-  onFilterChange: (filter: PlanFilter) => void
+  filters: ReadonlyArray<{ id: Filter; label: string; count: number }>
+  filter: Filter
+  onFilterChange: (filter: Filter) => void
   /** How many videos the search and filter left, shown at the right. */
   resultText?: string
 }
 
 const TYPING_TARGETS = 'input:not([type=checkbox], [type=radio]), textarea, select, [contenteditable]'
 
-/** The search field and filters over the plan table; `/` moves to the field. */
-export function PlanToolbar({ query, onQueryChange, filters, filter, onFilterChange, resultText }: PlanToolbarProps) {
+/** The search field and filters over a table; `/` moves to the field. */
+export function PlanToolbar<Filter extends string>(props: PlanToolbarProps<Filter>) {
+  const { query, onQueryChange, filters, filter, onFilterChange, resultText } = props
   const field = useRef<HTMLInputElement>(null)
 
   useEffect(() => {

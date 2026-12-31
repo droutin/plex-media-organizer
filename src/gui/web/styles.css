@@ -1163,10 +1163,11 @@ tr.excluded .item-name {
 /* The source gives up its width first, then the table scrolls sideways. */
 .plan-row {
   display: grid;
-  grid-template-columns: 24px minmax(220px, 1fr) minmax(0, 208px) repeat(5, 48px) 116px;
+  /* the table sets one 48px track and one count for each plan column it shows */
+  grid-template-columns: 24px minmax(220px, 1fr) minmax(0, 208px) var(--plan-cells,) 116px;
   align-items: center;
   column-gap: 4px;
-  min-width: 656px;
+  min-width: calc(396px + var(--plan-cell-count) * 52px);
   height: 32px;
   padding: 0 12px;
   border-bottom: 1px solid var(--border);
