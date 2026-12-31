@@ -13,7 +13,7 @@ export type { CrashLogRun, UnfinishedRun } from './unfinishedRun.ts'
 
 /**
  * Appends errors and run milestones to `plexmo-errors.log`, synchronously, so an entry survives the
- * window closing a moment later. A run leaves a marker file until it finishes; one still there at the
+ * process being killed a moment later. A run leaves a marker file until it finishes; one still there at the
  * next start is a run that never finished. A write that fails goes to `reportWriteFailure` and never
  * throws: the log must not stop the run it describes.
  */

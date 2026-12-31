@@ -6,7 +6,8 @@ import { createCrashLog, mirrorConsole, type CrashLog } from './core/crashLog.ts
 import { errorMessage } from './core/errors.ts'
 import { showErrorDialog } from './gui/adapters/errorDialog.ts'
 import { openBrowser } from './gui/adapters/openBrowser.ts'
-import { claimInstance, extendPresence, instanceFilePath, type InstanceClaim } from './gui/runningInstance.ts'
+import { prepareLaunch } from './gui/launch.ts'
+import { instanceFilePath } from './gui/runningInstance.ts'
 import { startGuiServer } from './gui/server.ts'
 
 function defaultConfigPath(): string {
@@ -14,6 +15,7 @@ function defaultConfigPath(): string {
 }
 
 // How long the server waits for a tab after the last one was closed, or was lost without a goodbye.
+// 5 s is long enough for a page refresh; 30 min is the agreed limit for a lost tab.
 const PRESENCE_DELAYS = { closedDelayMs: 5_000, lostDelayMs: 30 * 60_000 }
 
 function openPage(url: string): void {
@@ -30,31 +32,10 @@ function openPage(url: string): void {
   }
 }
 
-// Without a claim the program may run twice, which is better than not starting at all.
-async function claimOrGoOn(configPath: string): Promise<InstanceClaim | null> {
-  try {
-    return await claimInstance(instanceFilePath(configPath))
-  } catch (error) {
-    console.warn('Nedá sa overiť, či program už beží. Spúšťam ho aj tak.', error)
-    return null
-  }
-}
-
-async function openRunning(url: string): Promise<void> {
-  try {
-    await extendPresence(url)
-  } catch (error) {
-    console.warn('Bežiacemu programu sa nepodarilo predĺžiť čakanie na stránku.', error)
-  }
-  openPage(url)
-}
-
 async function runGui(configPath: string): Promise<void> {
-  const claim = await claimOrGoOn(configPath)
-  if (claim?.kind === 'running') {
-    await openRunning(claim.url)
-    process.exit(0)
-  }
+  const launch = await prepareLaunch(instanceFilePath(configPath), { openPage, showError: showErrorDialog })
+  if (launch.kind === 'exit') process.exit(launch.code)
+  const { claim } = launch
   if (claim !== null) releaseClaim = claim.release
   const gui = await startGuiServer({ configPath, crashLog, presenceDelays: PRESENCE_DELAYS })
   try {
@@ -131,7 +112,7 @@ async function main(): Promise<void> {
     await followCrashLogTo(defaultConfigPath())
     await runGui(defaultConfigPath())
   } catch (error) {
-    console.error(errorMessage(error))
+    console.error('Program sa nepodarilo spustiť.', error)
     failAndExit('zlyhanie štartu', errorMessage(error))
   }
 }

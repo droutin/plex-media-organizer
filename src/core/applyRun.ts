@@ -69,7 +69,7 @@ export async function loadPlan(
   options: BuildPlanOptions,
   refresh: boolean,
 ): Promise<PlanRow[]> {
-  return buildPlan(config, runId, timestamp, 'Apply', { ...options, refresh })
+  return buildPlan(config, runId, timestamp, { ...options, refresh })
 }
 
 /** `stopped` is true only when the stop left rows out; a video counts when it had planned work, failed work included. */

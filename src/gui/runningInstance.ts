@@ -12,6 +12,7 @@ const entrySchema = z.object({
   id: z.string(),
   /** Null until the program's server listens. */
   url: z.url().nullable(),
+  claimedAt: z.iso.datetime(),
 })
 
 type Entry = z.infer<typeof entrySchema>
@@ -19,11 +20,25 @@ type Entry = z.infer<typeof entrySchema>
 export type InstanceClaim =
   | { kind: 'claimed'; publish: (url: string) => Promise<void>; release: () => void }
   | { kind: 'running'; url: string }
+  /** Another program holds the claim and has not published its url yet. */
+  | { kind: 'starting' }
 
-// Starting guesses: a local server answers well within a second, and publishes its url soon after it claims.
-const LIMITS = { statusTimeoutMs: 1_000, waitMs: 3_000, pollMs: 50 }
+const LIMITS = {
+  // Starting guess: a local server answers well within a second.
+  statusTimeoutMs: 1_000,
+  // Starting guess: how long unreadable content may still be in the middle of a write.
+  waitMs: 3_000,
+  // Starting guess: a slow start still publishes its url within this.
+  urlWaitMs: 30_000,
+  // Windows reuses pids, so a live pid proves nothing about an old claim.
+  claimMaxAgeMs: 5 * 60_000,
+  // Starting guess.
+  pollMs: 50,
+}
+// Starting guess: each round means another start replaced the file in between.
 const MAX_ROUNDS = 3
-const MAX_RENAMES = 10
+// Starting guess: a reader holds the file only for a moment.
+const MAX_BUSY_TRIES = 10
 
 export function instanceFilePath(configPath: string): string {
   const path = resolve(configPath)
@@ -34,18 +49,23 @@ export function instanceFilePath(configPath: string): string {
 /** Makes this program the only one for `file`, or finds the url of the one that already is. */
 export async function claimInstance(file: string, limits: typeof LIMITS = LIMITS): Promise<InstanceClaim> {
   const id = randomUUID()
-  const content = (url: string | null) => JSON.stringify({ pid: process.pid, id, url } satisfies Entry)
+  const claimedAt = new Date().toISOString()
+  const content = (url: string | null) => JSON.stringify({ pid: process.pid, id, url, claimedAt } satisfies Entry)
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     try {
-      await writeFile(file, content(null), { encoding: 'utf8', flag: 'wx' })
+      await retryWhileBusy(() => writeFile(file, content(null), { encoding: 'utf8', flag: 'wx' }), limits.pollMs)
       return {
         kind: 'claimed',
         async publish(url) {
+          const current = await readText(file, limits.pollMs)
+          if (current === null || parseEntry(current)?.id !== id) {
+            throw new Error(`Súbor ${file} už nepatrí tomuto programu.`)
+          }
           // The rename keeps a reader from seeing half of the url.
           const temporary = `${file}.${id}.tmp`
           await writeFile(temporary, content(url), 'utf8')
-          await replaceFile(temporary, file)
+          await retryWhileBusy(() => rename(temporary, file), limits.pollMs)
         },
         release: () => release(file, id),
       }
@@ -53,9 +73,12 @@ export async function claimInstance(file: string, limits: typeof LIMITS = LIMITS
       if (!isFileExistsError(error)) throw error
     }
     const owner = await inspectOwner(file, limits)
-    if (owner.kind === 'running') return owner
+    if (owner.kind !== 'dead') return owner
     // Another start may have replaced the dead program's file meanwhile.
-    if ((await readText(file)) === owner.text) await rm(file, { force: true })
+    if (owner.text !== null && (await readText(file, limits.pollMs)) === owner.text) {
+      console.warn(`Súbor po skončenom programe ${file} nahrádzam.`)
+      await retryWhileBusy(() => rm(file, { force: true }), limits.pollMs)
+    }
   }
   throw new Error(`Súbor ${file} sa nepodarilo obsadiť ani na ${MAX_ROUNDS} pokusy.`)
 }
@@ -65,14 +88,15 @@ export async function extendPresence(url: string): Promise<void> {
   if (!response.ok) throw new Error(`Bežiaci program odpovedal ${response.status}.`)
 }
 
-// Windows refuses a rename over a file that another start is reading at that moment.
-async function replaceFile(from: string, to: string): Promise<void> {
+// Windows refuses to open or rename over a file that another start is using at that moment.
+export async function retryWhileBusy<T>(operation: () => Promise<T>, pollMs: number): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await rename(from, to)
+      return await operation()
     } catch (error) {
-      if (!hasErrorCode(error, 'EPERM') || attempt === MAX_RENAMES) throw error
-      await setTimeout(LIMITS.pollMs)
+      const busy = hasErrorCode(error, 'EPERM') || hasErrorCode(error, 'EBUSY')
+      if (!busy || attempt === MAX_BUSY_TRIES) throw error
+      await setTimeout(pollMs)
     }
   }
 }
@@ -81,19 +105,25 @@ async function replaceFile(from: string, to: string): Promise<void> {
 async function inspectOwner(
   file: string,
   limits: typeof LIMITS,
-): Promise<{ kind: 'running'; url: string } | { kind: 'dead'; text: string | null }> {
-  const deadline = Date.now() + limits.waitMs
+): Promise<{ kind: 'running'; url: string } | { kind: 'starting' } | { kind: 'dead'; text: string | null }> {
+  const started = Date.now()
   for (;;) {
-    const text = await readText(file)
+    const text = await readText(file, limits.pollMs)
     if (text === null) return { kind: 'dead', text }
     const entry = parseEntry(text)
-    if (entry !== null && entry.url !== null) {
+    const waited = Date.now() - started
+    if (entry === null) {
+      // Unreadable content may be in the middle of a write.
+      if (waited >= limits.waitMs) return { kind: 'dead', text }
+    } else if (entry.url !== null) {
       return (await isServing(entry.url, limits.statusTimeoutMs))
         ? { kind: 'running', url: entry.url }
         : { kind: 'dead', text }
+    } else if (!isAlive(entry.pid) || Date.now() - Date.parse(entry.claimedAt) >= limits.claimMaxAgeMs) {
+      return { kind: 'dead', text }
+    } else if (waited >= limits.urlWaitMs) {
+      return { kind: 'starting' }
     }
-    // Unreadable content may be in the middle of a write.
-    if ((entry !== null && !isAlive(entry.pid)) || Date.now() >= deadline) return { kind: 'dead', text }
     await setTimeout(limits.pollMs)
   }
 }
@@ -117,9 +147,9 @@ function callProgram(url: string, method: string, path: string, timeoutMs: numbe
   })
 }
 
-async function readText(file: string): Promise<string | null> {
+async function readText(file: string, pollMs: number): Promise<string | null> {
   try {
-    return await readFile(file, 'utf8')
+    return await retryWhileBusy(() => readFile(file, 'utf8'), pollMs)
   } catch (error) {
     if (hasErrorCode(error, 'ENOENT')) return null
     throw error

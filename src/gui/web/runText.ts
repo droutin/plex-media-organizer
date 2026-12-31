@@ -195,7 +195,7 @@ export function undoHint(steps: Steps): string {
   return `Vrátiť beh ${undo.join(' a ')}.${tags ? ' Tagy zapísané do súborov ostanú.' : ''}`
 }
 
-/** The menu notice for a run the last session left unfinished, in local time. */
+/** The startup notice for a run the last session left unfinished, in local time. */
 export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): string {
   const at = new Date(run.startedAt)
   const time = `${at.getDate()}. ${at.getMonth() + 1}. ${at.getFullYear()} ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`

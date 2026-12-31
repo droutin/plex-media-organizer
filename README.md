@@ -209,15 +209,18 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 - Program beží bez okna terminálu. Vypne sa pár sekúnd po zatvorení poslednej
   karty alebo tlačidlom `Ukončiť`. Ak práve beží operácia, najprv dokončí
   rozpracované video a uloží CSV log, ďalšie video už nezačne. `Ukončiť` sa
-  vtedy najprv opýta.
+  vtedy najprv opýta. Prípravu plánu zruší bez otázky.
 - Ak prehliadač kartu iba uspí alebo spadne, beh sa dokončí celý. Program sa
-  vypne až po 30 minútach bez pripojenej karty.
+  vypne až po 30 minútach bez pripojenej karty. Pozastavený beh po 30 minútach
+  dokončí rozpracované video a skončí.
 - Druhé spustenie s tým istým configom otvorí stránku programu, ktorý už beží.
+  Ak sa prvý program ešte len spúšťa a neodpovie, druhý ukáže správu a skončí.
 - Keď program nevie naštartovať alebo spadne, ukáže okno s chybou a s cestou k
   logu chýb.
 - Server počúva iba na `127.0.0.1` na náhodnom porte a bez jednorazového tokenu
   z adresy API odmietne požiadavku. Adresu bežiaceho programu si pamätá súbor v
-  dočasnom priečinku používateľa, pri skončení sa zmaže.
+  dočasnom priečinku používateľa. Po normálnom skončení sa zmaže, po páde ho
+  nahradí ďalšie spustenie.
 
 ## Použitie
 

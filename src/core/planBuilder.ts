@@ -413,7 +413,6 @@ export async function buildPlan(
   config: ResolvedConfig,
   runId: string,
   timestamp: string,
-  mode: RunMode,
   options: BuildPlanOptions & { refresh: boolean },
 ): Promise<PlanRow[]> {
   const { files: allFiles, warnings } = await scanSourceFiles(config.sourcePath, options.signal)
@@ -426,14 +425,14 @@ export async function buildPlan(
   }
   return [
     ...computePlan({
-      allFiles, config, runId, timestamp, mode,
+      allFiles, config, runId, timestamp, mode: 'Apply',
       destinationExists: existsSync,
       scope: 'organize',
       tmdbMatches,
       metadataEnvironment: lookup?.metadataEnvironment,
       overwrite: 'own',
     }),
-    ...warningRows(warnings, runId, timestamp, mode),
+    ...warningRows(warnings, runId, timestamp, 'Apply'),
   ]
 }
 

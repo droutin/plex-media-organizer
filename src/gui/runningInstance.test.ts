@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { claimInstance, extendPresence, instanceFilePath } from './runningInstance.ts'
+import { claimInstance, extendPresence, instanceFilePath, retryWhileBusy } from './runningInstance.ts'
 
-const LIMITS = { statusTimeoutMs: 200, waitMs: 300, pollMs: 10 }
+const LIMITS = { statusTimeoutMs: 200, waitMs: 300, urlWaitMs: 300, claimMaxAgeMs: 60_000, pollMs: 10 }
 const TOKEN = 'secret'
 
 let dir: string
@@ -38,8 +38,8 @@ function serveProgram(): string {
   })
 }
 
-function writeEntry(entry: { pid: number; id: string; url: string | null }): Promise<void> {
-  return writeFile(file, JSON.stringify(entry), 'utf8')
+function writeEntry(entry: { pid: number; id: string; url: string | null; claimedAt?: string }): Promise<void> {
+  return writeFile(file, JSON.stringify({ claimedAt: new Date().toISOString(), ...entry }), 'utf8')
 }
 
 function deadPid(): number {
@@ -81,11 +81,33 @@ describe('claimInstance', () => {
   test.each([
     ['a corrupt file', () => writeFile(file, '{"pid":', 'utf8')],
     ['a file without a url left by a dead program', () => writeEntry({ pid: deadPid(), id: 'other', url: null })],
-    ['a live program that never publishes its url', () => writeEntry({ pid: process.pid, id: 'other', url: null })],
-  ])('replaces %s', async (_, prepare) => {
+    [
+      'a claim without a url that is too old to still be starting',
+      () => writeEntry({ pid: process.pid, id: 'other', url: null, claimedAt: new Date(Date.now() - 120_000).toISOString() }),
+    ],
+  ])('replaces %s and warns', async (_, prepare) => {
     await prepare()
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
 
     expect((await claimInstance(file, LIMITS)).kind).toBe('claimed')
+    expect(warn.mock.calls.join()).toContain(file)
+    warn.mockRestore()
+  })
+
+  test('leaves the file of a live program that has not published its url yet', async () => {
+    await writeEntry({ pid: process.pid, id: 'other', url: null })
+
+    expect(await claimInstance(file, LIMITS)).toEqual({ kind: 'starting' })
+    expect(await readFile(file, 'utf8')).toContain('other')
+  })
+
+  test("refuses to publish over another program's file", async () => {
+    const claim = await claimInstance(file, LIMITS)
+    if (claim.kind !== 'claimed') throw new Error('expected a claim')
+    await writeEntry({ pid: process.pid, id: 'other', url: null })
+
+    await expect(claim.publish(serveProgram())).rejects.toThrow('nepatrí')
+    expect(await readFile(file, 'utf8')).toContain('other')
   })
 
   test('lets one of two simultaneous starts claim and gives the other its url', async () => {
@@ -130,6 +152,28 @@ describe('claimInstance', () => {
     claim.release()
 
     expect(await readFile(file, 'utf8')).toContain('other')
+  })
+})
+
+describe('retryWhileBusy', () => {
+  const failing = (code: string, times: number) => {
+    let calls = 0
+    return async () => {
+      if (calls++ < times) throw Object.assign(new Error(code), { code })
+      return calls
+    }
+  }
+
+  test.each(['EPERM', 'EBUSY'])('tries again after %s', async (code) => {
+    expect(await retryWhileBusy(failing(code, 2), 1)).toBe(3)
+  })
+
+  test('gives up on a file that stays busy', async () => {
+    await expect(retryWhileBusy(failing('EBUSY', 100), 1)).rejects.toThrow('EBUSY')
+  })
+
+  test('fails at once on another error', async () => {
+    await expect(retryWhileBusy(failing('ENOENT', 1), 1)).rejects.toThrow('ENOENT')
   })
 })
 
