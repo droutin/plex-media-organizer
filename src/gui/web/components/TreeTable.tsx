@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { expandedDefault, nodeState, toggleNode, visibleRows, type TreeNode } from '../tree.ts'
+import { Checkbox } from './Checkbox.tsx'
 
 export interface TreeColumn {
   header: string
@@ -40,7 +41,12 @@ export function TreeTable({ nodes, selected, onSelectedChange, labelHeader, colu
             <th scope="col">
               <span className="tree-cell">
                 <span className="tree-expander-spacer" />
-                <TriStateBox node={everything} selected={selected} label="Vybrať všetko" onChange={onSelectedChange} />
+                <Checkbox
+                  state={nodeState(everything, selected)}
+                  label="Vybrať všetko"
+                  disabled={everything.leafKeys.length === 0}
+                  onToggle={() => onSelectedChange(toggleNode(everything, selected))}
+                />
                 {labelHeader}
               </span>
             </th>
@@ -91,7 +97,12 @@ export function TreeTable({ nodes, selected, onSelectedChange, labelHeader, colu
                     ) : (
                       <span className="tree-expander-spacer" />
                     )}
-                    <TriStateBox node={node} selected={selected} label={`Vybrať ${node.label}`} onChange={onSelectedChange} />
+                    <Checkbox
+                      state={nodeState(node, selected)}
+                      label={`Vybrať ${node.label}`}
+                      disabled={node.leafKeys.length === 0}
+                      onToggle={() => onSelectedChange(toggleNode(node, selected))}
+                    />
                     <span className="tree-label">
                       {isParent ? (
                         <span className="item-name">{node.label}</span>
@@ -113,35 +124,5 @@ export function TreeTable({ nodes, selected, onSelectedChange, labelHeader, colu
         </tbody>
       </table>
     </div>
-  )
-}
-
-function TriStateBox({
-  node,
-  selected,
-  label,
-  onChange,
-}: {
-  node: TreeNode
-  selected: ReadonlySet<string>
-  label: string
-  onChange: (next: Set<string>) => void
-}) {
-  const box = useRef<HTMLInputElement>(null)
-  const state = nodeState(node, selected)
-  useEffect(() => {
-    if (box.current) box.current.indeterminate = state === 'some'
-  }, [state])
-  return (
-    <input
-      type="checkbox"
-      ref={box}
-      checked={state === 'all'}
-      aria-label={label}
-      aria-checked={state === 'some' ? 'mixed' : state === 'all'}
-      disabled={node.leafKeys.length === 0}
-      onClick={(event) => event.stopPropagation()}
-      onChange={() => onChange(toggleNode(node, selected))}
-    />
   )
 }

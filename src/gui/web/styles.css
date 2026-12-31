@@ -783,10 +783,57 @@ select {
 }
 
 input[type='checkbox'] {
+  display: inline-grid;
+  flex: none;
+  place-content: center;
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--primary);
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+
+input[type='checkbox']:checked,
+input[type='checkbox']:indeterminate {
+  border-color: var(--accent);
+  background: var(--primary);
+}
+
+input[type='checkbox']:checked::after,
+input[type='checkbox']:indeterminate::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--on-primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+input[type='checkbox']:indeterminate::after {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+}
+
+input[type='checkbox']:focus-visible {
+  border: 2px solid var(--accent);
+  outline: none;
+}
+
+input[type='checkbox']:disabled {
+  border-color: var(--border);
+  background: var(--raised);
+}
+
+input[type='checkbox']:disabled::after {
+  background: var(--text-disabled);
+}
+
+.check {
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 24px;
+  height: 24px;
 }
 
 .table-wrap {
@@ -848,10 +895,6 @@ tr.excluded .item-name {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-}
-
-.tree-cell input {
-  margin-top: 2px;
 }
 
 .tree-expander,
@@ -1005,3 +1048,263 @@ tr.excluded .item-name {
 }
 
 /* Tabuľka plánu */
+
+/* The library tables keep their row height around the 24px hit area. */
+.tree-cell .check {
+  margin: -2px -4px;
+}
+
+.plan-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+}
+
+.plan-search {
+  display: flex;
+  flex: 0 1 256px;
+  align-items: center;
+  gap: 8px;
+  min-width: 160px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text-muted);
+}
+
+.plan-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.plan-search > svg {
+  flex: none;
+}
+
+.plan-search input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.plan-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.plan-search kbd {
+  font-family: var(--mono);
+}
+
+.plan-search button {
+  display: inline-grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+}
+
+.plan-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plan-chip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.plan-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--text);
+}
+
+.plan-chip svg {
+  color: var(--accent);
+}
+
+.plan-result {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Scrolls itself, under the toolbar; its parent is a column of bounded height. */
+.plan-grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+/* The source gives up its width first, then the table scrolls sideways. */
+.plan-row {
+  display: grid;
+  grid-template-columns: 24px minmax(220px, 1fr) minmax(0, 208px) repeat(5, 48px) 116px;
+  align-items: center;
+  column-gap: 4px;
+  min-width: 656px;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.plan-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-row[data-row] {
+  cursor: pointer;
+  /* a row moved to by key stays clear of the sticky header */
+  scroll-margin-top: 32px;
+}
+
+.plan-row[data-row]:hover {
+  background: var(--hover);
+}
+
+.plan-row[data-row][aria-current='true'] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.plan-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.plan-row-title {
+  height: 44px;
+}
+
+.plan-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.plan-row-season .plan-name {
+  padding-left: 16px;
+}
+
+.plan-row-item .plan-name {
+  padding-left: 40px;
+}
+
+.plan-label,
+.plan-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-row-title .plan-label,
+.plan-row-season .plan-label {
+  font-weight: 600;
+}
+
+.plan-source {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.plan-chevron {
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 16px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+}
+
+.plan-poster {
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 24px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--text-muted);
+}
+
+.plan-poster img {
+  width: 24px;
+  height: 36px;
+  object-fit: cover;
+}
+
+.plan-cell {
+  display: flex;
+  justify-content: center;
+}
+
+.plan-cell-none {
+  color: var(--text-disabled);
+}
+
+.plan-cell-running {
+  color: var(--accent);
+}
+
+.plan-cell-done {
+  color: var(--success);
+}
+
+.plan-cell-failed {
+  color: var(--danger);
+}
+
+.plan-state {
+  display: flex;
+  padding-left: 8px;
+}
+
+.plan-nothing {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}

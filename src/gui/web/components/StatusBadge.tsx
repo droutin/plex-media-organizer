@@ -1,11 +1,12 @@
-import { Ban, CircleAlert, CircleCheck, Clock, Hourglass, Minus, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Ban, CircleAlert, CircleCheck, Clock, Hourglass, LoaderCircle, Minus, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { STATUS_LABELS, type BadgeStatus } from '../labels.ts'
+import type { ItemState } from '../planView.ts'
 
-type Look = { icon: LucideIcon; tone: 'accent' | 'muted' | 'success' | 'warning' | 'danger' }
+type Look = { icon: LucideIcon; tone: 'accent' | 'muted' | 'success' | 'warning' | 'danger'; spins?: boolean }
 
 const DONE: Look = { icon: CircleCheck, tone: 'success' }
 
-const LOOKS: Record<BadgeStatus, Look> = {
+const LOOKS: Record<BadgeStatus | ItemState, Look> = {
   Planned: { icon: Clock, tone: 'accent' },
   Skipped: { icon: Ban, tone: 'muted' },
   NeedsReview: { icon: TriangleAlert, tone: 'warning' },
@@ -18,14 +19,35 @@ const LOOKS: Record<BadgeStatus, Look> = {
   Deleted: DONE,
   Restored: DONE,
   Pending: { icon: Hourglass, tone: 'muted' },
+  planned: { icon: Clock, tone: 'accent' },
+  unchanged: { icon: Minus, tone: 'muted' },
+  leftOut: { icon: Ban, tone: 'muted' },
+  waiting: { icon: Hourglass, tone: 'muted' },
+  running: { icon: LoaderCircle, tone: 'accent', spins: true },
+  done: DONE,
+  review: { icon: TriangleAlert, tone: 'warning' },
+  failed: { icon: CircleAlert, tone: 'danger' },
 }
 
-export function StatusBadge({ status }: { status: BadgeStatus }) {
-  const { icon: Icon, tone } = LOOKS[status]
+const LABELS: Record<BadgeStatus | ItemState, string> = {
+  ...STATUS_LABELS,
+  planned: 'Naplánované',
+  unchanged: 'Bez zmeny',
+  leftOut: 'Vynechané',
+  waiting: 'Čaká',
+  running: 'Prebieha',
+  done: 'Hotové',
+  review: 'Na kontrolu',
+  failed: 'Zlyhalo',
+}
+
+/** A status of a plan or undo row, or the state of a plan item; `reason` shows on hover. */
+export function StatusBadge({ status, reason }: { status: BadgeStatus | ItemState; reason?: string }) {
+  const { icon: Icon, tone, spins } = LOOKS[status]
   return (
-    <span className={`status status-${tone}`}>
-      <Icon size={16} />
-      {STATUS_LABELS[status]}
+    <span className={`status status-${tone}`} title={reason || undefined}>
+      <Icon size={16} className={spins ? 'spin' : undefined} />
+      {LABELS[status]}
     </span>
   )
 }
