@@ -9,7 +9,7 @@ export function fakeCrashLog(dir = 'C:\\nowhere'): CrashLog & { events: string[]
   const events: string[] = []
   return {
     events,
-    path: () => join(dir, 'plexorg-errors.log'),
+    path: () => join(dir, 'plexmo-errors.log'),
     setDir: (dir) => events.push(`dir ${dir}`),
     write: (level, text) => events.push(`${level} ${text}`),
     runStarted: (run) => events.push(`started ${run.kind} ${run.label} ${run.total}`),

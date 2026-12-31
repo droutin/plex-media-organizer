@@ -187,8 +187,8 @@ describe('buildMetadataRows NFO and artwork safety', () => {
     expect(row?.reason).toContain('Cudzí')
   })
 
-  test('refreshes an NFO plexorg wrote earlier', () => {
-    const row = build([movieVideo()], { existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows.find(
+  test('refreshes an NFO plexmo wrote earlier', () => {
+    const row = build([movieVideo()], { existing: [nfoPath], environment: { isPlexmoNfo: () => true } }).rows.find(
       (entry) => entry.action === 'WriteNfo',
     )
     expect(row?.status).toBe('Planned')
@@ -197,7 +197,7 @@ describe('buildMetadataRows NFO and artwork safety', () => {
 
   test('marks an NFO refresh as an overwrite and a new NFO as not', () => {
     const nfoOf = (rows: PlanRow[]) => rows.find((entry) => entry.action === 'WriteNfo')?.payload
-    const refreshed = build([movieVideo()], { existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows
+    const refreshed = build([movieVideo()], { existing: [nfoPath], environment: { isPlexmoNfo: () => true } }).rows
     expect(nfoOf(refreshed)).toMatchObject({ kind: 'nfo', overwrite: 'own' })
     expect(nfoOf(build([movieVideo()]).rows)).toMatchObject({ kind: 'nfo', overwrite: 'no' })
   })
@@ -223,7 +223,7 @@ describe('buildMetadataRows overwrite modes', () => {
   const nfoRowOf = (rows: PlanRow[]) => rows.find((entry) => entry.action === 'WriteNfo')
 
   test('fill skips an existing own nfo', () => {
-    const { rows } = build([movieVideo()], { overwrite: 'none', existing: [nfoPath], environment: { isPlexorgNfo: () => true } })
+    const { rows } = build([movieVideo()], { overwrite: 'none', existing: [nfoPath], environment: { isPlexmoNfo: () => true } })
     expect(nfoRowOf(rows)).toMatchObject({ status: 'Skipped', reason: 'Už existuje.' })
   })
 
@@ -237,7 +237,7 @@ describe('buildMetadataRows overwrite modes', () => {
   })
 
   test('own mode refreshes an own nfo and skips a foreign one', () => {
-    const own = build([movieVideo()], { overwrite: 'own', existing: [nfoPath], environment: { isPlexorgNfo: () => true } }).rows
+    const own = build([movieVideo()], { overwrite: 'own', existing: [nfoPath], environment: { isPlexmoNfo: () => true } }).rows
     const foreign = build([movieVideo()], { overwrite: 'own', existing: [nfoPath] }).rows
     expect(nfoRowOf(own)).toMatchObject({ status: 'Planned', payload: { overwrite: 'own' } })
     expect(nfoRowOf(foreign)).toMatchObject({ status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' })

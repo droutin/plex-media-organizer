@@ -29,7 +29,7 @@ const noFailure = (error: unknown) => {
 const MOVIES = ['Alien.1979.mkv', 'Heat.1995.mkv', 'Inception.2010.mkv']
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-gui-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-gui-'))
   disposed = 0
   crashLog = fakeCrashLog()
   await mkdir(join(dir, 'inbox'), { recursive: true })
@@ -475,7 +475,7 @@ describe('status', () => {
     crashLog = fakeCrashLog(logs)
     const target = await session()
     expect(target.status()).toEqual({
-      errorsLogPath: join(logs, 'plexorg-errors.log'),
+      errorsLogPath: join(logs, 'plexmo-errors.log'),
       unfinishedRun: { kind: 'run', label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
       activeRun: null,
     })
@@ -490,7 +490,7 @@ describe('status', () => {
     const target = await session()
     createCrashLog(logs, () => new Date(), noFailure).runStarted({ kind: 'run', label: 'Usporiadať', runId: 'r2', total: 1, logPath: 'y.csv' })
     expect(target.status().unfinishedRun).toBeNull()
-    expect(existsSync(join(logs, 'plexorg-unfinished-run.json'))).toBe(true)
+    expect(existsSync(join(logs, 'plexmo-unfinished-run.json'))).toBe(true)
   })
 })
 

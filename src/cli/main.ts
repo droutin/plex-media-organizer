@@ -215,7 +215,7 @@ async function waitForEnter(message: string): Promise<void> {
 }
 
 const program = new Command()
-program.name('plexorg').description('Organizér médií pre Plex')
+program.name('plexmo').description('Organizér médií pre Plex')
 // Every subcommand takes --config; its logs folder is where the crash log should go from then on.
 program.hook('preAction', async (_program, action) => {
   const { config } = action.opts<{ config?: string }>()

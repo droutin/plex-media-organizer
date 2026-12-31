@@ -24,7 +24,7 @@ import { groupRowsByVideo } from './videoOrder.ts'
 let dir: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-run-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-run-'))
 })
 
 afterEach(async () => {
@@ -64,7 +64,7 @@ describe('tag guard', () => {
   test('assertTagConfigured throws without metadata outputs', () => {
     expect(() => assertTagConfigured(baseConfig())).toThrow(TagNotConfiguredError)
     expect(() => assertTagConfigured(baseConfig({ enableOnlineLookup: true, tmdbApiKey: 'key' }))).toThrow(
-      'plexorg tag potrebuje enableOnlineLookup',
+      'plexmo tag potrebuje enableOnlineLookup',
     )
   })
 

@@ -11,7 +11,7 @@ import type { PlanRow } from './types.ts'
 let dir: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-apply-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-apply-'))
 })
 
 afterEach(async () => {

@@ -17,7 +17,7 @@ function openCache(path: string, now?: () => number): TmdbCache {
 }
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-tmdbcache-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-tmdbcache-'))
   open = []
 })
 

@@ -9,10 +9,10 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public struct PlexorgPropertyKey { public Guid fmtid; public uint pid; }
+public struct PlexmoPropertyKey { public Guid fmtid; public uint pid; }
 
 [StructLayout(LayoutKind.Explicit)]
-public struct PlexorgPropVariant {
+public struct PlexmoPropVariant {
     [FieldOffset(0)] public ushort vt;
     [FieldOffset(8)] public IntPtr pointer;
     [FieldOffset(8)] public uint uintValue;
@@ -20,15 +20,15 @@ public struct PlexorgPropVariant {
 }
 
 [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IPlexorgPropertyStore {
+public interface IPlexmoPropertyStore {
     void GetCount(out uint count);
-    void GetAt(uint index, out PlexorgPropertyKey key);
-    void GetValue(ref PlexorgPropertyKey key, out PlexorgPropVariant value);
-    void SetValue(ref PlexorgPropertyKey key, ref PlexorgPropVariant value);
+    void GetAt(uint index, out PlexmoPropertyKey key);
+    void GetValue(ref PlexmoPropertyKey key, out PlexmoPropVariant value);
+    void SetValue(ref PlexmoPropertyKey key, ref PlexmoPropVariant value);
     void Commit();
 }
 
-public static class PlexorgPropertyBridge {
+public static class PlexmoPropertyBridge {
     const int GPS_DEFAULT = 0;
     const int GPS_READWRITE = 2;
     const ushort VT_EMPTY = 0;
@@ -37,18 +37,18 @@ public static class PlexorgPropertyBridge {
     static Guid PropertyStoreId = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void SHGetPropertyStoreFromParsingName(string path, IntPtr bindContext, int flags, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPlexorgPropertyStore store);
+    static extern void SHGetPropertyStoreFromParsingName(string path, IntPtr bindContext, int flags, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPlexmoPropertyStore store);
     [DllImport("propsys.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void PSGetPropertyKeyFromName(string name, out PlexorgPropertyKey key);
+    static extern void PSGetPropertyKeyFromName(string name, out PlexmoPropertyKey key);
     [DllImport("propsys.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void PropVariantToStringAlloc(ref PlexorgPropVariant value, [MarshalAs(UnmanagedType.LPWStr)] out string text);
+    static extern void PropVariantToStringAlloc(ref PlexmoPropVariant value, [MarshalAs(UnmanagedType.LPWStr)] out string text);
     [DllImport("propsys.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void InitPropVariantFromStringAsVector(string text, out PlexorgPropVariant value);
+    static extern void InitPropVariantFromStringAsVector(string text, out PlexmoPropVariant value);
     [DllImport("ole32.dll")]
-    static extern int PropVariantClear(ref PlexorgPropVariant value);
+    static extern int PropVariantClear(ref PlexmoPropVariant value);
 
-    static PlexorgPropVariant ToPropVariant(object value) {
-        var variant = new PlexorgPropVariant();
+    static PlexmoPropVariant ToPropVariant(object value) {
+        var variant = new PlexmoPropVariant();
         var text = value as string;
         if (text != null) {
             variant.vt = VT_LPWSTR;
@@ -68,11 +68,11 @@ public static class PlexorgPropertyBridge {
     }
 
     public static void Write(string path, Dictionary<string, object> values) {
-        IPlexorgPropertyStore store;
+        IPlexmoPropertyStore store;
         SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, GPS_READWRITE, ref PropertyStoreId, out store);
         try {
             foreach (var entry in values) {
-                PlexorgPropertyKey key;
+                PlexmoPropertyKey key;
                 PSGetPropertyKeyFromName(entry.Key, out key);
                 var variant = ToPropVariant(entry.Value);
                 try { store.SetValue(ref key, ref variant); }
@@ -86,13 +86,13 @@ public static class PlexorgPropertyBridge {
 
     public static Dictionary<string, string> Read(string path, string[] names) {
         var result = new Dictionary<string, string>();
-        IPlexorgPropertyStore store;
+        IPlexmoPropertyStore store;
         SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, GPS_DEFAULT, ref PropertyStoreId, out store);
         try {
             foreach (var name in names) {
-                PlexorgPropertyKey key;
+                PlexmoPropertyKey key;
                 PSGetPropertyKeyFromName(name, out key);
-                PlexorgPropVariant variant;
+                PlexmoPropVariant variant;
                 store.GetValue(ref key, out variant);
                 try {
                     if (variant.vt != VT_EMPTY) {
@@ -125,11 +125,11 @@ while ($true) {
                 elseif ($value -is [System.Array]) { $values[$property.Name] = [string[]]$value }
                 else { $values[$property.Name] = [uint32]$value }
             }
-            [PlexorgPropertyBridge]::Write([string]$request.path, $values)
+            [PlexmoPropertyBridge]::Write([string]$request.path, $values)
             $response = @{ ok = $true }
         }
         elseif ($request.op -eq 'read') {
-            $read = [PlexorgPropertyBridge]::Read([string]$request.path, [string[]]$request.names)
+            $read = [PlexmoPropertyBridge]::Read([string]$request.path, [string[]]$request.names)
             $response = @{ ok = $true; values = $read }
         }
         else {

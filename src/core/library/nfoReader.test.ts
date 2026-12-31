@@ -7,7 +7,7 @@ import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes
 import { parseNfoContent, readNfo } from './nfoReader.ts'
 
 describe('parseNfoContent', () => {
-  test('reads tmdb id and title from a plexorg episode nfo', () => {
+  test('reads tmdb id and title from a plexmo episode nfo', () => {
     const episode = thronesEpisodeMetadata().episodes[0]
     if (!episode) throw new Error('fixture has no episode')
     const state = parseNfoContent(buildEpisodeNfo(thronesEpisodeMetadata()))
@@ -21,7 +21,7 @@ describe('parseNfoContent', () => {
     })
   })
 
-  test('reads title, year and ids from a plexorg movie nfo', () => {
+  test('reads title, year and ids from a plexmo movie nfo', () => {
     const state = parseNfoContent(buildMovieNfo(matrixMetadata()))
     expect(state).toMatchObject({ kind: 'read', own: true, title: 'The Matrix', year: 1999, ids: { tmdb: '603' } })
     expect(state.kind === 'read' && state.ids.imdb).toMatch(/^tt\d+$/)

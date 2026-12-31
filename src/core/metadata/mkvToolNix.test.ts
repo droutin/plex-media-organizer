@@ -150,7 +150,7 @@ describe.skipIf(process.platform !== 'win32')('renameWhenFree', () => {
   let waitingReports: number
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-rename-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-rename-'))
     from = join(dir, 'new.mkv')
     to = join(dir, 'video.mkv')
     waits = []

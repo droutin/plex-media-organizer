@@ -10,24 +10,27 @@ import {
 import { tmdbImageUrl } from './tmdbImages.ts'
 import { renderXmlElement, type XmlAttributes, type XmlElement } from './xml.ts'
 
-export const PLEXORG_NFO_MARKER = '<!-- plexorg -->'
+export const PLEXMO_NFO_MARKER = '<!-- plexmo -->'
+// Written before the app was renamed; libraries still hold these files, and they stay replaceable and undoable.
+const PLEXORG_NFO_MARKER = '<!-- plexorg -->'
 export const TVSHOW_NFO_FILE = 'tvshow.nfo'
 
 const NFO_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 const MARKER_SCAN_BYTES = 256
 const TMDB_RATING_MAX = 10
 
-export function isPlexorgNfoContent(content: string): boolean {
-  return content.slice(0, MARKER_SCAN_BYTES).includes(PLEXORG_NFO_MARKER)
+export function isPlexmoNfoContent(content: string): boolean {
+  const head = content.slice(0, MARKER_SCAN_BYTES)
+  return head.includes(PLEXMO_NFO_MARKER) || head.includes(PLEXORG_NFO_MARKER)
 }
 
-export function isPlexorgNfoFile(path: string): boolean {
+export function isPlexmoNfoFile(path: string): boolean {
   if (!existsSync(path)) return false
   const buffer = Buffer.alloc(MARKER_SCAN_BYTES)
   const descriptor = openSync(path, 'r')
   try {
     const bytesRead = readSync(descriptor, buffer, 0, MARKER_SCAN_BYTES, 0)
-    return isPlexorgNfoContent(buffer.subarray(0, bytesRead).toString('utf8'))
+    return isPlexmoNfoContent(buffer.subarray(0, bytesRead).toString('utf8'))
   } finally {
     closeSync(descriptor)
   }
@@ -87,7 +90,7 @@ function actors(cast: CastMember[]): XmlElement[] {
 }
 
 function nfoDocument(roots: XmlElement[]): string {
-  return [NFO_DECLARATION, PLEXORG_NFO_MARKER, ...roots.map((root) => renderXmlElement(root))].join('\n') + '\n'
+  return [NFO_DECLARATION, PLEXMO_NFO_MARKER, ...roots.map((root) => renderXmlElement(root))].join('\n') + '\n'
 }
 
 export function buildMovieNfo(movie: MovieMetadata): string {

@@ -17,7 +17,7 @@ let writer: MetadataWriter
 let fetchedUrls: string[]
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-writer-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-writer-'))
   backupDir = join(dir, 'backup')
   writer = createMetadataWriter(baseConfig({ mkvToolNixPath: join(dir, 'no-mkvtoolnix') }), { backupDir })
   fetchedUrls = []
@@ -99,7 +99,7 @@ describe('writeNfo', () => {
     expect(await readFile(outcome.backupPath ?? '', 'utf8')).toBe('scene release info')
   })
 
-  test('own mode replaces an nfo that plexorg still owns', async () => {
+  test('own mode replaces an nfo that plexmo still owns', async () => {
     const target = join(dir, 'movie.nfo')
     await writeFile(target, buildMovieNfo({ ...matrixMetadata(), title: 'Old' }), 'utf8')
     const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'own'))
@@ -107,7 +107,7 @@ describe('writeNfo', () => {
     expect(await readFile(target, 'utf8')).toContain('<title>The Matrix</title>')
   })
 
-  test('own mode leaves an nfo that plexorg stopped owning while the plan waited', async () => {
+  test('own mode leaves an nfo that plexmo stopped owning while the plan waited', async () => {
     const target = join(dir, 'movie.nfo')
     await writeFile(target, 'scene release info', 'utf8')
     const outcome = await writer.writeNfo(target, nfoPayload(buildMovieNfo(matrixMetadata()), 'own'))
@@ -153,7 +153,7 @@ describe('saveArtwork', () => {
     const target = join(dir, 'poster.jpg')
     await writeFile(target, 'old image')
     // a directory at the temp path saveNewFile writes to makes the new write fail
-    await mkdir(`${target}.plexorg-tmp`)
+    await mkdir(`${target}.plexmo-tmp`)
     const outcome = await writer.saveArtwork(target, imagePayload('https://image.tmdb.org/t/p/original/a.jpg', { overwrite: true }))
     expect(outcome).toMatchObject({ status: 'Failed', backupPath: null })
     expect(await readFile(target, 'utf8')).toBe('old image')

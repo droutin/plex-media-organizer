@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { isPlexorgNfoContent } from '../metadata/kodiNfo.ts'
+import { isPlexmoNfoContent } from '../metadata/kodiNfo.ts'
 import { yearFromDate } from '../metadata/mediaMetadata.ts'
 import { hasErrorCode } from '../paths.ts'
 import type { NfoIds, NfoState } from './libraryTypes.ts'
@@ -14,7 +14,7 @@ export function parseNfoContent(content: string): NfoState {
   if (!KODI_ROOT_PATTERN.test(content)) return { kind: 'unreadable', reason: NOT_KODI_REASON }
   return {
     kind: 'read',
-    own: isPlexorgNfoContent(content),
+    own: isPlexmoNfoContent(content),
     title: element(content, 'title'),
     year: yearOf(content),
     plot: element(content, 'plot'),

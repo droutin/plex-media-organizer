@@ -58,7 +58,7 @@ export type RunMode = 'Preview' | 'Apply' | 'Tag'
 
 export type PlanScope = 'organize' | 'tagInPlace'
 
-/** Which existing .nfo and image files a plan replaces: none, only those plexorg wrote, or all. */
+/** Which existing .nfo and image files a plan replaces: none, only those plexmo wrote, or all. */
 export type OverwriteMode = 'none' | 'own' | 'all'
 
 export interface MatroskaTagsPayload {
@@ -82,7 +82,7 @@ export interface NfoPayload {
   content: string
   videoPath: string | null
   /**
-   * What the writer may replace: `no` nothing, `own` an existing .nfo that plexorg wrote (checked again at
+   * What the writer may replace: `no` nothing, `own` an existing .nfo that plexmo wrote (checked again at
    * write time), `any` every existing .nfo. A replaced .nfo goes to the run's backup folder first.
    */
   overwrite: 'no' | 'own' | 'any'

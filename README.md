@@ -42,28 +42,28 @@ Oficiálne návody:
 
 Nástroj je predvolene **dry-run**:
 
-- `plexorg preview` nič nepresúva, len ukáže plán v TUI,
+- `plexmo preview` nič nepresúva, len ukáže plán v TUI,
 - každý beh zapíše CSV log do `logs`,
-- `plexorg apply` vyžaduje potvrdenie v TUI pred reálnym presunom,
-- existujúci súbor prepíše len so zálohou, ktorú vie `plexorg undo` vrátiť,
-- posledný aplikovaný beh sa dá vrátiť cez `plexorg undo`.
+- `plexmo apply` vyžaduje potvrdenie v TUI pred reálnym presunom,
+- existujúci súbor prepíše len so zálohou, ktorú vie `plexmo undo` vrátiť,
+- posledný aplikovaný beh sa dá vrátiť cez `plexmo undo`.
 
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
 zaručiť na 100 %, najmä pri netypických release názvoch.
 
 ## TMDb integrácia
 
-Ak súbor nemá v názve rok vydania, alebo má slovenský/český názov, `plexorg`
+Ak súbor nemá v názve rok vydania, alebo má slovenský/český názov, `plexmo`
 sa (keď je `enableOnlineLookup` zapnuté a `tmdbApiKey` vyplnený) opýta
 [TMDb](https://www.themoviedb.org/) na anglický názov, rok vydania a — pri
 seriáloch — aj anglický názov epizódy. Bez kľúča alebo pri výpadku siete sa
 nástroj spoľahlivo vráti k pôvodnému správaniu (lokálny parse z názvu
 súboru), nič sa nezablokuje. Kľúč si zadáš pri prvom spustení cez
-`plexorg config` (bezplatná registrácia na themoviedb.org).
+`plexmo config` (bezplatná registrácia na themoviedb.org).
 
 ## Metadáta do súborov
 
-Keď je TMDb zapnuté, `plexorg` zapíše k filmom a seriálom všetko, čo o nich
+Keď je TMDb zapnuté, `plexmo` zapíše k filmom a seriálom všetko, čo o nich
 TMDb vie, aby si to nemusel hľadať znova:
 
 - **tagy priamo vo videu** — Windows ich ukáže v *Properties → Details*
@@ -77,7 +77,7 @@ TMDb vie, aby si to nemusel hľadať znova:
   `<video>.jpg` a plagát série `Season 01\Season01.jpg`,
 - **obal vložený do MKV**.
 
-Zapisuje sa pri `plexorg apply` (po presune) a príkazom `plexorg tag`, ktorý
+Zapisuje sa pri `plexmo apply` (po presune) a príkazom `plexmo tag`, ktorý
 prejde už usporiadanú knižnicu (`moviesPath`, `tvShowsPath`) a nič nepresúva.
 Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 
@@ -94,7 +94,7 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 
 ### Čo treba vedieť
 
-- `plexorg undo` zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
+- `plexmo undo` zmaže vytvorené `.nfo` a obrázky a prepísané vráti zo zálohy,
   ale **tagy vo videu nevracia**.
 - Existujúci súbor sa prepíše len vtedy, keď to plán ukáže (vlastný `.nfo` pri
   doplnení metadát, všetko pri pregenerovaní). Pôvodný súbor sa vždy najprv
@@ -110,9 +110,9 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 - Viac žánrov (napr. „Action / Science Fiction“) Icaros v Details zobrazí
   oddelené bodkočiarkou.
 - Zápis do MKV nahradí **všetky** globálne tagy súboru, aj tie, ktoré
-  nezapísal `plexorg`.
+  nezapísal `plexmo`.
 - Pri MP4 sa prázdne polia nemažú — ak opravíš zlú zhodu a spustíš
-  `plexorg tag` znova, staré hodnoty v poliach, ktoré nová zhoda nemá, ostanú.
+  `plexmo tag` znova, staré hodnoty v poliach, ktoré nová zhoda nemá, ostanú.
 
 ### Nastavenia
 
@@ -126,7 +126,7 @@ Všetko sa najprv ukáže v náhľade a zapíše sa až po potvrdení.
 
 ```bash
 bun install
-bun run build   # vytvorí plexorg.exe
+bun run build   # vytvorí plexmo.exe
 ```
 
 Alebo priamo bez zostavenia:
@@ -137,8 +137,8 @@ bun run src/cli/main.ts preview
 
 ## Nastavenie
 
-Prvé spustenie `plexorg preview`/`plexorg apply` bez existujúceho
-`organizer.config.json` spustí interaktívneho sprievodcu (`plexorg config`).
+Prvé spustenie `plexmo preview`/`plexmo apply` bez existujúceho
+`organizer.config.json` spustí interaktívneho sprievodcu (`plexmo config`).
 Konfiguráciu vieš aj kedykoľvek prepísať ručne:
 
 ```json
@@ -150,7 +150,7 @@ Konfiguráciu vieš aj kedykoľvek prepísať ručne:
 }
 ```
 
-Cesty môžu byť absolútne alebo relatívne k priečinku, odkiaľ `plexorg`
+Cesty môžu byť absolútne alebo relatívne k priečinku, odkiaľ `plexmo`
 spúšťaš.
 
 Nástroj podporuje aj organizovanie na mieste. Napríklad pri samostatnej
@@ -177,7 +177,7 @@ vždy použi náhľad.
 
 ## GUI
 
-Dvojklik na `plexorg.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
+Dvojklik na `plexmo.exe` (spustenie bez argumentov) otvorí GUI v predvolenom
 prehliadači. Hneď prejde priečinky filmov, seriálov a nerozpoznaných súborov,
 aj keď práve beží iná operácia. Tento prechod je iba lokálny, číta `.nfo` a
 obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový priečinok
@@ -210,17 +210,17 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 - Konzolové okno nechaj otvorené. GUI ukončíš tlačidlom `Ukončiť`, cez Ctrl+C
   alebo zatvorením okna. `Ukončiť` aj prvé Ctrl+C dokončia rozpracované
   video a zapíšu CSV log, ďalšie Ctrl+C ukončí program okamžite.
-- `plexorg menu` otvorí pôvodné textové menu. Príkazy `preview`, `apply`,
+- `plexmo menu` otvorí pôvodné textové menu. Príkazy `preview`, `apply`,
   `tag`, `undo` a `config` naďalej bežia v TUI.
 
 ## Použitie
 
-1. `plexorg config` — uprav/vytvor `organizer.config.json` cez sprievodcu.
-2. `plexorg preview` — zobrazí plán bez presunu súborov.
+1. `plexmo config` — uprav/vytvor `organizer.config.json` cez sprievodcu.
+2. `plexmo preview` — zobrazí plán bez presunu súborov.
 3. V TUI skontroluj hlavne položky `Planned`, `NeedsReview` a `Conflict`.
-4. `plexorg apply` — zobrazí ten istý plán, po potvrdení reálne presunie
+4. `plexmo apply` — zobrazí ten istý plán, po potvrdení reálne presunie
    súbory a zapíše CSV log do `logs`.
-5. `plexorg tag` — doplní metadáta k už usporiadanej knižnici. Config musí
+5. `plexmo tag` — doplní metadáta k už usporiadanej knižnici. Config musí
    mať existujúci `sourcePath` (overuje ho načítanie configu).
 6. V Plexe spusti `Scan Library Files`.
 
@@ -274,11 +274,11 @@ titulky, ku ktorým sa nehodí žiadne video.
 
 ## Undo
 
-`plexorg undo` otvorí interaktívny výber CSV logu z priečinka `logs`, ukáže
+`plexmo undo` otvorí interaktívny výber CSV logu z priečinka `logs`, ukáže
 náhľad vrátenia a po potvrdení presuny reálne vráti. V zozname sú logy z
-`plexorg apply` aj `plexorg tag`.
+`plexmo apply` aj `plexmo tag`.
 
-Undo zmaže aj `.nfo` a obrázky, ktoré `plexorg` v danom behu vytvoril. Tagy
+Undo zmaže aj `.nfo` a obrázky, ktoré `plexmo` v danom behu vytvoril. Tagy
 zapísané do videí nevracia.
 
 Undo neprepisuje súbory. Ak pôvodná cesta už existuje, operáciu preskočí ako

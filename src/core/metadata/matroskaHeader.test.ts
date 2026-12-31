@@ -22,7 +22,7 @@ import { missingSeekHeadTargets } from './matroskaLayout.ts'
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'plexorg-header-'))
+  dir = mkdtempSync(join(tmpdir(), 'plexmo-header-'))
 })
 
 afterEach(() => {

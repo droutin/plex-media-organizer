@@ -85,7 +85,7 @@ export function createGuiFetchHandler(
   // client can spoof Host, then the token is the only barrier.
   function isAllowed(request: Request): boolean {
     const host = request.headers.get('host')
-    const token = request.headers.get('x-plexorg-token')
+    const token = request.headers.get('x-plexmo-token')
     return host !== null && allowedHosts.includes(host) && token !== null && tokensEqual(token, guard.token)
   }
 

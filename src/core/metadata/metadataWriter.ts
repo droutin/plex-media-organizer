@@ -14,7 +14,7 @@ import type {
   StepActivity,
 } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
-import { isPlexorgNfoFile } from './kodiNfo.ts'
+import { isPlexmoNfoFile } from './kodiNfo.ts'
 import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { embedCover, mkvToolNixPaths, remuxMatroska, writeTags } from './mkvToolNix.ts'
@@ -61,9 +61,9 @@ function failed(reason: string): WriteOutcome {
 }
 
 // an existing file that cannot be read is treated as foreign
-function readsAsPlexorgNfo(path: string): boolean {
+function readsAsPlexmoNfo(path: string): boolean {
   try {
-    return isPlexorgNfoFile(path)
+    return isPlexmoNfoFile(path)
   } catch {
     return false
   }
@@ -84,7 +84,7 @@ export function createMetadataWriter(
   let fileCounter = 0
 
   function getWorkDirectory(): Promise<string> {
-    workDirectory ??= mkdtemp(join(tmpdir(), 'plexorg-metadata-'))
+    workDirectory ??= mkdtemp(join(tmpdir(), 'plexmo-metadata-'))
     return workDirectory
   }
 
@@ -194,9 +194,9 @@ export function createMetadataWriter(
         }
         switch (payload.overwrite) {
           case 'no':
-            return readsAsPlexorgNfo(nfoPath) ? EXISTING_TARGET_OUTCOME : FOREIGN_NFO_OUTCOME
+            return readsAsPlexmoNfo(nfoPath) ? EXISTING_TARGET_OUTCOME : FOREIGN_NFO_OUTCOME
           case 'own':
-            if (!readsAsPlexorgNfo(nfoPath)) return FOREIGN_NFO_OUTCOME
+            if (!readsAsPlexmoNfo(nfoPath)) return FOREIGN_NFO_OUTCOME
             break
           case 'any':
             break

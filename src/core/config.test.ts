@@ -8,7 +8,7 @@ import { baseConfig } from './testing/baseConfig.ts'
 let dir: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-config-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-config-'))
   await mkdir(join(dir, 'inbox'), { recursive: true })
 })
 

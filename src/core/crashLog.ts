@@ -4,15 +4,15 @@ import { formatWithOptions } from 'node:util'
 import { ensureDirectory, hasErrorCode } from './paths.ts'
 import { unfinishedRunSchema, type CrashLogRun, type UnfinishedRun } from './unfinishedRun.ts'
 
-export const CRASH_LOG_FILE = 'plexorg-errors.log'
-const UNFINISHED_RUN_FILE = 'plexorg-unfinished-run.json'
+export const CRASH_LOG_FILE = 'plexmo-errors.log'
+const UNFINISHED_RUN_FILE = 'plexmo-unfinished-run.json'
 
 export type CrashLogLevel = 'ERROR' | 'WARN' | 'INFO'
 
 export type { CrashLogRun, UnfinishedRun } from './unfinishedRun.ts'
 
 /**
- * Appends errors and run milestones to `plexorg-errors.log`, synchronously, so an entry survives the
+ * Appends errors and run milestones to `plexmo-errors.log`, synchronously, so an entry survives the
  * window closing a moment later. A run leaves a marker file until it finishes; one still there at the
  * next start is a run that never finished. A write that fails goes to `reportWriteFailure` and never
  * throws: the log must not stop the run it describes.

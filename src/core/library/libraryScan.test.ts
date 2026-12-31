@@ -10,7 +10,7 @@ const SHOW_NFO = '<tvshow><title>Hra o trony</title><year>2011</year></tvshow>'
 let root: string
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'plexorg-library-'))
+  root = await mkdtemp(join(tmpdir(), 'plexmo-library-'))
 })
 
 afterEach(async () => {

@@ -209,15 +209,15 @@ describe('unfinishedRunText', () => {
   const startedAt = new Date(2026, 10, 9, 18, 30).toISOString()
   test('says which run did not finish, where its log is and where the errors are', () => {
     const run = { kind: 'run' as const, label: 'Usporiadať', runId: 'r1', total: 743, logPath: 'D:\\logs\\a.csv', startedAt }
-    expect(unfinishedRunText(run, 'D:\\logs\\plexorg-errors.log')).toBe(
-      'Beh Usporiadať z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a.csv a dajú sa vrátiť cez Vrátiť beh. Podrobnosti sú v D:\\logs\\plexorg-errors.log.',
+    expect(unfinishedRunText(run, 'D:\\logs\\plexmo-errors.log')).toBe(
+      'Beh Usporiadať z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a.csv a dajú sa vrátiť cez Vrátiť beh. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
     )
   })
 
   test('does not offer to undo again an undo that did not finish', () => {
     const run = { kind: 'undo' as const, label: 'Vrátiť beh', runId: 'r1', total: 60, logPath: 'D:\\logs\\a.csv', startedAt }
-    expect(unfinishedRunText(run, 'D:\\logs\\plexorg-errors.log')).toBe(
-      'Vrátenie behu z logu D:\\logs\\a.csv začaté 9. 11. 2026 18:30 nedobehlo. Časť súborov už môže byť vrátená, pred ďalším pokusom skontroluj knižnicu. Podrobnosti sú v D:\\logs\\plexorg-errors.log.',
+    expect(unfinishedRunText(run, 'D:\\logs\\plexmo-errors.log')).toBe(
+      'Vrátenie behu z logu D:\\logs\\a.csv začaté 9. 11. 2026 18:30 nedobehlo. Časť súborov už môže byť vrátená, pred ďalším pokusom skontroluj knižnicu. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
     )
   })
 })

@@ -19,6 +19,6 @@ describe('detectMetadataEnvironment', () => {
     const environment = await detectMetadataEnvironment(baseConfig({ mkvToolNixPath: 'C:\\definitely\\not\\here' }))
     expect(environment.mkvToolNixAvailable).toBe(false)
     expect(environment.isMoovBeforeMdat('C:\\definitely\\not\\here.mp4')).toBe(false)
-    expect(environment.isPlexorgNfo('C:\\definitely\\not\\here.nfo')).toBe(false)
+    expect(environment.isPlexmoNfo('C:\\definitely\\not\\here.nfo')).toBe(false)
   })
 })

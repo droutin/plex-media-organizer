@@ -1,6 +1,6 @@
 export type NfoIds = { tmdb?: string; tvdb?: string; imdb?: string }
 
-/** What a local .nfo file held: absent, not usable as Kodi metadata, or read (`own` = written by plexorg). */
+/** What a local .nfo file held: absent, not usable as Kodi metadata, or read (`own` = written by plexmo). */
 export type NfoState =
   | { kind: 'missing' }
   | { kind: 'unreadable'; reason: string }

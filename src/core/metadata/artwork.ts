@@ -17,7 +17,7 @@ const FANART_FILE = 'fanart.jpg'
 const FOLDER_FILE = 'folder.jpg'
 export const FOLDER_ART_FILES = [POSTER_FILE, FANART_FILE, FOLDER_FILE] as const
 const SPECIALS_SEASON = 0
-const TEMPORARY_SUFFIX = '.plexorg-tmp'
+const TEMPORARY_SUFFIX = '.plexmo-tmp'
 
 export class ArtworkExistsError extends Error {
   constructor(message: string) {

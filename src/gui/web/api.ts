@@ -163,7 +163,7 @@ async function* readUntilCut<E>(body: ReadableStream<Uint8Array>, schema: z.ZodT
 }
 
 async function request(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<Response> {
-  const headers: Record<string, string> = { 'X-Plexorg-Token': token ?? '' }
+  const headers: Record<string, string> = { 'X-Plexmo-Token': token ?? '' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let response: Response
   try {

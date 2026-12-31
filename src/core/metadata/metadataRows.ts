@@ -141,14 +141,14 @@ function nfoDraft(
     input.plannedTargets.add(key)
     return { ...base, status: 'Planned', reason: 'Kodi/Plex NFO.' }
   }
-  const isOwn = input.environment.isPlexorgNfo(nfoPath)
+  const isOwn = input.environment.isPlexmoNfo(nfoPath)
   switch (mode) {
     case 'none':
       return { ...base, status: 'Skipped', reason: 'Už existuje.' }
     case 'own':
       if (!isOwn) return { ...base, status: 'Skipped', reason: 'Cudzí .nfo; neprepíše sa.' }
       input.plannedTargets.add(key)
-      return { ...base, payload: { ...payload, overwrite: 'own' }, status: 'Planned', reason: 'Obnoví .nfo od plexorg.' }
+      return { ...base, payload: { ...payload, overwrite: 'own' }, status: 'Planned', reason: 'Obnoví .nfo od plexmo.' }
     case 'all':
       input.plannedTargets.add(key)
       return { ...base, payload: { ...payload, overwrite: 'any' }, status: 'Planned', reason: OVERWRITE_ALL_REASON }

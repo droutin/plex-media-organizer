@@ -53,7 +53,7 @@ describe('backupPathFor', () => {
 
 describe('moveFileNoClobber', () => {
   test('moves the file and removes the source', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    const dir = await mkdtemp(join(tmpdir(), 'plexmo-move-'))
     try {
       await writeFile(join(dir, 'a.txt'), 'old', 'utf8')
       await moveFileNoClobber(join(dir, 'a.txt'), join(dir, 'b.txt'))
@@ -65,7 +65,7 @@ describe('moveFileNoClobber', () => {
   })
 
   test('refuses an existing target and keeps both files', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    const dir = await mkdtemp(join(tmpdir(), 'plexmo-move-'))
     try {
       await writeFile(join(dir, 'a.txt'), 'old', 'utf8')
       await writeFile(join(dir, 'b.txt'), 'other', 'utf8')
@@ -90,7 +90,7 @@ describe('moveFileNoClobber copy fallback', () => {
   })
 
   test('removes the copy and keeps the source when deleting the source fails', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    const dir = await mkdtemp(join(tmpdir(), 'plexmo-move-'))
     try {
       const from = join(dir, 'a.txt')
       const to = join(dir, 'b.txt')
@@ -110,7 +110,7 @@ describe('moveFileNoClobber copy fallback', () => {
   })
 
   test('leaves an existing target alone when the copy is refused', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'plexorg-move-'))
+    const dir = await mkdtemp(join(tmpdir(), 'plexmo-move-'))
     try {
       await writeFile(join(dir, 'a.txt'), 'old', 'utf8')
       await writeFile(join(dir, 'b.txt'), 'other', 'utf8')
@@ -156,7 +156,7 @@ describe('ensureDirectory', () => {
   })
 
   test('a missing folder is created with its parents', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'plexorg-ensure-'))
+    const dir = await mkdtemp(join(tmpdir(), 'plexmo-ensure-'))
     try {
       const nested = join(dir, 'a', 'b')
       ensureDirectory(nested)

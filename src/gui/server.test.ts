@@ -39,7 +39,7 @@ const MOVIES = ['Alien.1979.mkv', 'Heat.1995.mkv', 'Inception.2010.mkv']
 let dir: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-server-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-server-'))
   await mkdir(join(dir, 'inbox'), { recursive: true })
   for (const name of MOVIES) await writeFile(join(dir, 'inbox', name), '')
 })
@@ -97,7 +97,7 @@ function call(
   { method = 'GET', body, host = `127.0.0.1:${PORT}`, token = TOKEN }: CallOptions = {},
 ): Promise<Response> {
   const headers = new Headers({ host })
-  if (token !== null) headers.set('x-plexorg-token', token)
+  if (token !== null) headers.set('x-plexmo-token', token)
   return handler(new Request(`http://127.0.0.1:${PORT}${path}`, { method, headers, body }))
 }
 
@@ -167,7 +167,7 @@ describe('status', () => {
   test('answers the errors log path and no unfinished run', async () => {
     const response = await call(handlerFor(newSession()), '/api/status')
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexorg-errors.log', unfinishedRun: null, activeRun: null })
+    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexmo-errors.log', unfinishedRun: null, activeRun: null })
   })
 })
 
@@ -693,7 +693,7 @@ describe('startGuiServer', () => {
     try {
       const url = new URL(server.url)
       const token = url.searchParams.get('t') ?? ''
-      const headers = { 'x-plexorg-token': token }
+      const headers = { 'x-plexmo-token': token }
       const api = (path: string, method = 'GET', withToken = true) =>
         fetch(`${url.origin}${path}`, { method, headers: withToken ? headers : {}, body: method === 'POST' && path.endsWith('plan') ? JSON.stringify({ refresh: false }) : undefined })
 

@@ -12,7 +12,7 @@ const goOn: Checkpoint = async () => 'continue'
 let dir: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-run-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-undo-run-'))
 })
 
 afterEach(async () => {

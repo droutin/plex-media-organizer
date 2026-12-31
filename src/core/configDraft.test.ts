@@ -9,7 +9,7 @@ let dir: string
 let configPath: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-draft-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-draft-'))
   configPath = join(dir, 'organizer.config.json')
 })
 

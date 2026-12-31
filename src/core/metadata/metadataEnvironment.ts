@@ -1,5 +1,5 @@
 import type { ResolvedConfig } from '../config.ts'
-import { isPlexorgNfoFile } from './kodiNfo.ts'
+import { isPlexmoNfoFile } from './kodiNfo.ts'
 import { isMkvToolNixAvailable, mkvToolNixPaths } from './mkvToolNix.ts'
 import { readMp4AtomOrder } from './mp4Layout.ts'
 import { runProcess } from './runProcess.ts'
@@ -9,7 +9,7 @@ export type MkvPropertyHandler = 'icaros' | 'other'
 export interface MetadataEnvironment {
   mkvToolNixAvailable: boolean
   mkvPropertyHandler: MkvPropertyHandler
-  isPlexorgNfo(path: string): boolean
+  isPlexmoNfo(path: string): boolean
   isMoovBeforeMdat(path: string): boolean
 }
 
@@ -44,7 +44,7 @@ export async function detectMetadataEnvironment(config: ResolvedConfig): Promise
   return {
     mkvToolNixAvailable: isMkvToolNixAvailable(mkvToolNixPaths(config.mkvToolNixPath)),
     mkvPropertyHandler: await detectMkvPropertyHandler(),
-    isPlexorgNfo: isPlexorgNfoFile,
+    isPlexmoNfo: isPlexmoNfoFile,
     isMoovBeforeMdat,
   }
 }

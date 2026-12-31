@@ -14,7 +14,7 @@ import { handOver, isInPlace } from './videoOrder.ts'
 export const RUN_STOPPED_REASON = 'Nespracované: beh bol ukončený.'
 
 const TAG_NOT_CONFIGURED_MESSAGE =
-  'plexorg tag potrebuje enableOnlineLookup, tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (plexorg config).'
+  'plexmo tag potrebuje enableOnlineLookup, tmdbApiKey a aspoň jedno z writeFileTags/writeNfo/downloadArtwork (plexmo config).'
 
 /** Raised when Tag mode is requested but no metadata output can be written. */
 export class TagNotConfiguredError extends Error {

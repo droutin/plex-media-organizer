@@ -7,18 +7,18 @@ import {
   buildEpisodeNfo,
   buildMovieNfo,
   buildTvShowNfo,
-  isPlexorgNfoContent,
-  isPlexorgNfoFile,
-  PLEXORG_NFO_MARKER,
+  isPlexmoNfoContent,
+  isPlexmoNfoFile,
+  PLEXMO_NFO_MARKER,
 } from './kodiNfo.ts'
 
 describe('buildMovieNfo', () => {
   const nfo = buildMovieNfo(matrixMetadata())
 
-  test('starts with the declaration and the plexorg marker', () => {
+  test('starts with the declaration and the plexmo marker', () => {
     const [declaration, marker, root] = nfo.split('\n')
     expect(declaration).toBe('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
-    expect(marker).toBe(PLEXORG_NFO_MARKER)
+    expect(marker).toBe(PLEXMO_NFO_MARKER)
     expect(root).toBe('<movie>')
     expect(nfo.endsWith('</movie>\n')).toBe(true)
   })
@@ -74,7 +74,7 @@ describe('buildEpisodeNfo', () => {
   test('writes one episodedetails block per episode in the file', () => {
     const nfo = buildEpisodeNfo(thronesEpisodeMetadata(1, 2))
     expect(nfo.match(/<episodedetails>/g)).toHaveLength(2)
-    expect(nfo.split('\n')[1]).toBe(PLEXORG_NFO_MARKER)
+    expect(nfo.split('\n')[1]).toBe(PLEXMO_NFO_MARKER)
   })
 
   test('contains the Kodi episode fields', () => {
@@ -131,11 +131,11 @@ describe('buildTvShowNfo', () => {
   })
 })
 
-describe('plexorg marker detection', () => {
+describe('plexmo marker detection', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-nfo-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-nfo-'))
   })
 
   afterEach(async () => {
@@ -143,9 +143,10 @@ describe('plexorg marker detection', () => {
   })
 
   test('recognizes generated content and rejects foreign content', () => {
-    expect(isPlexorgNfoContent(buildMovieNfo(matrixMetadata()))).toBe(true)
-    expect(isPlexorgNfoContent('https://www.imdb.com/title/tt0133093/')).toBe(false)
-    expect(isPlexorgNfoContent(`${' '.repeat(300)}${PLEXORG_NFO_MARKER}`)).toBe(false)
+    expect(isPlexmoNfoContent(buildMovieNfo(matrixMetadata()))).toBe(true)
+    expect(isPlexmoNfoContent('<?xml version="1.0"?>\n<!-- plexorg -->\n<movie/>')).toBe(true)
+    expect(isPlexmoNfoContent('https://www.imdb.com/title/tt0133093/')).toBe(false)
+    expect(isPlexmoNfoContent(`${' '.repeat(300)}${PLEXMO_NFO_MARKER}`)).toBe(false)
   })
 
   test('reads the marker from disk', async () => {
@@ -153,8 +154,8 @@ describe('plexorg marker detection', () => {
     const foreign = join(dir, 'foreign.nfo')
     await writeFile(ours, buildMovieNfo(matrixMetadata()), 'utf8')
     await writeFile(foreign, 'RELEASE INFO\nhttps://www.imdb.com/title/tt0133093/', 'utf8')
-    expect(isPlexorgNfoFile(ours)).toBe(true)
-    expect(isPlexorgNfoFile(foreign)).toBe(false)
-    expect(isPlexorgNfoFile(join(dir, 'missing.nfo'))).toBe(false)
+    expect(isPlexmoNfoFile(ours)).toBe(true)
+    expect(isPlexmoNfoFile(foreign)).toBe(false)
+    expect(isPlexmoNfoFile(join(dir, 'missing.nfo'))).toBe(false)
   })
 })

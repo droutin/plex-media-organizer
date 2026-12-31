@@ -17,7 +17,7 @@ describe.skipIf(process.platform !== 'win32')('Windows Property System session',
   let session: WindowsPropertySession
 
   beforeAll(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-propstore-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-propstore-'))
     session = await openWindowsPropertySession(dir)
   }, POWERSHELL_TIMEOUT_MS)
 

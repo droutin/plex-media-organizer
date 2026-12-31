@@ -35,7 +35,7 @@ export function fakeMetadataEnvironment(overrides: Partial<MetadataEnvironment> 
   return {
     mkvToolNixAvailable: true,
     mkvPropertyHandler: 'icaros',
-    isPlexorgNfo: () => false,
+    isPlexmoNfo: () => false,
     isMoovBeforeMdat: () => false,
     ...overrides,
   }

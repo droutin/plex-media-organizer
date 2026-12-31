@@ -1,6 +1,6 @@
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
-import { isPlexorgNfoFile } from './metadata/kodiNfo.ts'
+import { isPlexmoNfoFile } from './metadata/kodiNfo.ts'
 import { moveFileNoClobber, pathExists } from './paths.ts'
 import type { PlanAction, PlanRow } from './types.ts'
 
@@ -40,8 +40,8 @@ export async function checkUndoRow(row: UndoRow): Promise<UndoRow> {
   switch (row.kind) {
     case 'delete':
       if (!(await pathExists(row.path))) return { ...row, status: 'Skipped', reason: 'Súbor už neexistuje.' }
-      if (extname(row.path).toLowerCase() === NFO_EXTENSION && !isPlexorgNfoFile(row.path)) {
-        return { ...row, status: 'Conflict', reason: 'Súbor nevytvoril plexorg; nezmaže sa.' }
+      if (extname(row.path).toLowerCase() === NFO_EXTENSION && !isPlexmoNfoFile(row.path)) {
+        return { ...row, status: 'Conflict', reason: 'Súbor nevytvoril plexmo; nezmaže sa.' }
       }
       return row
     case 'restore':

@@ -100,22 +100,22 @@ describe('takeUnfinishedRun', () => {
   })
 
   test('reports and drops a marker of another shape', () => {
-    writeFileSync(join(dir, 'plexorg-unfinished-run.json'), '{}')
+    writeFileSync(join(dir, 'plexmo-unfinished-run.json'), '{}')
     const reported: string[] = []
     expect(takeUnfinishedRun(dir, (message) => reported.push(message))).toBeNull()
     expect(reported).toHaveLength(1)
-    expect(existsSync(join(dir, 'plexorg-unfinished-run.json'))).toBe(false)
+    expect(existsSync(join(dir, 'plexmo-unfinished-run.json'))).toBe(false)
   })
 
   test('reports and drops a marker cut off mid-write', () => {
-    writeFileSync(join(dir, 'plexorg-unfinished-run.json'), '{"kind":"ru')
+    writeFileSync(join(dir, 'plexmo-unfinished-run.json'), '{"kind":"ru')
     const reported: string[] = []
     expect(takeUnfinishedRun(dir, (message) => reported.push(message))).toBeNull()
     expect(reported).toHaveLength(1)
   })
 
   test('reports a marker it cannot read instead of failing the caller', () => {
-    mkdirSync(join(dir, 'plexorg-unfinished-run.json'))
+    mkdirSync(join(dir, 'plexmo-unfinished-run.json'))
     const reported: string[] = []
     expect(takeUnfinishedRun(dir, (message) => reported.push(message))).toBeNull()
     expect(reported).toHaveLength(1)

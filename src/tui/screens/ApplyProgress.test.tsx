@@ -11,7 +11,7 @@ import { ApplyProgress } from './ApplyProgress.tsx'
 let dir: string
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'plexorg-tui-'))
+  dir = await mkdtemp(join(tmpdir(), 'plexmo-tui-'))
 })
 
 afterEach(async () => {

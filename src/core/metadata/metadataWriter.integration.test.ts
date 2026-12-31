@@ -96,7 +96,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   }
 
   beforeAll(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-real-media-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-real-media-'))
     writer = createMetadataWriter(config, { backupDir: join(dir, 'backup') })
     reader = await openWindowsPropertySession(dir)
     const coverBytes = await readFile(fixturePath('cover.jpg'))
@@ -129,7 +129,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(readMissingSeekHeadTargets(video)).toEqual([])
   }, REAL_MEDIA_TIMEOUT_MS)
 
-  test('rewrites an MKV that already has plexorg tags and a cover', async () => {
+  test('rewrites an MKV that already has plexmo tags and a cover', async () => {
     const video = await copyFixture('clip.mkv')
     await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), ignoreActivity)
     const second = await writer.writeMatroskaTags(video, matroskaPayload({ ...matrixMetadata(), title: 'Second Pass' }, COVER_URL), ignoreActivity)

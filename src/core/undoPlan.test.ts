@@ -39,7 +39,7 @@ describe('checkUndoRow / applyUndoRow', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-undo-'))
   })
 
   afterEach(async () => {
@@ -114,7 +114,7 @@ describe('undo delete rows', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-delete-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-undo-delete-'))
   })
 
   afterEach(async () => {
@@ -127,7 +127,7 @@ describe('undo delete rows', () => {
     expect((await checkUndoRow(deleteRow(join(dir, 'gone.jpg')))).status).toBe('Skipped')
   })
 
-  test('refuses to delete an NFO plexorg did not write', async () => {
+  test('refuses to delete an NFO plexmo did not write', async () => {
     const nfo = join(dir, 'movie.nfo')
     await writeFile(nfo, 'someone else')
     expect((await applyUndoRow(deleteRow(nfo))).status).toBe('Conflict')
@@ -142,7 +142,7 @@ describe('undo delete rows', () => {
     expect(result.reason).not.toBe('')
   })
 
-  test('deletes a plexorg NFO and an image', async () => {
+  test('deletes a plexmo NFO and an image', async () => {
     const nfo = join(dir, 'movie.nfo')
     const poster = join(dir, 'poster.jpg')
     await writeFile(nfo, buildMovieNfo(matrixMetadata()))
@@ -158,7 +158,7 @@ describe('undo restore rows', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-undo-restore-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-undo-restore-'))
   })
 
   afterEach(async () => {

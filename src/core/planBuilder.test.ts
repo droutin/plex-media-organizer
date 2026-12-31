@@ -226,7 +226,7 @@ describe('scanSourceFiles', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-scan-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-scan-'))
     await mkdir(join(dir, 'Show', 'Season 01'), { recursive: true })
     await writeFile(join(dir, 'Inception.2010.mkv'), '')
     await writeFile(join(dir, 'Show', 'Season 01', 'Show.S01E01.mkv'), '')
@@ -265,7 +265,7 @@ describe('buildPlan', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-buildplan-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-buildplan-'))
     await writeFile(join(dir, 'Kral Lev.mkv'), '')
   })
 
@@ -577,7 +577,7 @@ describe('buildTagPlan', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-tagplan-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-tagplan-'))
     await mkdir(join(dir, 'Movies', 'The Matrix (1999)'), { recursive: true })
     await mkdir(join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01'), { recursive: true })
     await writeFile(join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999).mkv'), '')
@@ -752,7 +752,7 @@ describe('buildPlan metadata', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-buildplan-metadata-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-buildplan-metadata-'))
     await writeFile(join(dir, 'The.Matrix.1999.mkv'), '')
   })
 

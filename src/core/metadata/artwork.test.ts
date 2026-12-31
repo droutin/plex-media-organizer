@@ -79,7 +79,7 @@ describe('file operations', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-artwork-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-artwork-'))
   })
 
   afterEach(async () => {

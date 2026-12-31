@@ -135,7 +135,7 @@ describe('saveRunLog / readRunLog / listRunLogs', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'plexorg-csvlog-'))
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-csvlog-'))
   })
 
   afterEach(async () => {
