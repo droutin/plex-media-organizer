@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 import {
   applyRows,
@@ -19,9 +20,11 @@ import { takeUnfinishedRun, type CrashLog, type UnfinishedRun } from '../core/cr
 import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
 import { scanMovies, scanShows, scanUnmatched } from '../core/library/libraryScan.ts'
 import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode } from '../core/library/libraryTypes.ts'
+import { createVideoReader, type VideoCover, type VideoReader, type VideoTags } from '../core/library/videoTags.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
 import type { WholeNodes } from '../core/metadata/metadataRows.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
+import { mkvToolNixPaths, type MkvToolNixPaths } from '../core/metadata/mkvToolNix.ts'
 import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
 import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
@@ -60,6 +63,8 @@ export interface GuiSessionOptions {
   createWriter: (config: ResolvedConfig, run: { backupDir: string }) => MetadataWriter
   /** Follows apply and undo runs so a run cut short is on record even when the process is killed. */
   crashLog: CrashLog
+  /** Reads tags and covers of library videos; tests put their own in place of the helper programs. */
+  videoReader?: VideoReader
 }
 
 /** A request the session cannot serve; `code` is what the client sees. */
@@ -110,6 +115,9 @@ export class GuiSession {
     movies: null,
     shows: null,
   }
+  private readonly videoReader: VideoReader
+  /** Video reads in progress; a run stops them before it writes, as a held file makes the write fail. */
+  private reads = new Set<{ abort: AbortController; done: Promise<unknown> }>()
   private idleWaiters: Array<() => void> = []
   /** Set from the first quit on; nothing new starts after that. */
   private quitting: Promise<void> | null = null
@@ -117,6 +125,7 @@ export class GuiSession {
   private readonly startupUnfinishedRun: UnfinishedRun | null
 
   constructor(private readonly options: GuiSessionOptions) {
+    this.videoReader = options.videoReader ?? createVideoReader()
     this.startupUnfinishedRun = takeUnfinishedRun(dirname(options.crashLog.path()), (message, error) =>
       console.warn(message, error),
     )
@@ -305,6 +314,7 @@ export class GuiSession {
     const { crashLog } = this.options
     const { config, runId, timestamp, mode } = plan
     try {
+      await this.stopReads()
       const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
@@ -381,6 +391,7 @@ export class GuiSession {
     const { crashLog } = this.options
     const total = review.rows.length
     try {
+      await this.stopReads()
       const { rows: results, stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
         onRow: (row, index, isLeftOut) => feed.publish({ type: 'row', index, total, row, isLeftOut }),
         checkpoint: control.checkpoint,
@@ -416,6 +427,24 @@ export class GuiSession {
         if (config.unmatchedPath === '') return { kind: 'error', reason: 'Priečinok Unmatched nie je nastavený.' }
         return scanUnmatched(config.unmatchedPath)
     }
+  }
+
+  async videoTags(video: string): Promise<VideoTags> {
+    const scanned = this.scannedVideo(video)
+    return this.readVideo((tools, signal) => this.videoReader.tags(tools, scanned.path, scanned.isEpisode, signal))
+  }
+
+  async videoCover(video: string): Promise<VideoCover | null> {
+    const scanned = this.scannedVideo(video)
+    return this.readVideo((tools, signal) => this.videoReader.cover(tools, scanned.path, signal))
+  }
+
+  async nfoText(path: string): Promise<string> {
+    const wanted = path.toLowerCase()
+    const found = this.scannedNfoPaths().find((candidate) => candidate.toLowerCase() === wanted)
+    if (found === undefined) throw new SessionError('unknown-source', `NFO nie je v poslednom skene knižnice: ${path}`)
+    // TextDecoder drops the BOM
+    return new TextDecoder().decode(await readFile(found))
   }
 
   /** Resolves a client-supplied path to a present image of the last scan or one a planned overwrite replaces, with its content type. */
@@ -542,7 +571,32 @@ export class GuiSession {
     feed.close()
   }
 
+  private async readVideo<T>(read: (tools: MkvToolNixPaths, signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    const { mkvToolNixPath } = await loadConfig(this.options.configPath)
+    // checked and registered with no await between, so a run cannot start unnoticed
+    if (this.quitting !== null) throw this.wrongState('Program sa ukončuje.')
+    if (this.run.kind === 'applying' || this.run.kind === 'undoing') throw readStopped()
+    const abort = new AbortController()
+    const done = read(mkvToolNixPaths(mkvToolNixPath), abort.signal)
+    const entry = { abort, done }
+    this.reads.add(entry)
+    try {
+      return await done
+    } finally {
+      this.reads.delete(entry)
+    }
+  }
+
+  private async stopReads(): Promise<void> {
+    const reads = [...this.reads]
+    for (const { abort } of reads) abort.abort(readStopped())
+    // the reader of each one gets its own rejection
+    await Promise.allSettled(reads.map((entry) => entry.done))
+  }
+
   private async endSession(): Promise<void> {
+    const readsStopped = this.stopReads()
     switch (this.run.kind) {
       case 'planning':
       case 'applying':
@@ -554,6 +608,8 @@ export class GuiSession {
         break
     }
     await this.whenIdle()
+    await readsStopped
+    await this.videoReader.close().catch((error: unknown) => console.warn(error))
     for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
   }
 
@@ -666,9 +722,33 @@ export class GuiSession {
     const movies = okNodes(this.lastScans.movies).flatMap((movie) => movie.images)
     const shows = okNodes(this.lastScans.shows).flatMap((show) => [
       ...show.images,
-      ...show.seasons.map((season) => season.poster),
+      ...show.seasons.flatMap((season) => [
+        season.poster,
+        ...(season.plexPoster === null ? [] : [season.plexPoster]),
+        ...season.episodes.map((episode) => episode.thumb),
+      ]),
     ])
     return [...movies, ...shows, ...this.replacedImages()]
+  }
+
+  private scannedVideo(video: string): { path: string; isEpisode: boolean } {
+    const wanted = video.toLowerCase()
+    const movies = okNodes(this.lastScans.movies).flatMap((movie) =>
+      movie.videos.map(({ path }) => ({ path, isEpisode: false })),
+    )
+    const episodes = okNodes(this.lastScans.shows).flatMap((show) =>
+      show.seasons.flatMap((season) => season.episodes.map((episode) => ({ path: episode.videoPath, isEpisode: true }))),
+    )
+    const found = [...movies, ...episodes].find((candidate) => candidate.path.toLowerCase() === wanted)
+    if (found === undefined) throw new SessionError('unknown-source', `Video nie je v poslednom skene knižnice: ${video}`)
+    return found
+  }
+
+  private scannedNfoPaths(): string[] {
+    const movies = okNodes(this.lastScans.movies).flatMap((movie) => movie.videos)
+    const shows = okNodes(this.lastScans.shows)
+    const episodes = shows.flatMap((show) => show.seasons.flatMap((season) => season.episodes))
+    return [...movies, ...shows, ...episodes].flatMap((node) => (node.nfo.kind === 'missing' ? [] : [node.nfoPath]))
   }
 
   private replacedImages(): Array<{ path: string; present: boolean }> {
@@ -687,6 +767,10 @@ export class GuiSession {
 function planItemsOf(plan: Plan): PlanItems {
   const { config } = plan
   return { mode: plan.mode, items: buildPlanItems(plan.rows, [config.moviesPath, config.tvShowsPath, config.unmatchedPath]) }
+}
+
+function readStopped(): SessionError {
+  return new SessionError('busy', 'Práve sa zapisuje do súborov, video sa teraz nedá čítať.')
 }
 
 function okNodes<Node>(scan: LibraryScanResult<Node> | null): Node[] {

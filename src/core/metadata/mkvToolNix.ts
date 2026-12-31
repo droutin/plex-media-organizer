@@ -14,6 +14,8 @@ export const MKV_COVER_ATTACHMENT_NAME = 'cover.jpg'
 export interface MkvToolNixPaths {
   mkvpropedit: string
   mkvmerge: string
+  /** Only reading needs it; writing works without. */
+  mkvextract: string
 }
 
 export type MkvToolOutcome = { ok: true; warning: string } | { ok: false; error: string }
@@ -32,13 +34,13 @@ const DIAGNOSTIC_LINE_PATTERN = /^(Error|Warning):/
 
 const IdentifySchema = z.object({
   attachments: z
-    .array(z.object({ file_name: z.string() }))
+    .array(z.object({ id: z.number(), file_name: z.string() }))
     .nullish()
     .transform((value) => value ?? []),
 })
 
 export function mkvToolNixPaths(directory: string): MkvToolNixPaths {
-  return { mkvpropedit: join(directory, 'mkvpropedit.exe'), mkvmerge: join(directory, 'mkvmerge.exe') }
+  return { mkvpropedit: join(directory, 'mkvpropedit.exe'), mkvmerge: join(directory, 'mkvmerge.exe'), mkvextract: join(directory, 'mkvextract.exe') }
 }
 
 export function isMkvToolNixAvailable(paths: MkvToolNixPaths): boolean {
@@ -46,7 +48,11 @@ export function isMkvToolNixAvailable(paths: MkvToolNixPaths): boolean {
 }
 
 export function attachmentNamesFromIdentify(json: string): string[] {
-  return IdentifySchema.parse(JSON.parse(json)).attachments.map((attachment) => attachment.file_name)
+  return attachmentsFromIdentify(json).map((attachment) => attachment.file_name)
+}
+
+function attachmentsFromIdentify(json: string) {
+  return IdentifySchema.parse(JSON.parse(json)).attachments
 }
 
 export function coverAttachmentArgs(videoPath: string, coverPath: string, replaceExisting: boolean): string[] {
@@ -83,7 +89,7 @@ function diagnosticLine(result: ProcessResult): string {
 }
 
 // mkvpropedit and mkvmerge share exit codes: 0 = success, 1 = success with warnings, 2 = error
-function toolOutcome(tool: 'mkvpropedit' | 'mkvmerge', result: ProcessResult): MkvToolOutcome {
+function toolOutcome(tool: 'mkvpropedit' | 'mkvmerge' | 'mkvextract', result: ProcessResult): MkvToolOutcome {
   if (result.exitCode === MKVTOOL_SUCCESS) return { ok: true, warning: '' }
   if (result.exitCode === MKVTOOL_WARNING) {
     return { ok: true, warning: `${tool} varovanie: ${diagnosticLine(result)}` }
@@ -99,16 +105,38 @@ export function mkvMergeOutcome(result: ProcessResult): MkvToolOutcome {
   return toolOutcome('mkvmerge', result)
 }
 
-async function listAttachmentNames(paths: MkvToolNixPaths, videoPath: string): Promise<string[]> {
-  const result = await runProcess(paths.mkvmerge, ['-J', videoPath])
+export async function listAttachments(paths: MkvToolNixPaths, videoPath: string, signal?: AbortSignal) {
+  const result = await runProcess(paths.mkvmerge, ['-J', videoPath], undefined, signal)
   if (!MKVMERGE_IDENTIFIED_CODES.has(result.exitCode)) {
     throw new Error(`mkvmerge -J zlyhal (kód ${result.exitCode}): ${diagnosticLine(result)}`)
   }
-  return attachmentNamesFromIdentify(result.stdout)
+  return attachmentsFromIdentify(result.stdout)
+}
+
+/** The tags XML of an MKV; empty when the file has no tags. */
+export async function extractTagsXml(paths: MkvToolNixPaths, videoPath: string, signal: AbortSignal): Promise<string> {
+  return (await mkvextract(paths, [videoPath, 'tags'], signal)).stdout
+}
+
+export async function extractAttachment(
+  paths: MkvToolNixPaths,
+  videoPath: string,
+  id: number,
+  outputPath: string,
+  signal: AbortSignal,
+): Promise<void> {
+  await mkvextract(paths, [videoPath, 'attachments', `${id}:${outputPath}`], signal)
+}
+
+async function mkvextract(paths: MkvToolNixPaths, args: string[], signal: AbortSignal): Promise<ProcessResult> {
+  const result = await runProcess(paths.mkvextract, args, undefined, signal)
+  const outcome = toolOutcome('mkvextract', result)
+  if (!outcome.ok) throw new Error(outcome.error)
+  return result
 }
 
 export async function embedCover(paths: MkvToolNixPaths, videoPath: string, coverPath: string): Promise<MkvToolOutcome> {
-  const replaceExisting = (await listAttachmentNames(paths, videoPath)).includes(MKV_COVER_ATTACHMENT_NAME)
+  const replaceExisting = (await listAttachments(paths, videoPath)).some((attachment) => attachment.file_name === MKV_COVER_ATTACHMENT_NAME)
   return mkvPropeditOutcome(
     await runProcess(paths.mkvpropedit, coverAttachmentArgs(videoPath, coverPath, replaceExisting)),
   )

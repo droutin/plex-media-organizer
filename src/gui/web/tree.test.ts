@@ -122,10 +122,10 @@ describe('library trees', () => {
       directory: 'd',
       name: 'Show',
       year: 2020,
-      nfo,
+      nfo, nfoPath: 'n',
       images: [],
       seasons: [
-        { kind: 'season', id: 's1', season: 1, poster, plexPoster: null, episodes: [{ kind: 'episode', id: 'e1', videoPath: 'v1', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo, thumb: poster }] },
+        { kind: 'season', id: 's1', season: 1, poster, plexPoster: null, episodes: [{ kind: 'episode', id: 'e1', videoPath: 'v1', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo, nfoPath: 'n1', thumb: poster }] },
       ],
     }
     const [node] = showsTree([show])
@@ -140,7 +140,7 @@ describe('library trees', () => {
       directory: 'd',
       name: id,
       year: null,
-      videos: paths.map((path) => ({ path, nfo })),
+      videos: paths.map((path) => ({ path, nfo, nfoPath: `${path}.nfo` })),
       extras: [],
       images: [],
     })

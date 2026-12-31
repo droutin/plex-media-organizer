@@ -15,6 +15,7 @@ import {
   applyEventSchema,
   errorMessageSchema,
   libraryScanSchemas,
+  nfoTextSchema,
   planEventSchema,
   planItemDetailSchema,
   planItemsSchema,
@@ -24,6 +25,7 @@ import {
   statusSchema,
   undoEventSchema,
   undoPreviewSchema,
+  videoTagsSchema,
   type ApplyEvent,
   type RunLogEntry,
 } from './protocol.ts'
@@ -610,6 +612,21 @@ describe('library', () => {
     expect(response.headers.get('content-type')).toBe('image/jpeg')
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(await response.text()).toBe('poster-bytes')
+  })
+
+  test('answers the tags, nfo text and missing cover of a scanned video', async () => {
+    const handler = await handlerWithMovie()
+    await writeFile(video().replace('.mkv', '.nfo'), '<movie/>')
+    await call(handler, '/api/library/movies')
+
+    const tags = await call(handler, '/api/library/tags', post('/api/library/tags', { video: video() }))
+    const nfo = await call(handler, '/api/library/nfo', post('/api/library/nfo', { path: video().replace('.mkv', '.nfo') }))
+    const cover = await call(handler, `/api/library/cover?video=${encodeURIComponent(poster())}`)
+
+    expect(tags.status).toBe(200)
+    expect(videoTagsSchema.safeParse(await tags.json()).success).toBe(true)
+    expect(nfoTextSchema.parse(await nfo.json()).text).toBe('<movie/>')
+    expect(await errorOf(cover)).toMatchObject({ code: 'unknown-source' })
   })
 
   test('GET /api/library/image is not read as a tab', async () => {

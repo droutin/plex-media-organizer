@@ -87,7 +87,7 @@ describe('buildPlanItemDetail for a movie', () => {
     expect(detail?.name).toEqual({ from: 'Movie.2020.mkv', to: 'Movie (2020).mkv' })
     expect(detail?.folder).toEqual({ from: inbox, to: movieFolder })
     expect(detail?.tags).toMatchObject({ container: 'MKV', title: 'The Matrix', status: 'Planned', reason: 'Tagy do MKV' })
-    expect(detail?.tags?.fields).toContainEqual({ label: 'Title', value: 'The Matrix' })
+    expect(detail?.tags?.fields).toContainEqual({ label: 'Názov', value: 'The Matrix' })
     expect(detail?.nfos).toEqual([
       { destination: `${movieFolder}\\Movie (2020).nfo`, content: '<movie/>', previous: null, status: 'Planned', reason: '' },
     ])

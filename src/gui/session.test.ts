@@ -5,10 +5,12 @@ import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { RUN_STOPPED_REASON } from '../core/applyRun.ts'
 import { saveConfigDraft } from '../core/configDraft.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { readRunLog } from '../core/csvLog.ts'
+import type { VideoReader } from '../core/library/videoTags.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
 import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
@@ -351,7 +353,7 @@ describe('planDetail', () => {
 
     expect(detail.name).toEqual({ from: 'The.Matrix.1999.mkv', to: 'The Matrix (1999).mkv' })
     expect(detail.tags?.container).toBe('MKV')
-    expect(detail.tags?.fields).toContainEqual({ label: 'Title', value: 'The Matrix' })
+    expect(detail.tags?.fields).toContainEqual({ label: 'Názov', value: 'The Matrix' })
   })
 
   test('rejects with wrong-state when no plan is under review', async () => {
@@ -1198,5 +1200,83 @@ describe('library flow', () => {
     await expect(newSession().scanLibrary('movies')).rejects.toMatchObject({ code: 'config-missing' })
     const target = await session({ unmatchedPath: '' })
     expect(await target.scanLibrary('unmatched')).toEqual({ kind: 'error', reason: 'Priečinok Unmatched nie je nastavený.' })
+  })
+})
+
+describe('library video reads', () => {
+  const show = () => join(dir, 'TV Shows', 'Show (2020)')
+  const movie = () => join(dir, 'Movies', 'Heat (1995)', 'Heat (1995).mkv')
+  const movieNfo = () => movie().replace('.mkv', '.nfo')
+  const thumb = () => join(show(), 'Season 01', 'Show (2020) - S01E01 - Pilot.jpg')
+  const seasonPoster = () => join(show(), 'Season 01', 'Season01.jpg')
+
+  /** A reader whose tag reads end only when they are aborted. */
+  const hangingReader = (): VideoReader => ({
+    tags: (_tools, _videoPath, _isEpisode, signal) =>
+      new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+    cover: async () => null,
+    close: async () => undefined,
+  })
+
+  async function scanned(videoReader: VideoReader = hangingReader()): Promise<GuiSession> {
+    await mkdir(dirname(movie()), { recursive: true })
+    await mkdir(dirname(thumb()), { recursive: true })
+    await writeFile(movie(), '')
+    await writeFile(movieNfo(), '\uFEFF<movie><title>Heat</title></movie>')
+    await writeFile(thumb().replace('.jpg', '.mkv'), '')
+    await writeFile(thumb(), 'thumb')
+    await writeFile(seasonPoster(), 'poster')
+    await saveConfigDraft(configPath(), draft())
+    const target = new GuiSession({
+      configPath: configPath(),
+      planOptions: { client: fakeTmdbClient(), cache: fakeTmdbCache() },
+      createWriter: () => fakeMetadataWriter(),
+      crashLog,
+      videoReader,
+    })
+    await target.scanLibrary('movies')
+    await target.scanLibrary('shows')
+    return target
+  }
+
+  test('serves episode thumbnails and Plex season posters', async () => {
+    const target = await scanned()
+
+    expect(target.imageFile(thumb()).path).toBe(thumb())
+    expect(target.imageFile(seasonPoster()).path).toBe(seasonPoster())
+  })
+
+  test('refuses tags, cover and nfo of paths outside the last scan', async () => {
+    const target = await scanned()
+    const stranger = join(dir, 'inbox', MOVIES[0] ?? '')
+
+    await expect(target.videoTags(stranger)).rejects.toMatchObject({ code: 'unknown-source' })
+    await expect(target.videoCover(stranger)).rejects.toMatchObject({ code: 'unknown-source' })
+    await expect(target.nfoText(configPath())).rejects.toMatchObject({ code: 'unknown-source' })
+    expect(await target.nfoText(movieNfo())).toBe('<movie><title>Heat</title></movie>')
+  })
+
+  test('a run stops a hanging read before it writes and refuses new reads', async () => {
+    const target = await scanned()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+    const hanging = target.videoTags(movie()).catch((error: unknown) => error)
+    // lets the read get past the config load
+    await setTimeout(50)
+
+    const running = target.apply('inbox', [], () => undefined)
+
+    await expect(target.videoTags(movie())).rejects.toMatchObject({ code: 'busy' })
+    expect(await hanging).toMatchObject({ code: 'busy' })
+    await running
+  })
+
+  test('quitting ends a hanging read', async () => {
+    const target = await scanned()
+    const hanging = target.videoTags(movie()).catch((error: unknown) => error)
+    await setTimeout(50)
+
+    await target.requestQuit()
+
+    expect(await hanging).toMatchObject({ code: 'busy' })
   })
 })

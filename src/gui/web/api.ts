@@ -2,11 +2,13 @@ import type { z } from 'zod'
 import type { ConfigDraft } from '../../core/configFields.ts'
 import type { PlanItemDetail } from '../../core/planDetail.ts'
 import type { LibraryScanResult, MovieNode, ShowNode, UnmatchedNode } from '../../core/library/libraryTypes.ts'
+import type { VideoTags } from '../../core/library/videoTags.ts'
 import {
   applyEventSchema,
   configStateSchema,
   errorMessageSchema,
   libraryScanSchemas,
+  nfoTextSchema,
   planEventSchema,
   planItemDetailSchema,
   planItemsSchema,
@@ -16,6 +18,7 @@ import {
   statusSchema,
   undoEventSchema,
   undoPreviewSchema,
+  videoTagsSchema,
   type ActiveRun,
   type ApplyEvent,
   type ConfigState,
@@ -86,6 +89,20 @@ export async function scanLibrary(tab: LibraryTab): Promise<LibraryScan> {
 export async function fetchImageBlobUrl(path: string): Promise<string> {
   const response = await request('GET', `/api/library/image?path=${encodeURIComponent(path)}`)
   return URL.createObjectURL(await response.blob())
+}
+
+export async function fetchVideoTags(video: string, signal: AbortSignal): Promise<VideoTags> {
+  return videoTagsSchema.parse(await (await request('POST', '/api/library/tags', { video }, { signal })).json())
+}
+
+export async function fetchNfoText(path: string, signal: AbortSignal): Promise<string> {
+  return nfoTextSchema.parse(await (await request('POST', '/api/library/nfo', { path }, { signal })).json()).text
+}
+
+/** The cover as a blob URL the caller revokes; null when the video has none. */
+export async function fetchVideoCover(video: string, signal: AbortSignal): Promise<string | null> {
+  const response = await request('GET', `/api/library/cover?video=${encodeURIComponent(video)}`, undefined, { signal })
+  return response.status === 204 ? null : URL.createObjectURL(await response.blob())
 }
 
 export async function clearTmdbCache(): Promise<void> {
@@ -184,7 +201,7 @@ async function request(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
-  options?: Pick<RequestInit, 'keepalive'>,
+  options?: Pick<RequestInit, 'keepalive' | 'signal'>,
 ): Promise<Response> {
   const headers: Record<string, string> = { 'X-Plexmo-Token': token ?? '' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -192,6 +209,7 @@ async function request(
   try {
     response = await fetch(path, { ...options, method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   } catch (error) {
+    options?.signal?.throwIfAborted()
     throw new ApiError('network', 0, 'Server neodpovedá.', { cause: error })
   }
   if (!response.ok) throw await toApiError(response)

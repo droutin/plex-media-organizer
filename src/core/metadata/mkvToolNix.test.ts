@@ -22,6 +22,7 @@ describe('mkvToolNixPaths', () => {
     expect(mkvToolNixPaths('D:\\Tools\\MKVToolNix')).toEqual({
       mkvpropedit: 'D:\\Tools\\MKVToolNix\\mkvpropedit.exe',
       mkvmerge: 'D:\\Tools\\MKVToolNix\\mkvmerge.exe',
+      mkvextract: 'D:\\Tools\\MKVToolNix\\mkvextract.exe',
     })
   })
 
@@ -201,6 +202,13 @@ describe.skipIf(process.platform !== 'win32')('renameWhenFree', () => {
 })
 
 describe.skipIf(process.platform !== 'win32')('runProcess', () => {
+  test('kills the program when its signal aborts and rejects with the reason', async () => {
+    const abort = new AbortController()
+    const script = "console.log('up'); setInterval(() => {}, 1000)"
+    const running = runProcess(process.execPath, ['-e', script], () => abort.abort(new Error('zastavené')), abort.signal)
+    await expect(running).rejects.toThrow('zastavené')
+  })
+
   test('passes output on while it still returns all of it', async () => {
     const parts: string[] = []
     const result = await runProcess('cmd.exe', ['/c', 'echo one& echo two'], (text) => parts.push(text))

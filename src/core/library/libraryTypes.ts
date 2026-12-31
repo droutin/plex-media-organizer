@@ -23,6 +23,8 @@ export interface EpisodeNode {
   episodeEnd: number | null
   label: string
   nfo: NfoState
+  /** Where the video's .nfo belongs; `nfo` says whether it is there. */
+  nfoPath: string
   /** The `<video base name>.jpg` Plex shows as the episode thumbnail. */
   thumb: ImageState
 }
@@ -46,6 +48,7 @@ export interface ShowNode {
   name: string
   year: number | null
   nfo: NfoState
+  nfoPath: string
   images: ImageState[]
   seasons: SeasonNode[]
 }
@@ -57,7 +60,7 @@ export interface MovieNode {
   directory: string
   name: string
   year: number | null
-  videos: Array<{ path: string; nfo: NfoState }>
+  videos: Array<{ path: string; nfo: NfoState; nfoPath: string }>
   extras: string[]
   images: ImageState[]
 }

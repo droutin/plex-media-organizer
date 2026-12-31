@@ -126,31 +126,62 @@ export interface ExplorerFieldEntry {
   value: string
 }
 
-/** The non-empty fields as Explorer Details labels and display text, in {@link ExplorerFields} key order. */
-export function explorerFieldList(fields: ExplorerFields): ExplorerFieldEntry[] {
-  const candidates: Array<[string, string | number | string[] | null]> = [
-    ['Title', fields.title],
-    ['Subtitle', fields.subtitle],
-    ['Comment', fields.comment],
-    ['Year', fields.year],
-    ['Release date', fields.releaseDate],
-    ['Genre', fields.genre],
-    ['Directors', fields.directors],
-    ['Writers', fields.writers],
-    ['Producers', fields.producers],
-    ['Publisher', fields.publisher],
-    ['Contributing artists', fields.artists],
-    ['Composers', fields.composers],
-    ['Parental rating', fields.parentalRating],
-    ['Rating', fields.ratingStars === null ? null : `${fields.ratingStars}/5`],
-    ['Keywords', fields.keywords],
-    ['Season', fields.season],
-    ['Episode', fields.episode],
-    ['Author URL', fields.authorUrl],
-    ['Promotion URL', fields.promotionUrl],
-  ]
-  return candidates.flatMap(([label, raw]) => {
-    const value = Array.isArray(raw) ? raw.join(LIST_SEPARATOR) : raw === null ? '' : String(raw)
+const FIELD_LABELS: Record<keyof ExplorerFields, string> = {
+  title: 'Názov',
+  subtitle: 'Podtitul',
+  comment: 'Popis',
+  year: 'Rok',
+  releaseDate: 'Dátum vydania',
+  genre: 'Žáner',
+  directors: 'Réžia',
+  writers: 'Scenár',
+  producers: 'Producent',
+  publisher: 'Štúdio',
+  artists: 'Hrajú',
+  composers: 'Hudba',
+  parentalRating: 'Vek',
+  ratingStars: 'Hodnotenie',
+  keywords: 'Kľúčové slová',
+  season: 'Séria',
+  episode: 'Epizóda',
+  authorUrl: 'Odkaz',
+  promotionUrl: 'Odkaz IMDb',
+}
+
+// An episode stores the show's title, creators and network in these fields.
+const EPISODE_LABELS: Partial<Record<keyof ExplorerFields, string>> = {
+  subtitle: 'Seriál',
+  producers: 'Tvorca',
+  publisher: 'Stanica',
+}
+
+const isFieldKey = (key: string): key is keyof ExplorerFields => Object.hasOwn(FIELD_LABELS, key)
+
+/** The non-empty display texts under their labels, in {@link ExplorerFields} key order. */
+export function labelledFields(
+  values: Partial<Record<keyof ExplorerFields, string>>,
+  isEpisode: boolean,
+): ExplorerFieldEntry[] {
+  return Object.keys(FIELD_LABELS).filter(isFieldKey).flatMap((key) => {
+    const value = values[key] ?? ''
+    const label = (isEpisode ? EPISODE_LABELS[key] : undefined) ?? FIELD_LABELS[key]
     return value === '' ? [] : [{ label, value }]
   })
+}
+
+/** The non-empty fields as Explorer Details labels and display text, in {@link ExplorerFields} key order. */
+export function explorerFieldList(fields: ExplorerFields): ExplorerFieldEntry[] {
+  const values: Partial<Record<keyof ExplorerFields, string>> = {}
+  for (const key of Object.keys(fields).filter(isFieldKey)) {
+    const raw = fields[key]
+    if (raw === null) continue
+    if (Array.isArray(raw)) values[key] = raw.join(LIST_SEPARATOR)
+    else values[key] = key === 'ratingStars' ? ratingText(String(raw)) : String(raw)
+  }
+  return labelledFields(values, fields.season !== null)
+}
+
+/** How a 1 to 5 star rating reads; any other stored text stays as it is. */
+export function ratingText(stars: string): string {
+  return /^[1-5]$/.test(stars) ? `${stars}/5` : stars
 }

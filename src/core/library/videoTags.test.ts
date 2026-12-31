@@ -1,0 +1,114 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { buildExplorerFields } from '../metadata/explorerFields.ts'
+import { fixturePath } from '../metadata/fixtures/fixtures.ts'
+import { buildMatroskaTagsXml } from '../metadata/matroskaTags.ts'
+import { embedCover, isMkvToolNixAvailable, mkvToolNixPaths, writeTags } from '../metadata/mkvToolNix.ts'
+import { mp4PropertyValues, openWindowsPropertySession } from '../metadata/windowsPropertyStore.ts'
+import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes.ts'
+import { createVideoReader, matroskaVideoTags } from './videoTags.ts'
+
+const tag = (targets: string, ...simples: string[]) => `<Tag><Targets>${targets}</Targets>${simples.join('')}</Tag>`
+const simple = (name: string, value: string, nested = '') => `<Simple><Name>${name}</Name><String>${value}</String>${nested}</Simple>`
+const level = (value: number) => `<TargetTypeValue>${value}</TargetTypeValue>`
+const tags = (...groups: string[]) => `<?xml version="1.0"?>\n<!-- <!DOCTYPE Tags SYSTEM "matroskatags.dtd"> -->\n<Tags>${groups.join('')}</Tags>`
+const TRACK_TAG = tag('<TrackUID>1</TrackUID>', simple('BPS', '1000'), simple('DURATION', '00:01'))
+
+describe('matroskaVideoTags', () => {
+  test('splits an episode into known fields and the rest, without repeating the show level', () => {
+    const xml = tags(
+      TRACK_TAG,
+      tag(level(70), simple('TITLE', 'Show'), simple('DATE_RELEASED', '2011'), simple('GENRE', 'Drama'), simple('TMDB', 'tv/1')),
+      tag(level(60), simple('PART_NUMBER', '2')),
+      tag(
+        level(50),
+        simple('TITLE', 'Pilot &amp; more'),
+        simple('SUBTITLE', 'Show'),
+        simple('GENRE', 'Drama'),
+        simple('DATE_RELEASED', '2011-04-17'),
+        simple('PART_NUMBER', '3'),
+        simple('ACTOR', 'Ann', simple('CHARACTER', 'Arya')),
+        simple('ACTOR', 'Bob'),
+        simple('ENCODER', 'x'),
+      ),
+    )
+
+    expect(matroskaVideoTags(xml, true)).toEqual({
+      fields: [
+        { label: 'Názov', value: 'Pilot & more' },
+        { label: 'Seriál', value: 'Show' },
+        { label: 'Rok', value: '2011' },
+        { label: 'Dátum vydania', value: '2011-04-17' },
+        { label: 'Žáner', value: 'Drama' },
+        { label: 'Séria', value: '2' },
+        { label: 'Epizóda', value: '3' },
+      ],
+      other: [
+        { name: 'TMDB', value: 'tv/1' },
+        { name: 'ACTOR', value: 'Ann (Arya); Bob' },
+      ],
+    })
+  })
+
+  test('reports no tags for a file with only technical ones', () => {
+    expect(matroskaVideoTags(tags(TRACK_TAG, tag('', simple('ENCODER', 'libebml'))), false)).toEqual({ fields: [], other: [] })
+    expect(matroskaVideoTags('', false)).toEqual({ fields: [], other: [] })
+  })
+})
+
+const tools = mkvToolNixPaths('C:\\Program Files\\MKVToolNix')
+// PowerShell compiles the C# helper on start
+const REAL_MEDIA_TIMEOUT_MS = 60_000
+
+describe.skipIf(process.platform !== 'win32' || !isMkvToolNixAvailable(tools))('video reader on real media files', () => {
+  let dir: string
+  const reader = createVideoReader()
+  const signal = new AbortController().signal
+  const coverFolders = async () => (await readdir(tmpdir())).filter((name) => name.startsWith('plexmo-cover-'))
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexmo-tags-'))
+  })
+
+  afterAll(async () => {
+    await reader.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  test('reads the tags and the cover written into an MKV and leaves no temporary folder', async () => {
+    const video = join(dir, 'episode.mkv')
+    await copyFile(fixturePath('clip.mkv'), video)
+    const metadata = thronesEpisodeMetadata(1)
+    const xmlPath = join(dir, 'tags.xml')
+    await writeFile(xmlPath, buildMatroskaTagsXml(metadata, buildExplorerFields(metadata)), 'utf8')
+    await writeTags(tools, video, 'Winter Is Coming', xmlPath)
+    await embedCover(tools, video, fixturePath('cover.jpg'))
+    const before = await coverFolders()
+
+    const read = await reader.tags(tools, video, true, signal)
+    const cover = await reader.cover(tools, video, signal)
+
+    expect(read).toMatchObject({ kind: 'ok', container: 'MKV', hasCover: true })
+    expect(read.kind === 'ok' ? read.fields : []).toContainEqual({ label: 'Seriál', value: 'Game of Thrones' })
+    expect(cover?.contentType).toBe('image/jpeg')
+    expect(Buffer.from(cover?.bytes ?? [])).toEqual(await readFile(fixturePath('cover.jpg')))
+    expect(await coverFolders()).toEqual(before)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('reads the known properties of an MP4', async () => {
+    const video = join(dir, 'movie.mp4')
+    await copyFile(fixturePath('clip.mp4'), video)
+    const session = await openWindowsPropertySession(dir)
+    await session.write(video, mp4PropertyValues(buildExplorerFields(matrixMetadata())))
+    await session.close()
+
+    const read = await reader.tags(tools, video, false, signal)
+
+    expect(read).toMatchObject({ kind: 'ok', container: 'MP4', other: [], hasCover: false })
+    const fields = read.kind === 'ok' ? read.fields : []
+    expect(fields).toContainEqual({ label: 'Názov', value: 'The Matrix' })
+    expect(fields).toContainEqual({ label: 'Hodnotenie', value: '4/5' })
+  }, REAL_MEDIA_TIMEOUT_MS)
+})

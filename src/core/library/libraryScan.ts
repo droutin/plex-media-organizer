@@ -58,14 +58,16 @@ export async function scanShows(root: string, keepQualityTags: boolean): Promise
 
   const nodes: ShowNode[] = []
   for (const [directory, episodes] of episodesByShow) {
-    const nfo = await nfoIfPresent(listing.present, join(directory, SHOW_NFO_FILE))
+    const nfoPath = join(directory, SHOW_NFO_FILE)
+    const nfo = await nfoIfPresent(listing.present, nfoPath)
     const folderName = relative(root, directory)
     const bySeason = new Map<number, EpisodeNode[]>()
     for (const { file, season, episode, episodeEnd } of episodes) {
-      const episodeNfo = await nfoIfPresent(listing.present, join(file.directoryName, `${file.baseName}.nfo`))
+      const episodeNfoPath = join(file.directoryName, `${file.baseName}.nfo`)
+      const episodeNfo = await nfoIfPresent(listing.present, episodeNfoPath)
       const node: EpisodeNode = {
         kind: 'episode', id: file.fullPath, videoPath: file.fullPath, season, episode, episodeEnd,
-        label: titleOf(episodeNfo) ?? episodeTitleFromName(file.baseName), nfo: episodeNfo,
+        label: titleOf(episodeNfo) ?? episodeTitleFromName(file.baseName), nfo: episodeNfo, nfoPath: episodeNfoPath,
         thumb: imageState(listing.present, file.directoryName, `${file.baseName}.jpg`),
       }
       bySeason.set(season, [...(bySeason.get(season) ?? []), node])
@@ -77,6 +79,7 @@ export async function scanShows(root: string, keepQualityTags: boolean): Promise
       name: titleOf(nfo) ?? withoutYear(folderName),
       year: yearOf(nfo) ?? getYearMatch(folderName)?.year ?? null,
       nfo,
+      nfoPath,
       images: FOLDER_ART_FILES.map((fileName) => imageState(listing.present, directory, fileName)),
       seasons: [...bySeason].map(([season, seasonEpisodes]) => seasonNode(listing.present, directory, season, seasonEpisodes)).sort(bySeasonOrder),
     })
@@ -106,7 +109,8 @@ export async function scanMovies(root: string, keepQualityTags: boolean): Promis
     const extras = files.filter(isExtra)
     const videos: MovieNode['videos'] = []
     for (const file of main) {
-      videos.push({ path: file.fullPath, nfo: await nfoIfPresent(listing.present, join(file.directoryName, `${file.baseName}.nfo`)) })
+      const nfoPath = join(file.directoryName, `${file.baseName}.nfo`)
+      videos.push({ path: file.fullPath, nfo: await nfoIfPresent(listing.present, nfoPath), nfoPath })
     }
     const folderName = relative(root, directory)
     const firstNfo = videos.map((video) => video.nfo).find((nfo) => titleOf(nfo) !== null) ?? { kind: 'missing' as const }

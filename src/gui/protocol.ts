@@ -13,6 +13,7 @@ import type {
   ShowNode,
   UnmatchedNode,
 } from '../core/library/libraryTypes.ts'
+import type { VideoTags } from '../core/library/videoTags.ts'
 import type { ControlState } from '../core/runControl.ts'
 import type { OverwriteMode, PlanAction, PlanRow, PlanStatus, RunMode, StepActivity } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
@@ -206,6 +207,7 @@ const episodeNodeSchema = z.object({
   episodeEnd: z.number().nullable(),
   label: z.string(),
   nfo: nfoStateSchema,
+  nfoPath: z.string(),
   thumb: imageStateSchema,
 }) satisfies z.ZodType<EpisodeNode>
 
@@ -216,6 +218,7 @@ const showNodeSchema = z.object({
   name: z.string(),
   year: z.number().nullable(),
   nfo: nfoStateSchema,
+  nfoPath: z.string(),
   images: z.array(imageStateSchema),
   seasons: z.array(
     z.object({
@@ -235,7 +238,7 @@ const movieNodeSchema = z.object({
   directory: z.string(),
   name: z.string(),
   year: z.number().nullable(),
-  videos: z.array(z.object({ path: z.string(), nfo: nfoStateSchema })),
+  videos: z.array(z.object({ path: z.string(), nfo: nfoStateSchema, nfoPath: z.string() })),
   extras: z.array(z.string()),
   images: z.array(imageStateSchema),
 }) satisfies z.ZodType<MovieNode>
@@ -309,6 +312,24 @@ export const planItemDetailSchema = z.object({
   ),
   sidecars: z.array(z.object({ itemKey: z.string(), source: z.string(), destination: z.string(), status: planStatusSchema, reason: z.string() })),
 }) satisfies z.ZodType<PlanItemDetail>
+
+export const videoRequestSchema = z.object({ video: z.string() })
+
+export const nfoTextRequestSchema = z.object({ path: z.string() })
+
+export const nfoTextSchema = z.object({ text: z.string() })
+
+export const videoTagsSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('ok'),
+    container: z.enum(['MKV', 'MP4']),
+    fields: z.array(z.object({ label: z.string(), value: z.string() })),
+    other: z.array(z.object({ name: z.string(), value: z.string() })),
+    hasCover: z.boolean(),
+  }),
+  z.object({ kind: z.literal('toolMissing') }),
+  z.object({ kind: z.literal('failed'), reason: z.string() }),
+]) satisfies z.ZodType<VideoTags>
 
 export const errorCodeSchema = z.enum([
   'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log', 'internal',

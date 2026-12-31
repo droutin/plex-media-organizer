@@ -59,7 +59,7 @@ interface ArtworkFolder {
 }
 
 const MATROSKA_EXTENSIONS: ReadonlySet<string> = new Set(['.mkv'])
-const MP4_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v'])
+export const MP4_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v'])
 const BYTES_PER_GIGABYTE = 1024 ** 3
 const OVERWRITE_ALL_REASON = 'Prepíše sa (pôvodný ide do zálohy).'
 

@@ -9,12 +9,14 @@ import {
   encodeEvent,
   libraryPlanRequestSchema,
   libraryTabSchema,
+  nfoTextRequestSchema,
   planCloseRequestSchema,
   planDetailRequestSchema,
   planRequestSchema,
   planSlotSchema,
   presenceLeaveRequestSchema,
   undoRequestSchema,
+  videoRequestSchema,
   type ApplyEvent,
   type ErrorCode,
   type ErrorMessage,
@@ -133,6 +135,16 @@ export function createGuiFetchHandler(
       }
       case 'GET /api/library/image':
         return imageResponse(session, url.searchParams.get('path'))
+      case 'POST /api/library/tags': {
+        const { video } = await parseBody(request, videoRequestSchema)
+        return Response.json(await session.videoTags(video))
+      }
+      case 'POST /api/library/nfo': {
+        const { path } = await parseBody(request, nfoTextRequestSchema)
+        return Response.json({ text: await session.nfoText(path) })
+      }
+      case 'GET /api/library/cover':
+        return coverResponse(session, url.searchParams.get('video'))
       case 'DELETE /api/tmdb-cache':
         await session.clearTmdbCache()
         return new Response(null, { status: 204 })
@@ -288,6 +300,14 @@ async function imageResponse(session: GuiSession, path: string | null): Promise<
   const file = Bun.file(image.path)
   if (!(await file.exists())) return new Response('Not found', { status: 404 })
   return new Response(file, { headers: { 'content-type': image.contentType, 'cache-control': 'no-store' } })
+}
+
+/** 204 when the video has no cover to show. */
+async function coverResponse(session: GuiSession, video: string | null): Promise<Response> {
+  if (video === null) throw new SessionError('bad-request', 'Chýba parameter video.')
+  const cover = await session.videoCover(video)
+  if (cover === null) return new Response(null, { status: 204 })
+  return new Response(cover.bytes, { headers: { 'content-type': cover.contentType, 'cache-control': 'no-store' } })
 }
 
 async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {

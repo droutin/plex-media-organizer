@@ -115,13 +115,13 @@ describe('explorerFieldList', () => {
   test('labels the fields like Explorer, joins lists with semicolons and shows the rating as n/5', () => {
     const list = explorerFieldList(buildExplorerFields(matrixMetadata()))
     expect(list.map((entry) => entry.label)).toEqual([
-      'Title', 'Subtitle', 'Comment', 'Year', 'Release date', 'Genre', 'Directors', 'Writers', 'Producers',
-      'Publisher', 'Contributing artists', 'Composers', 'Parental rating', 'Rating', 'Keywords', 'Author URL',
-      'Promotion URL',
+      'Názov', 'Podtitul', 'Popis', 'Rok', 'Dátum vydania', 'Žáner', 'Réžia', 'Scenár', 'Producent',
+      'Štúdio', 'Hrajú', 'Hudba', 'Vek', 'Hodnotenie', 'Kľúčové slová', 'Odkaz',
+      'Odkaz IMDb',
     ])
-    expect(list).toContainEqual({ label: 'Directors', value: 'Lana Wachowski; Lilly Wachowski' })
-    expect(list).toContainEqual({ label: 'Rating', value: '4/5' })
-    expect(list).toContainEqual({ label: 'Year', value: '1999' })
+    expect(list).toContainEqual({ label: 'Réžia', value: 'Lana Wachowski; Lilly Wachowski' })
+    expect(list).toContainEqual({ label: 'Hodnotenie', value: '4/5' })
+    expect(list).toContainEqual({ label: 'Rok', value: '1999' })
   })
 
   test('skips null, empty text and empty lists', () => {
@@ -129,15 +129,16 @@ describe('explorerFieldList', () => {
       ...matrixMetadata(), tagline: '', overview: '', genres: [], studios: [], imdbId: null, directors: [], voteCount: 0,
     })
     const labels = explorerFieldList(bare).map((entry) => entry.label)
-    for (const skipped of ['Subtitle', 'Comment', 'Genre', 'Publisher', 'Promotion URL', 'Directors', 'Rating', 'Season', 'Episode']) {
+    for (const skipped of ['Podtitul', 'Popis', 'Žáner', 'Štúdio', 'Odkaz IMDb', 'Réžia', 'Hodnotenie', 'Séria', 'Epizóda']) {
       expect(labels).not.toContain(skipped)
     }
-    expect(labels).toContain('Title')
+    expect(labels).toContain('Názov')
   })
 
-  test('includes season and episode for an episode', () => {
+  test('includes season and episode for an episode and names the show fields as such', () => {
     const list = explorerFieldList(buildExplorerFields(thronesEpisodeMetadata(1)))
-    expect(list).toContainEqual({ label: 'Season', value: '1' })
-    expect(list).toContainEqual({ label: 'Episode', value: '1' })
+    expect(list).toContainEqual({ label: 'Séria', value: '1' })
+    expect(list).toContainEqual({ label: 'Epizóda', value: '1' })
+    expect(list).toContainEqual({ label: 'Seriál', value: 'Game of Thrones' })
   })
 })

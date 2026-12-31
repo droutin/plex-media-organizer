@@ -30,6 +30,7 @@ describe('showsView', () => {
     name: 'Show',
     year: 2020,
     nfo: read(true, 'Plot of the show'),
+    nfoPath: 'C:\\lib\\tvshow.nfo',
     images: [image('poster.jpg', true), image('fanart.jpg', false)],
     seasons: [
       {
@@ -40,7 +41,7 @@ describe('showsView', () => {
         plexPoster: image('Season01.jpg', true),
         episodes: [
           {
-            kind: 'episode', id: 'e1', videoPath: 'C:\\lib\\e1.mkv', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo: read(false, 'Pilot plot'),
+            kind: 'episode', id: 'e1', videoPath: 'C:\\lib\\e1.mkv', season: 1, episode: 1, episodeEnd: null, label: 'Pilot', nfo: read(false, 'Pilot plot'), nfoPath: 'C:\\lib\\e1.nfo',
             thumb: image('e1.jpg', true),
           },
         ],
@@ -53,7 +54,7 @@ describe('showsView', () => {
         plexPoster: null,
         episodes: [
           {
-            kind: 'episode', id: 'e0', videoPath: 'C:\\lib\\e0.mkv', season: 0, episode: 1, episodeEnd: null, label: 'Special', nfo: { kind: 'missing' },
+            kind: 'episode', id: 'e0', videoPath: 'C:\\lib\\e0.mkv', season: 0, episode: 1, episodeEnd: null, label: 'Special', nfo: { kind: 'missing' }, nfoPath: 'C:\\lib\\e0.nfo',
             thumb: image('e0.jpg', false),
           },
         ],
@@ -96,7 +97,7 @@ describe('moviesView', () => {
     directory: 'C:\\m',
     name: 'Movie',
     year: null,
-    videos: videos.map((path, index) => ({ path, nfo: index === 0 ? read(true, 'Movie plot') : { kind: 'missing' } })),
+    videos: videos.map((path, index) => ({ path, nfo: index === 0 ? read(true, 'Movie plot') : { kind: 'missing' }, nfoPath: `${path}.nfo` })),
     extras: [],
     images: [image('poster.jpg', true)],
   })

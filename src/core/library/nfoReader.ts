@@ -1,12 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { isPlexmoNfoContent } from '../metadata/kodiNfo.ts'
 import { yearFromDate } from '../metadata/mediaMetadata.ts'
+import { decodeXmlText } from '../metadata/xml.ts'
 import { hasErrorCode } from '../paths.ts'
 import type { NfoIds, NfoState } from './libraryTypes.ts'
 
 const KODI_ROOT_PATTERN = /<(movie|tvshow|episodedetails)[\s>/]/
-const TOKEN_PATTERN = /<!\[CDATA\[([\s\S]*?)\]\]>|&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi
-const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const IMDB_ID_PATTERN = /^tt\d+$/
 const NOT_KODI_REASON = 'Nie je to Kodi .nfo (chýba <movie>, <tvshow> alebo <episodedetails>).'
 
@@ -45,19 +44,8 @@ function element(content: string, name: string): string | null {
 function elements(content: string, name: string): Array<{ attributes: string; value: string }> {
   const pattern = new RegExp(`<${name}(\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'gi')
   return [...content.matchAll(pattern)].flatMap((match) => {
-    const value = decode(match[2] ?? '').trim()
+    const value = decodeXmlText(match[2] ?? '').trim()
     return value === '' ? [] : [{ attributes: match[1] ?? '', value }]
-  })
-}
-
-function decode(raw: string): string {
-  return raw.replace(TOKEN_PATTERN, (token, cdata: string | undefined, entity: string | undefined) => {
-    if (cdata !== undefined) return cdata
-    if (entity === undefined) return token
-    const named = NAMED_ENTITIES[entity.toLowerCase()]
-    if (named !== undefined) return named
-    const codePoint = entity[1] === 'x' || entity[1] === 'X' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
-    return Number.isSafeInteger(codePoint) && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : token
   })
 }
 

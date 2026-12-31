@@ -64,7 +64,8 @@ export class WindowsPropertyError extends Error {}
 
 export interface WindowsPropertySession {
   write(path: string, values: WindowsPropertyValues): Promise<void>
-  read(path: string, names: WindowsPropertyName[]): Promise<Partial<Record<WindowsPropertyName, string>>>
+  /** Aborting kills the PowerShell process, which ends the session. */
+  read(path: string, names: WindowsPropertyName[], signal?: AbortSignal): Promise<Partial<Record<WindowsPropertyName, string>>>
   close(): Promise<void>
 }
 
@@ -131,7 +132,24 @@ export async function openWindowsPropertySession(workDirectory: string): Promise
       enqueue(async () => {
         await send({ op: 'write', path, values })
       }),
-    read: (path, names) => enqueue(() => send({ op: 'read', path, names })),
+    read: (path, names, signal) =>
+      enqueue(async () => {
+        signal?.throwIfAborted()
+        const kill = () => {
+          closed = true
+          child.kill()
+        }
+        signal?.addEventListener('abort', kill)
+        try {
+          return await send({ op: 'read', path, names })
+        } catch (error) {
+          if (!signal?.aborted) throw error
+          await child.exited
+          throw signal.reason
+        } finally {
+          signal?.removeEventListener('abort', kill)
+        }
+      }),
     close: async () => {
       if (!closed) {
         closed = true
