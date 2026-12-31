@@ -97,7 +97,7 @@ export async function openWindowsPropertySession(workDirectory: string): Promise
   await writeFile(scriptPath, propertyStoreScript, 'utf8')
   const child = Bun.spawn(
     ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
-    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
+    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', windowsHide: true },
   )
   const lines = readLines(child.stdout)
   // drained from the start so a chatty stderr cannot fill the pipe and block the session

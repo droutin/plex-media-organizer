@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "bun build ./src/main.ts --compile --outfile plexmo.exe",
+    "build": "bun build ./src/main.ts --compile --aot --windows-hide-console --outfile plexmo.exe",
     "typecheck": "tsc && tsc -p src/gui/web",
     "test": "bun test"
   },

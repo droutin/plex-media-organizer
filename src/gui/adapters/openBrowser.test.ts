@@ -15,18 +15,20 @@ describe('openBrowser', () => {
   ] as const)('runs the default-browser command on %s', (platform, expected) => {
     const calls: string[][] = []
 
-    openBrowser(URL, platform, (argv) => calls.push(argv))
+    const opened = openBrowser(URL, platform, (argv) => calls.push(argv))
 
+    expect(opened).toBe(true)
     expect(calls).toEqual([[...expected]])
   })
 
-  test('warns with the URL instead of throwing when the command cannot start', () => {
+  test('warns with the URL and reports the failure instead of throwing when the command cannot start', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
 
-    openBrowser(URL, 'linux', () => {
+    const opened = openBrowser(URL, 'linux', () => {
       throw new Error('ENOENT: xdg-open')
     })
 
+    expect(opened).toBe(false)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0]?.[0])).toContain(URL)
   })

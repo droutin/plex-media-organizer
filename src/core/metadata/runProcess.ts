@@ -9,7 +9,8 @@ export async function runProcess(
   args: string[],
   onStdout?: (text: string) => void,
 ): Promise<ProcessResult> {
-  const child = Bun.spawn([command, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  // The built program has no console, so without windowsHide each helper opens a visible window of its own.
+  const child = Bun.spawn([command, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   const [stdout, stderr, exitCode] = await Promise.all([
     readText(child.stdout, onStdout),
     new Response(child.stderr).text(),

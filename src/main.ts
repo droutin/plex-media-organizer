@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { format } from 'node:util'
-import { createInterface } from 'node:readline/promises'
 import { loadConfig } from './core/config.ts'
 import { createCrashLog, mirrorConsole, type CrashLog } from './core/crashLog.ts'
 import { errorMessage } from './core/errors.ts'
+import { showErrorDialog } from './gui/adapters/errorDialog.ts'
 import { openBrowser } from './gui/adapters/openBrowser.ts'
 import { startGuiServer } from './gui/server.ts'
 
@@ -15,10 +15,17 @@ function defaultConfigPath(): string {
 async function runGui(configPath: string): Promise<void> {
   const gui = await startGuiServer({ configPath, crashLog })
   console.log(`Plex Media Organizer beží na ${gui.url}`)
-  console.log('Ukonči ho tlačidlom Ukončiť v prehliadači, Ctrl+C alebo zatvorením tohto okna.')
-  openBrowser(gui.url, process.platform, (argv) => {
+  console.log('Ukonči ho tlačidlom Ukončiť v prehliadači alebo cez Ctrl+C v termináli.')
+  const opened = openBrowser(gui.url, process.platform, (argv) => {
     Bun.spawn(argv, { stdio: ['ignore', 'ignore', 'ignore'] })
   })
+  if (!opened) {
+    // The box blocks the server too, so the page loads only after OK.
+    showErrorDialog(
+      `Prehliadač sa nepodarilo otvoriť. Skopíruj toto okno cez Ctrl+C, stlač OK a otvor adresu:\n${gui.url}\n\n` +
+        `Adresa je zapísaná aj v súbore ${crashLog.path()}`,
+    )
+  }
   // First Ctrl+C stops an apply after the current video or an undo after the current row and saves the log; a second one exits at once.
   let interrupted = false
   process.on('SIGINT', () => {
@@ -34,12 +41,6 @@ async function runGui(configPath: string): Promise<void> {
   await gui.stop()
 }
 
-async function waitForEnter(message: string): Promise<void> {
-  const prompt = createInterface({ input: process.stdin, output: process.stdout })
-  await prompt.question(message)
-  prompt.close()
-}
-
 // Errors land next to the config until a config names the logs folder (followCrashLogTo).
 // A failed log write goes straight to stderr: console.error is mirrored into the same log.
 const crashLog: CrashLog = createCrashLog(dirname(defaultConfigPath()), () => new Date(), (error) => {
@@ -47,18 +48,29 @@ const crashLog: CrashLog = createCrashLog(dirname(defaultConfigPath()), () => ne
 `)
 })
 let exitReason = 'program skončil'
+let failed = false
 
 function installCrashHooks(): void {
   mirrorConsole(crashLog, console)
   const crash = (kind: string) => (error: unknown) => {
-    exitReason = kind
     // console.error is mirrored, so this also writes the crash log.
     console.error(`${kind}:`, error)
-    process.exit(1)
+    failAndExit(kind, `${kind}: ${errorMessage(error)}`)
   }
   process.on('uncaughtException', crash('Neočakávaná chyba'))
   process.on('unhandledRejection', crash('Nezachytená chyba'))
-  process.on('exit', (code) => crashLog.runInterrupted(`${exitReason}, kód ${code}`))
+  process.on('exit', (code) => {
+    if (!failed) crashLog.runInterrupted(`${exitReason}, kód ${code}`)
+  })
+}
+
+// The box blocks and the user may kill the process instead of clicking OK, so the logs are written first.
+function failAndExit(reason: string, message: string): void {
+  if (failed) return
+  failed = true
+  crashLog.runInterrupted(`${reason}, kód 1`)
+  showErrorDialog(`${message}\n\nPodrobnosti sú v súbore ${crashLog.path()}`)
+  process.exit(1)
 }
 
 async function followCrashLogTo(configPath: string): Promise<void> {
@@ -77,8 +89,7 @@ async function main(): Promise<void> {
     await runGui(defaultConfigPath())
   } catch (error) {
     console.error(errorMessage(error))
-    process.exitCode = 1
-    await waitForEnter('Stlač Enter pre zatvorenie okna.')
+    failAndExit('zlyhanie štartu', errorMessage(error))
   }
 }
 
