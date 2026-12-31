@@ -169,6 +169,20 @@ describe('computePlan', () => {
     expect(sidecarRow?.destination).toBe('C:\\Library\\Movies\\Inception (2010)\\Inception (2010).en.srt')
   })
 
+  test.each<[string, string[], string, string | null]>([
+    ['the longer of two episode numbers', ['Show.S01E1', 'Show.S01E10'], 'Show.S01E10', 'Show.S01E10'],
+    ['no video when its own edition conflicts', ['Alien.1979', 'Alien.1979.Directors.Cut'], 'Alien.1979.Directors.Cut.en', null],
+    ['the only video, after a separator', ['Alien.1979'], 'Alien.1979 [en]', 'Alien.1979'],
+    ['no video when the name goes on without a separator', ['Show.S01E1'], 'Show.S01E10', null],
+    ['no video when its own is a sample', ['Alien.1979', 'Alien.1979.sample'], 'Alien.1979.sample.en', null],
+  ])('gives a subtitle to %s', (_case, videos, subtitle, owner) => {
+    const file = (baseName: string, extension: string) => sourceFile({ fullPath: `C:\\Inbox\\${baseName}${extension}`, baseName, extension })
+    const samples = { sizeBytes: 1 }
+    const allFiles = [...videos.map((name) => ({ ...file(name, '.mkv'), ...(name.endsWith('sample') ? samples : {}) })), file(subtitle, '.srt')]
+    const owners = run({ allFiles }).flatMap((row) => (row.action === 'MoveSidecar' ? row.videoSources : []))
+    expect(owners).toEqual(owner === null ? [] : [`C:\\Inbox\\${owner}.mkv`])
+  })
+
   test('records the video a sidecar row moves with', () => {
     const video = sourceFile({ fullPath: 'C:\\Inbox\\Inception.2010.mkv', baseName: 'Inception.2010' })
     const subtitle = sourceFile({ fullPath: 'C:\\Inbox\\Inception.2010.en.srt', baseName: 'Inception.2010.en', extension: '.srt' })

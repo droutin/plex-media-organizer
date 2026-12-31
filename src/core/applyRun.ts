@@ -1,12 +1,14 @@
 import { join } from 'node:path'
-import { applyPlanRow, removeEmptyFolders } from './applyPlan.ts'
+import { applyPlanRow, removeEmptyFolders, VIDEO_NOT_MOVED_REASON } from './applyPlan.ts'
 import { metadataOutputsEnabled, type ResolvedConfig } from './config.ts'
 import { saveRunLog, type RunJournal } from './csvLog.ts'
 import { errorMessage } from './errors.ts'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
+import { isAnchor } from './planItems.ts'
 import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
 import type { Checkpoint } from './runControl.ts'
 import type { PlanRow, RunMode, StepActivity } from './types.ts'
+import { handOver, isInPlace } from './videoOrder.ts'
 
 /** Reason set on rows a stopped run never processed. */
 export const RUN_STOPPED_REASON = 'Nespracované: beh bol ukončený.'
@@ -78,23 +80,51 @@ export async function loadPlan(
   return buildPlan(config, runId, timestamp, mode, { ...options, refresh })
 }
 
-/** Applies the rows of each video in order; once the checkpoint says stop, that row and all later ones become Skipped. */
-export async function applyRows(videos: PlanRow[][], writer: MetadataWriter, hooks: ApplyHooks): Promise<PlanRow[]> {
-  const steps = videos.flatMap((rows) => rows.map((row, position) => ({ row, startsVideo: position === 0 })))
+/** `stopped` is true only when the stop left rows out; a video counts when it had planned work, failed work included. */
+export interface ApplyResult {
+  rows: PlanRow[]
+  stopped: boolean
+  finishedVideos: number
+  remainingVideos: number
+}
+
+/**
+ * Applies the rows of each video in order; once the checkpoint says stop, that row and all later ones become
+ * Skipped. A step several videos share waits for the first of them that gets in place.
+ */
+export async function applyRows(videos: PlanRow[][], writer: MetadataWriter, hooks: ApplyHooks): Promise<ApplyResult> {
+  const groups = videos.map((rows) => [...rows])
   const results: PlanRow[] = []
+  let finishedVideos = 0
+  let remainingVideos = 0
   let stopped = false
   let journalFailed = false
-  for (const [index, { row, startsVideo }] of steps.entries()) {
-    stopped ||= (await hooks.checkpoint({ startsVideo })) === 'stop'
-    if (!stopped) hooks.onStart(row, index)
-    const result: PlanRow = stopped
-      ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }
-      : await applyRow(row, writer, hooks.onActivity)
-    results.push(result)
-    journalFailed = recordRow(hooks.journal, result, journalFailed)
-    hooks.onRow(result, index)
+  for (const [position, group] of groups.entries()) {
+    let isVideoMissing = false
+    for (const [step, row] of group.entries()) {
+      const isOrphan: boolean = !stopped && isVideoMissing && row.status === 'Planned' && (row.videoSources ?? []).length > 1
+      if (isOrphan && handOver(row, groups.slice(position + 1))) continue
+      stopped ||= (await hooks.checkpoint({ startsVideo: step === 0 })) === 'stop'
+      const index = results.length
+      if (!stopped) hooks.onStart(row, index)
+      const result: PlanRow = stopped
+        ? skipped(row, RUN_STOPPED_REASON)
+        : isOrphan
+          ? skipped(row, VIDEO_NOT_MOVED_REASON)
+          : await applyRow(row, writer, hooks.onActivity)
+      if (step === 0) {
+        isVideoMissing = isAnchor(result) && !isInPlace(result)
+        if (group.some(({ status }) => status === 'Planned')) {
+          if (stopped) remainingVideos += 1
+          else finishedVideos += 1
+        }
+      }
+      results.push(result)
+      journalFailed = recordRow(hooks.journal, result, journalFailed)
+      hooks.onRow(result, index)
+    }
   }
-  return results
+  return { rows: results, stopped, finishedVideos, remainingVideos }
 }
 
 /** Only the writer cleanup failed; the run log was saved at `logPath`. */
@@ -143,6 +173,10 @@ export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
   }
   if (disposeFailed) throw new WriterDisposeError(disposeError, logPath)
   return logPath
+}
+
+function skipped(row: PlanRow, reason: string): PlanRow {
+  return { ...row, status: 'Skipped', reason }
 }
 
 async function applyRow(row: PlanRow, writer: MetadataWriter, onActivity: ApplyHooks['onActivity']): Promise<PlanRow> {

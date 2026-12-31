@@ -69,7 +69,7 @@ describe('undoRows', () => {
     await writeFile(file, 'x')
     const reported: number[] = []
 
-    const results = await undoRows([deleteRow(file)], {
+    const { rows: results } = await undoRows([deleteRow(file)], {
       onRow: (_row, index) => reported.push(index),
       checkpoint: goOn,
     })
@@ -87,7 +87,7 @@ describe('undoRows', () => {
     const reported: Array<[number, string]> = []
     let stop = false
 
-    const results = await undoRows([deleteRow(first), deleteRow(second)], {
+    const { rows: results } = await undoRows([deleteRow(first), deleteRow(second)], {
       onRow: (row, index) => {
         reported.push([index, row.status])
         stop = true

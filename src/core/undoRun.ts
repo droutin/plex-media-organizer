@@ -11,12 +11,18 @@ interface UndoHooks {
   checkpoint: Checkpoint
 }
 
+/** `stopped` is true only when the stop left rows out. */
+export interface UndoResult {
+  rows: UndoRow[]
+  stopped: boolean
+}
+
 export function isUndoableLog(path: string): boolean {
   return path.includes('-apply.csv') || path.includes('-tag.csv')
 }
 
 /** Undoes rows in order; once the checkpoint says stop, that row and all later ones become Skipped. */
-export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoRow[]> {
+export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoResult> {
   const results: UndoRow[] = []
   let stopped = false
   for (const [index, row] of rows.entries()) {
@@ -28,24 +34,24 @@ export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoR
     results.push(result)
     hooks.onRow(result, index)
   }
-  return results
+  return { rows: results, stopped }
 }
 
 /**
  * Undoes rows like `undoRows` and follows the run in the crash log, so an undo cut short is reported at
  * the next start. A throw leaves the run open in the log; the caller records the failure.
  */
-export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: CrashLog, hooks: UndoHooks): Promise<UndoRow[]> {
+export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: CrashLog, hooks: UndoHooks): Promise<UndoResult> {
   crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(logPath), total: rows.length, logPath })
-  const results = await undoRows(rows, {
+  const result = await undoRows(rows, {
     onRow: (row, index) => {
       crashLog.runStep(index + 1)
       hooks.onRow(row, index)
     },
     checkpoint: hooks.checkpoint,
   })
-  crashLog.runFinished(statusCountsText(results))
-  return results
+  crashLog.runFinished(statusCountsText(result.rows))
+  return result
 }
 
 /** Short label for a run log: its timestamp and mode, or the file name when it does not follow the naming scheme. */

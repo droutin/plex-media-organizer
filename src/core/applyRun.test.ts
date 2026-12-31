@@ -19,6 +19,7 @@ import { baseConfig } from './testing/baseConfig.ts'
 import { fakeMetadataWriter, matrixFields } from './testing/metadataFakes.ts'
 import type { Checkpoint } from './runControl.ts'
 import type { PlanRow } from './types.ts'
+import { groupRowsByVideo } from './videoOrder.ts'
 
 let dir: string
 
@@ -106,7 +107,7 @@ describe('applyRows', () => {
   test('keeps running when the journal cannot write and reports it once', async () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const reported = spyOn(console, 'error').mockImplementation(() => undefined)
-    const results = await applyRows(videosOf(skipRow, skipRow, skipRow), fakeMetadataWriter(), {
+    const { rows: results } = await applyRows(videosOf(skipRow, skipRow, skipRow), fakeMetadataWriter(), {
       ...noSteps,
       onRow: () => undefined,
       checkpoint: goOn,
@@ -130,7 +131,7 @@ describe('applyRows', () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const writer = fakeMetadataWriter({ writeNfo: async () => { throw new Error('disk gone') } })
 
-    const results = await applyRows(videosOf(nfoRow, skipRow), writer, { ...noSteps, onRow: () => undefined, checkpoint: goOn, journal: noJournal })
+    const { rows: results } = await applyRows(videosOf(nfoRow, skipRow), writer, { ...noSteps, onRow: () => undefined, checkpoint: goOn, journal: noJournal })
 
     expect(results[0]).toEqual({ ...nfoRow, status: 'Failed', reason: 'disk gone' })
     expect(results[1]).toEqual(skipRow)
@@ -146,7 +147,7 @@ describe('applyRows', () => {
     const started: number[] = []
     let stop = false
 
-    const results = await applyRows(videosOf(first, second, third), fakeMetadataWriter(), {
+    const { rows: results } = await applyRows(videosOf(first, second, third), fakeMetadataWriter(), {
       ...noSteps,
       onStart: (_row, index) => started.push(index),
       onRow: (reportedRow, index) => {
@@ -165,22 +166,56 @@ describe('applyRows', () => {
   })
 })
 
-describe('applyRows steps', () => {
-  test('tells the checkpoint which rows start a video', async () => {
-    const skipRow = row({ status: 'Skipped' })
-    const starts: boolean[] = []
-    await applyRows([[skipRow, skipRow], [skipRow]], fakeMetadataWriter(), {
+describe('steps several videos share', () => {
+  const inbox = (name: string) => join(dir, 'inbox', `${name}.mkv`)
+  const library = (name: string) => join(dir, 'Show', `${name}.mkv`)
+  const move = (name: string) => row({ mediaType: 'TV', source: inbox(name), destination: library(name) })
+  const showNfo = () =>
+    row({
+      action: 'WriteNfo', mediaType: 'TV', source: join(dir, 'Show'), destination: join(dir, 'Show', 'tvshow.nfo'),
+      videoSources: [inbox('1'), inbox('2'), inbox('3')],
+      payload: { kind: 'nfo', content: '', videoPath: null, overwrite: 'no' },
+    })
+
+  // the library folder exists from earlier runs, so only the owners decide
+  async function runShow(present: string[], taken: string[], checkpoint: Checkpoint) {
+    await mkdir(join(dir, 'inbox'))
+    await mkdir(join(dir, 'Show'))
+    for (const name of present) await writeFile(inbox(name), '')
+    for (const name of taken) await writeFile(library(name), '')
+    const plan = [move('1'), move('2'), move('3'), showNfo()]
+    const reported: number[] = []
+    const run = await applyRows(groupRowsByVideo(plan), fakeMetadataWriter(), {
       ...noSteps,
-      onRow: () => undefined,
-      checkpoint: async ({ startsVideo }) => {
-        starts.push(startsVideo)
-        return 'continue'
-      },
+      onRow: (_row, index) => reported.push(index),
+      checkpoint,
       journal: noJournal,
     })
-    expect(starts).toEqual([true, false, true])
+    expect(reported).toEqual([0, 1, 2, 3])
+    return { ...run, steps: run.rows.map((result) => `${result.action} ${result.status}`) }
+  }
+
+  test.each<[string, string[], string[], string[]]>([
+    ['with the first video', ['1', '2', '3'], [], ['Move Moved', 'WriteNfo Written', 'Move Moved', 'Move Moved']],
+    ['with the second when the first failed', ['2', '3'], [], ['Move Failed', 'Move Moved', 'WriteNfo Written', 'Move Moved']],
+    ['with the last when the others failed or conflict', ['2', '3'], ['2'], ['Move Failed', 'Move Conflict', 'Move Moved', 'WriteNfo Written']],
+    ['never when no video got in place', [], [], ['Move Failed', 'Move Failed', 'Move Failed', 'WriteNfo Skipped']],
+  ])('run %s', async (_case, present, taken, steps) => {
+    const run = await runShow(present, taken, goOn)
+    expect(run.steps).toEqual(steps)
+    expect(run).toMatchObject({ stopped: false, finishedVideos: 3, remainingVideos: 0 })
   })
 
+  test('are left out by a stop that comes before the next video takes them over', async () => {
+    let videos = 0
+    const run = await runShow(['2', '3'], [], async ({ startsVideo }) => (startsVideo && ++videos > 1 ? 'stop' : 'continue'))
+    expect(run.steps).toEqual(['Move Failed', 'Move Skipped', 'WriteNfo Skipped', 'Move Skipped'])
+    expect(run.rows.slice(1).map(({ reason }) => reason)).toEqual(Array(3).fill(RUN_STOPPED_REASON))
+    expect(run).toMatchObject({ stopped: true, finishedVideos: 1, remainingVideos: 2 })
+  })
+})
+
+describe('applyRows steps', () => {
   test('announces a row before its activity and its result', async () => {
     const video = join(dir, 'movie.mkv')
     await writeFile(video, 'x')

@@ -273,7 +273,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
           sidecar.baseName.toLowerCase() === sourceFile.baseName.toLowerCase()
 
         if (!isSubtitle && !isExactSidecar) continue
-        if (isSubtitle && !sidecar.baseName.toLowerCase().startsWith(sourceFile.baseName.toLowerCase())) continue
+        if (isSubtitle && closestVideoName(sidecar, siblings) !== sourceFile.baseName.toLowerCase()) continue
 
         let suffix = ''
         if (isSubtitle && sidecar.baseName.length > sourceFile.baseName.length) {
@@ -340,6 +340,16 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
   }
 
   return plan
+}
+
+/** The longest name of a video next to the subtitle that its own name equals or continues after a separator. */
+function closestVideoName(subtitle: SourceFile, siblings: readonly SourceFile[]): string | null {
+  const baseName = subtitle.baseName.toLowerCase()
+  const names = siblings
+    .filter((file) => VIDEO_EXTENSIONS.has(file.extension))
+    .map((file) => file.baseName.toLowerCase())
+    .filter((name) => baseName.startsWith(name) && !/^[\p{L}\p{N}]/u.test(baseName.slice(name.length)))
+  return names.toSorted((a, b) => b.length - a.length)[0] ?? null
 }
 
 export interface BuildPlanOptions {

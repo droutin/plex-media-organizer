@@ -57,7 +57,7 @@ export function UndoPicker({ logsPath, crashLog, onExit }: UndoPickerProps) {
   async function runUndo(logPath: string, rowsToUndo: UndoRow[]) {
     setStage({ kind: 'applying', undoRows: rowsToUndo, index: 0 })
     const progress = [...rowsToUndo]
-    const results = await trackedUndo(logPath, rowsToUndo, crashLog, {
+    const { rows: results } = await trackedUndo(logPath, rowsToUndo, crashLog, {
       onRow: (row, index) => {
         progress[index] = row
         setStage({ kind: 'applying', undoRows: [...progress], index: index + 1 })

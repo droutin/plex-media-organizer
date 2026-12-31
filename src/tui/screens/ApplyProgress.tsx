@@ -32,7 +32,7 @@ export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: App
 
     async function run() {
       const next = videos.flat()
-      const finished = await applyRows(videos, writer, {
+      const { rows: finished } = await applyRows(videos, writer, {
         onStart: (row) => setStep({ fileName: basename(row.destination || row.source), activity: null }),
         onActivity: (activity) => setStep((current) => current && { ...current, activity }),
         onRow: (row, index) => {

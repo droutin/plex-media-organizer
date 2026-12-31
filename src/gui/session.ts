@@ -7,7 +7,6 @@ import {
   loadPlan,
   backupDirFor,
   makeRunId,
-  RUN_STOPPED_REASON,
   runLogName,
   TagNotConfiguredError,
   WriterDisposeError,
@@ -33,7 +32,7 @@ import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmd
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
 import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
-import { countVideos, groupRowsByVideo } from '../core/videoOrder.ts'
+import { groupRowsByVideo } from '../core/videoOrder.ts'
 import { RunFeed } from './runFeed.ts'
 import {
   toPlanRowView,
@@ -284,7 +283,7 @@ export class GuiSession {
       const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
-      const results = await applyRows(videos, writer, {
+      const { rows: results, stopped, finishedVideos, remainingVideos } = await applyRows(videos, writer, {
         onStart: (row, index) => feed.publish({ type: 'step', index, total, row: toPlanRowView(row) }),
         onActivity: (activity) => feed.publish({ type: 'activity', activity }),
         onRow: (row, index) => {
@@ -305,14 +304,13 @@ export class GuiSession {
         logPath = error.logPath
       }
       crashLog.runFinished(statusCountsText(results))
-      const { finished, remaining } = countVideos(videos, results)
       feed.publish({
         type: 'done',
         logPath,
         summary: summarizeStatuses(results),
-        cancelled: wasStopped(results),
-        finishedVideos: finished,
-        remainingVideos: remaining,
+        cancelled: stopped,
+        finishedVideos,
+        remainingVideos,
       })
     } catch (error) {
       console.error(error)
@@ -355,11 +353,11 @@ export class GuiSession {
     const { crashLog } = this.options
     const total = review.rows.length
     try {
-      const results = await trackedUndo(review.logPath, review.rows, crashLog, {
+      const { rows: results, stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
         onRow: (row, index) => feed.publish({ type: 'row', index, total, row }),
         checkpoint: control.checkpoint,
       })
-      feed.publish({ type: 'done', summary: summarizeUndo(results), cancelled: wasStopped(results) })
+      feed.publish({ type: 'done', summary: summarizeUndo(results), cancelled: stopped })
     } catch (error) {
       console.error(error)
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
@@ -671,8 +669,4 @@ function configFileExists(configPath: string): boolean {
 
 function configMissing(): SessionError {
   return new SessionError('config-missing', 'Konfiguračný súbor neexistuje.')
-}
-
-function wasStopped(rows: ReadonlyArray<{ reason: string }>): boolean {
-  return rows.some((row) => row.reason === RUN_STOPPED_REASON)
 }

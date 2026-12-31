@@ -1,5 +1,5 @@
-import { RUN_STOPPED_REASON } from './applyRun.ts'
-import { isAnchor, keyOf } from './planItems.ts'
+import { samePath } from './paths.ts'
+import { isAnchor, keyOf, videoPath } from './planItems.ts'
 import type { PlanAction, PlanRow } from './types.ts'
 
 const STEP_RANK: Record<PlanAction, number> = {
@@ -17,8 +17,8 @@ const STEP_RANK: Record<PlanAction, number> = {
 
 /**
  * Splits rows into one group per video, in the order of the plan: its move, sidecars, tags, NFO, images.
- * A step several videos share goes with the first of them that is not excluded; a row of no video is a
- * group of its own.
+ * A step several videos share goes with the first of them that is not excluded; the run hands it over when
+ * that video does not get in place. A row of no video is a group of its own.
  */
 export function groupRowsByVideo(rows: readonly PlanRow[]): PlanRow[][] {
   const videos = new Map<string, PlanRow>()
@@ -37,22 +37,26 @@ export function groupRowsByVideo(rows: readonly PlanRow[]): PlanRow[][] {
     groups.push(started)
     if (video !== null) groupByVideo.set(video, started)
   }
-  return groups.map((group) => group.sort((a, b) => STEP_RANK[a.action] - STEP_RANK[b.action]))
+  return groups.map((group) => group.sort(byStep))
 }
 
-/** How many groups with work to do the run got through and how many a stop left untouched; `results` are the run's rows. */
-export function countVideos(videos: PlanRow[][], results: PlanRow[]): { finished: number; remaining: number } {
-  let offset = 0
-  let finished = 0
-  let remaining = 0
-  for (const rows of videos) {
-    const wasStopped = results[offset]?.reason === RUN_STOPPED_REASON
-    offset += rows.length
-    if (!rows.some((row) => row.status === 'Planned')) continue
-    if (wasStopped) remaining += 1
-    else finished += 1
-  }
-  return { finished, remaining }
+/** Whether a video row's file is where its metadata goes, after the run has processed the row. */
+export function isInPlace(video: PlanRow): boolean {
+  return video.status === 'Moved' || samePath(video.source, videoPath(video))
+}
+
+/** Moves a shared step to the first of `later` whose video also needs it and is not excluded; false when there is none. */
+export function handOver(row: PlanRow, later: readonly PlanRow[][]): boolean {
+  const owners = new Set((row.videoSources ?? []).map(keyOf))
+  const next = later.find(([video]) => video !== undefined && isAnchor(video) && video.status !== 'Skipped' && owners.has(keyOf(video.source)))
+  if (next === undefined) return false
+  next.push(row)
+  next.sort(byStep)
+  return true
+}
+
+function byStep(a: PlanRow, b: PlanRow): number {
+  return STEP_RANK[a.action] - STEP_RANK[b.action]
 }
 
 function videoOf(row: PlanRow, videos: ReadonlyMap<string, PlanRow>): string | null {

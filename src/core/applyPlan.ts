@@ -4,6 +4,8 @@ import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { pathExists, samePath } from './paths.ts'
 import type { MetadataPayload, PlanAction, PlanRow, RunMode, StepActivity } from './types.ts'
 
+export const VIDEO_NOT_MOVED_REASON = 'Video sa nepresunulo; metadáta sa nezapísali.'
+
 const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork'])
 
 function movedVideoPathFor(row: PlanRow, payload: MetadataPayload): string | null {
@@ -44,7 +46,7 @@ async function applyMetadataRow(
   const payload = row.payload
   if (!payload) return { ...row, status: 'Failed', reason: 'Chýbajú metadáta pre zápis.' }
   if ((await videoMoveMissed(row, payload)) || !(await pathExists(requiredPathFor(row, payload)))) {
-    return { ...row, status: 'Skipped', reason: 'Video sa nepresunulo; metadáta sa nezapísali.' }
+    return { ...row, status: 'Skipped', reason: VIDEO_NOT_MOVED_REASON }
   }
   const outcome = await (() => {
     switch (payload.kind) {
