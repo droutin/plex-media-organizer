@@ -258,13 +258,12 @@ function timeLine(run: ProcessRun, now: Date): string {
 }
 
 function finishedStatus({ run, undo, undoBlock }: ProcessEntry): ProcessStatus {
+  if (undoBlock === 'undone') return { statusText: 'Vrátené', tone: 'muted', icon: 'undone' }
   // a running undo has its own card, this one still shows how the run ended
   if (undo === null || undo.kind === 'running') return runEndStatus(run)
   switch (undo.kind) {
     case 'done':
-      return undoBlock === 'undone'
-        ? { statusText: 'Vrátené', tone: 'muted', icon: 'undone' }
-        : { statusText: 'Vrátené čiastočne', tone: 'danger', icon: 'failed' }
+      return { statusText: 'Vrátené čiastočne', tone: 'danger', icon: 'failed' }
     case 'crashed':
     case 'interrupted':
       return { statusText: 'Vrátenie nedobehlo', tone: 'danger', icon: 'failed' }

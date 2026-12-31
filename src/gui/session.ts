@@ -34,8 +34,7 @@ import { RunControl } from '../core/runControl.ts'
 import {
   listProcesses,
   processDetail,
-  readPastUndo,
-  type PastUndo,
+  readUndoInfo,
   writeRunRecord,
   writeUndoInfo,
   type ActiveLogs,
@@ -45,7 +44,8 @@ import {
 import type { RunStart } from '../core/runRecord.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
-import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
+import { readUndoneSteps, startUndoJournal } from '../core/undoJournal.ts'
+import { buildUndoPlan, countRetainedTagWrites } from '../core/undoPlan.ts'
 import {
   countMovedBack,
   countUndoKinds,
@@ -54,7 +54,6 @@ import {
   summarizeUndo,
   trackedUndo,
   totalUndo,
-  undoneSteps,
   undoProblems,
 } from '../core/undoRun.ts'
 import { groupRowsByVideo } from '../core/videoOrder.ts'
@@ -357,7 +356,7 @@ export class GuiSession {
       await this.stopReads()
       const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
       startedLog = journal.path
-      await writeRunRecord(startedLog, { run: { kind: 'running', ...runStart }, undo: null, undoneSteps: [] })
+      await writeRunRecord(startedLog, { run: { kind: 'running', ...runStart }, undo: null })
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
       const { rows: results, stopped, finishedVideos, remainingVideos } = await applyRows(videos, writer, {
@@ -389,7 +388,6 @@ export class GuiSession {
       await writeRunRecord(logPath, {
         run: { kind, ...runStart, endedAt, videosFinished: takenVideos.intersection(finishedKeys).size, failedSteps },
         undo: null,
-        undoneSteps: [],
       })
       feed.publish({
         type: 'done',
@@ -405,7 +403,7 @@ export class GuiSession {
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
       if (startedLog !== null) {
         const failure = { kind: 'crashed', ...runStart, endedAt: new Date().toISOString(), error: errorMessages(error).join('; ') } as const
-        await writeRunRecord(startedLog, { run: failure, undo: null, undoneSteps: [] })
+        await writeRunRecord(startedLog, { run: failure, undo: null })
       }
       feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
@@ -430,10 +428,10 @@ export class GuiSession {
     this.requireIdle()
     await this.requireUndoableLog(logPath)
     const logRows = await readRunLog(logPath)
-    const { undoneSteps: undone } = await readPastUndo(logPath)
+    const undone = await readUndoneSteps(logPath)
     this.requireIdle()
-    const rows = buildUndoPlan(logRows, new Set(undone))
-    if (rows.length === 0 && undone.length > 0) throw this.wrongState('Beh je už vrátený.')
+    const rows = buildUndoPlan(logRows, undone)
+    if (rows.length === 0 && undone.size > 0) throw this.wrongState('Beh je už vrátený.')
     const counts = { ...countUndoKinds(rows), ...countMovedBack(logRows, rows), retainedTagWrites: countRetainedTagWrites(logRows) }
     this.undoReview = { logPath, mode: logMode(logPath), rows, counts }
     return this.undoReview
@@ -451,34 +449,33 @@ export class GuiSession {
     this.setRun({ kind: 'undoing', logPath, control, feed })
     const startedAt = new Date().toISOString()
     feed.publish({ type: 'started', startedAt, mode: review.mode, logPath, counts: review.counts })
-    const results: UndoRow[] = []
-    // null until the start of this undo is on record
-    let past: PastUndo | null = null
+    let isRecorded = false
     const { crashLog } = this.options
     const total = review.rows.length
     try {
       await this.stopReads()
-      const before = await readPastUndo(logPath)
-      await writeUndoInfo(logPath, { undo: { kind: 'running', startedAt }, undoneSteps: before.undoneSteps })
-      past = before
-      const { stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
+      const before = await readUndoInfo(logPath)
+      const journal = startUndoJournal(logPath)
+      await writeUndoInfo(logPath, { kind: 'running', startedAt })
+      isRecorded = true
+      const { rows: results, stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
         onRow: (row, index, isLeftOut) => {
-          results.push(row)
+          journal.record(row)
           feed.publish({ type: 'row', index, total, row, isLeftOut })
         },
         checkpoint: control.checkpoint,
       })
       const endedAt = new Date().toISOString()
       const summary = summarizeUndo(results)
-      const undo = { kind: 'done', startedAt, endedAt, isStopped: stopped, summary: totalUndo(past.undo, summary), problems: undoProblems(results) } as const
-      await writeUndoInfo(logPath, { undo, undoneSteps: [...past.undoneSteps, ...undoneSteps(results)] })
+      const summaryOfAll = totalUndo(before, summary)
+      await writeUndoInfo(logPath, { kind: 'done', startedAt, endedAt, isStopped: stopped, summary: summaryOfAll, problems: undoProblems(results) })
       feed.publish({ type: 'done', endedAt, summary, cancelled: stopped })
     } catch (error) {
       console.error(error)
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
-      if (past !== null) {
+      if (isRecorded) {
         const failure = { kind: 'crashed', startedAt, endedAt: new Date().toISOString(), error: errorMessages(error).join('; ') } as const
-        await writeUndoInfo(logPath, { undo: failure, undoneSteps: [...past.undoneSteps, ...undoneSteps(results)] })
+        await writeUndoInfo(logPath, failure)
       }
       feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {

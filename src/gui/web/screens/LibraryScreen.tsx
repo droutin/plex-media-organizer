@@ -48,8 +48,7 @@ export interface LibraryScreenProps {
   onApply: (excludedKeys: string[]) => void
   onRunClosed: () => void
   onError: (error: unknown) => void
-  /** Opens the undo dialog of the run that wrote this log. */
-  /** Null while another run goes on. */
+  /** Opens the undo dialog of the run that wrote this log; null while another run goes on. */
   onUndo: ((logPath: string) => void) | null
 }
 

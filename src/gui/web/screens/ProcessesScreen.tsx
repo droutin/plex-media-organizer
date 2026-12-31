@@ -29,9 +29,8 @@ export interface ProcessesScreenProps {
   onError: (error: unknown) => void
 }
 
-type List = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; entries: ProcessEntry[] }
+type List = { kind: 'loading' } | { kind: 'error'; message: string; entries: ProcessEntry[] } | { kind: 'ready'; entries: ProcessEntry[] }
 
-const RUNNING_ID = 'running'
 const APPLY_TABS = ['inbox', 'movies', 'shows'] as const
 // a starting guess, not measured
 const BUSY_RETRY_MS = 500
@@ -40,7 +39,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
   const runs = useRuns()
   const [list, setList] = useState<List>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  // null follows the running process, else the newest
+  // the log of a finished run or the kind of the running operation; null follows the running one, else the newest
   const [selected, setSelected] = useState<string | null>(undoOf ?? null)
   const [isPanelOpen, setPanelOpen] = useState(false)
   const [undoTarget, setUndoTarget] = useState(workspace.isRunning ? null : (undoOf ?? null))
@@ -68,7 +67,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
         if (!cancelled) setList({ kind: 'ready', entries })
       },
       (error: unknown) => {
-        if (!cancelled) setList({ kind: 'error', message: errorMessage(error) })
+        if (!cancelled) setList((shown) => ({ kind: 'error', message: errorMessage(error), entries: shown.kind === 'loading' ? [] : shown.entries }))
       },
     )
     return () => {
@@ -81,19 +80,25 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
   else if (running?.operation.kind === 'apply') lastRun.current = { undone: null }
 
   const now = new Date()
-  const entries = list.kind === 'ready' ? list.entries : []
+  const entries = list.kind === 'loading' ? [] : list.entries
   const { subtitle, running: runningCard, finished } = processList(running?.operation ?? null, entries, now)
   // the plan made after a run does not take the panel from its result
   const isFollowed = runningCard?.operation !== 'planning' || lastRun.current === null
-  const isRunningSelected = runningCard !== null && (selected === RUNNING_ID || (selected === null && isFollowed))
-  const finishedId = selected === null || selected === RUNNING_ID ? (lastRun.current?.undone ?? null) : selected
-  const shown = isRunningSelected ? undefined : (finished.find((card) => card.id === finishedId) ?? finished[0])
+  const chosen = finished.find((card) => card.id === selected)
+  const isRunningSelected = runningCard !== null && (selected === runningCard.operation || (chosen === undefined && isFollowed))
+  const shown = isRunningSelected ? undefined : (chosen ?? finished.find((card) => card.id === lastRun.current?.undone) ?? finished[0])
   const shownEntry = entries.find((entry) => entry.logPath === shown?.logPath)
-  const selectedId = isRunningSelected ? RUNNING_ID : shown?.id
+  const selectedId = isRunningSelected ? runningCard.operation : shown?.id
 
   useEffect(() => {
     if (isPanelOpen) side.current?.querySelector<HTMLElement>('.panel-close')?.focus()
-  }, [isPanelOpen, selectedId])
+  }, [isPanelOpen])
+
+  // the panel that showed the end of an operation took the focused button away
+  useEffect(() => {
+    const isFocusLost = document.activeElement === document.body && document.querySelector('[aria-modal="true"]') === null
+    if (isPanelOpen && isFocusLost) side.current?.querySelector<HTMLElement>('.panel-close')?.focus()
+  }, [selectedId])
 
   function select(id: string) {
     setSelected(id)
@@ -159,6 +164,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
             </div>
           )
         case 'error':
+          if (finished.length > 0) break
           return <EmptyState icon={CircleAlert} title="Zoznam procesov sa nedá načítať" text={<span role="alert">{list.message}</span>} action={retry} />
         case 'ready':
           if (finished.length === 0) {
@@ -178,7 +184,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
                     card={runningCard}
                     controls={controlsOf(running, runningCard)}
                     isSelected={isRunningSelected}
-                    onSelect={() => select(RUNNING_ID)}
+                    onSelect={() => select(runningCard.operation)}
                   />
                 </li>
               </ul>

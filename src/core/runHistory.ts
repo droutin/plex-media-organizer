@@ -4,6 +4,7 @@ import { listRunLogs, readRunLog } from './csvLog.ts'
 import { hasErrorCode, retryWhileBusy } from './paths.ts'
 import { runRecordSchema, type RunInfo, type RunRecord, type RunStart, type UndoInfo } from './runRecord.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from './types.ts'
+import { readUndoneSteps } from './undoJournal.ts'
 import { buildUndoPlan, countRetainedTagWrites } from './undoPlan.ts'
 import { isUndoableLog, logMode } from './undoRun.ts'
 
@@ -36,8 +37,6 @@ export interface ActiveLogs {
   undoing: string | null
 }
 
-export type PastUndo = Pick<RunRecord, 'undo' | 'undoneSteps'>
-
 // a starting guess, not measured
 const RENAME_POLL_MS = 50
 const WRITTEN_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Moved', 'Written', 'Removed'])
@@ -58,15 +57,14 @@ export async function writeRunRecord(logPath: string, record: RunRecord): Promis
 }
 
 /** Sets the undo part of a run's record and keeps what it says about the run. */
-export async function writeUndoInfo(logPath: string, { undo, undoneSteps }: PastUndo): Promise<void> {
+export async function writeUndoInfo(logPath: string, undo: UndoInfo): Promise<void> {
   const record = await readRunRecord(logPath)
-  await writeRunRecord(logPath, { run: record?.run ?? null, undo, undoneSteps })
+  await writeRunRecord(logPath, { run: record?.run ?? null, undo })
 }
 
-/** What is on record about the undos of a run so far. */
-export async function readPastUndo(logPath: string): Promise<PastUndo> {
-  const record = await readRunRecord(logPath)
-  return { undo: record?.undo ?? null, undoneSteps: record?.undoneSteps ?? [] }
+/** What is on record about the last undo of a run. */
+export async function readUndoInfo(logPath: string): Promise<UndoInfo | null> {
+  return (await readRunRecord(logPath))?.undo ?? null
 }
 
 /** The runs of the logs folder from the newest, without the one being written. */
@@ -107,7 +105,7 @@ async function processEntry(logPath: string, active: () => ActiveLogs): Promise<
   if (run === null) return null
   const isUndoing = before.undoing === logPath || after.undoing === logPath
   const undo = record?.undo ? settledUndo(record.undo, isUndoing) : null
-  return { logPath, mode: logMode(logPath), run, undo, undoBlock: undoBlockOf(record?.undoneSteps ?? [], rows) }
+  return { logPath, mode: logMode(logPath), run, undo, undoBlock: undoBlockOf(await readUndoneSteps(logPath), rows) }
 }
 
 function settledRun(run: RunInfo): ProcessRun {
@@ -125,9 +123,9 @@ function settledUndo(undo: UndoInfo, isUndoing: boolean): ProcessUndo {
   return undo.kind === 'running' && !isUndoing ? { kind: 'interrupted', startedAt: undo.startedAt } : undo
 }
 
-function undoBlockOf(undoneSteps: string[], rows: PlanRow[]): ProcessEntry['undoBlock'] {
-  if (buildUndoPlan(rows, new Set(undoneSteps)).length > 0) return null
-  if (undoneSteps.length > 0) return 'undone'
+function undoBlockOf(undoneSteps: ReadonlySet<string>, rows: PlanRow[]): ProcessEntry['undoBlock'] {
+  if (buildUndoPlan(rows, undoneSteps).length > 0) return null
+  if (undoneSteps.size > 0) return 'undone'
   return countRetainedTagWrites(rows) > 0 ? 'tagsOnly' : 'nothing'
 }
 

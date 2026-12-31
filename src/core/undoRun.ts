@@ -6,7 +6,7 @@ import type { PlanRow, RunMode } from './types.ts'
 import { undoRowPath } from './undoRowPath.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import type { Checkpoint } from './runControl.ts'
-import { applyUndoRow, undoStepKey, type UndoRow } from './undoPlan.ts'
+import { applyUndoRow, type UndoRow } from './undoPlan.ts'
 
 interface UndoHooks {
   onRow: (row: UndoRow, index: number, isLeftOut: boolean) => void
@@ -47,8 +47,9 @@ export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: Cr
   crashLog.runStarted({ kind: 'undo', label: 'Vrátiť beh', runId: describeRunLog(logPath), total: rows.length, logPath })
   const result = await undoRows(rows, {
     onRow: (row, index, isLeftOut) => {
-      crashLog.runStep(index + 1)
+      // first, so a finished step is on record even when the crash log fails
       hooks.onRow(row, index, isLeftOut)
+      crashLog.runStep(index + 1)
     },
     checkpoint: hooks.checkpoint,
   })
@@ -93,13 +94,6 @@ export function undoProblems(rows: UndoRow[]): UndoProblem[] {
     .filter((row) => row.status === 'Failed' || row.status === 'Conflict')
     .map((row) => ({ path: undoRowPath(row), reason: row.reason }))
 }
-
-/** The keys of the rows that need no other undo: put back, or a created file that is gone already. */
-export function undoneSteps(rows: UndoRow[]): string[] {
-  return rows.filter((row) => UNDONE_STATUSES.has(row.status) || (row.status === 'Skipped' && row.reason !== RUN_STOPPED_REASON)).map(undoStepKey)
-}
-
-const UNDONE_STATUSES: ReadonlySet<UndoRow['status']> = new Set(['Moved', 'Deleted', 'Restored'])
 
 export function summarizeUndo(rows: UndoRow[]): UndoSummary {
   const countOf = (status: UndoRow['status']) => rows.filter((row) => row.status === status).length

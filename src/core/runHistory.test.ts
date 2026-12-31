@@ -56,7 +56,7 @@ describe('listProcesses', () => {
 
   test('shows a run still recorded as running as interrupted unless it is being written', async () => {
     const logPath = await logOf([row({})])
-    await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null, undoneSteps: [] })
+    await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null })
 
     expect(await listProcesses(dir, idle)).toMatchObject([{ run: { kind: 'interrupted' }, undoBlock: null }])
     expect(await listProcesses(dir, () => ({ writing: logPath, undoing: null }))).toEqual([])
@@ -64,7 +64,7 @@ describe('listProcesses', () => {
 
   test('shows an undo still recorded as running as interrupted unless it goes on', async () => {
     const logPath = await logOf([row({})])
-    await writeUndoInfo(logPath, { undo: { kind: 'running', startedAt: runStart.startedAt }, undoneSteps: [] })
+    await writeUndoInfo(logPath, { kind: 'running', startedAt: runStart.startedAt })
 
     expect(await listProcesses(dir, idle)).toMatchObject([{ undo: { kind: 'interrupted' }, undoBlock: null }])
     expect(await listProcesses(dir, () => ({ writing: null, undoing: logPath }))).toMatchObject([{ undo: { kind: 'running' } }])
@@ -91,7 +91,7 @@ test('a record that cannot be written is only logged', async () => {
   await mkdir(logPath.replace('.csv', '.json'))
   const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
-  await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null, undoneSteps: [] })
+  await writeRunRecord(logPath, { run: { kind: 'running', ...runStart }, undo: null })
 
   expect(logged).toHaveBeenCalled()
   logged.mockRestore()

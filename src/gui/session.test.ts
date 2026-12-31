@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test'
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { access, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -677,6 +677,48 @@ describe('run records', () => {
     await expect(target.previewUndo(logPath)).rejects.toMatchObject({ code: 'wrong-state' })
   })
 
+  test('an undo after a crashed one leaves out the step that was finished', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+    await target.previewUndo(logPath)
+    crashLog.runStep = () => {
+      throw new Error('disk on fire')
+    }
+    await target.applyUndo(logPath, () => undefined)
+
+    expect((await target.previewUndo(logPath)).counts.moves).toBe(2)
+    logged.mockRestore()
+  })
+
+  test('an undo after one cut short by a killed program leaves out what was finished', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    const record = logPath.replace('.csv', '.json')
+    await target.previewUndo(logPath)
+    let atKill = ''
+    await target.applyUndo(logPath, (event) => {
+      if (event.type !== 'row' || event.index !== 0) return
+      atKill = readFileSync(record, 'utf8')
+      target.cancelRun()
+    })
+    // what a kill after the first step leaves: the start of the undo, and a line cut in half
+    writeFileSync(record, atKill)
+    appendFileSync(logPath.replace('.csv', '.undone'), 'move:C:')
+
+    expect((await target.previewUndo(logPath)).counts.moves).toBe(2)
+    await target.applyUndo(logPath, () => undefined)
+    expect(await only(target)).toMatchObject({ undoBlock: 'undone' })
+  })
+
+  test('refuses an undo when the list of finished steps cannot be read', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    await mkdir(logPath.replace('.csv', '.undone'))
+
+    await expect(target.previewUndo(logPath)).rejects.toThrow()
+  })
+
   test('an undo that found nothing to move back can be tried again', async () => {
     const target = await session()
     const logPath = await applyDoneLog(target)
@@ -781,7 +823,7 @@ describe('pausing a plan in preparation', () => {
     end(target)
     await planning
 
-    expect(events.at(-1)).toEqual({ type: 'cancelled' })
+    expect(events.slice(-2)).toEqual([{ type: 'control', state: 'cancelling' }, { type: 'cancelled' }])
   })
 })
 

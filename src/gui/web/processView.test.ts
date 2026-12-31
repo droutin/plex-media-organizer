@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { ProcessDetail, ProcessEntry, ProcessRun, ProcessUndo } from '../../core/runHistory.ts'
 import type { UndoPreview } from '../protocol.ts'
 import { pictureKey, pictureRun } from './planFixtures.ts'
-import { finishedPanel, processList, undoConfirm, undoWorkRows, type ProcessOperation, type UndoButton } from './processView.ts'
+import { finishedPanel, processList, undoConfirm, undoWaitText, undoWorkRows, type ProcessOperation, type UndoButton } from './processView.ts'
 import { initialRunState, reduceApply, reduceUndo } from './runState.ts'
 
 const NOW = new Date(2026, 11, 31, 15, 0)
@@ -124,6 +124,14 @@ test('lists only the work an undo has', () => {
     { label: 'Zmazanie', text: '34 súborov' },
     { label: 'Tagy', text: 'Ostanú v súboroch' },
   ])
+})
+
+test.each<[string, ProcessOperation | null, RegExp]>([
+  ['a run of another tab', null, /čo práve beží/],
+  ['a plan', { kind: 'planning', place: { slot: 'inbox' }, progress: null, control: 'running' }, /skončí príprava plánu/],
+  ['a paused plan', { kind: 'planning', place: { slot: 'inbox' }, progress: null, control: 'paused' }, /je pozastavená/],
+])('says that an undo waits for %s', (_, operation, text) => {
+  expect(undoWaitText(operation)).toMatch(text)
 })
 
 test.each<[string, Partial<ProcessEntry>, string]>([
