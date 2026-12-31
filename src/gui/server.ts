@@ -101,7 +101,6 @@ export function createGuiFetchHandler(
   guard: Guard,
   presence: ReturnType<typeof createPresenceSockets>,
 ): (request: Request) => Promise<Response> {
-
   async function route(request: Request, url: URL): Promise<Response> {
     const { pathname } = url
     switch (`${request.method} ${pathname}`) {
