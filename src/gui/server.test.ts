@@ -27,7 +27,7 @@ import {
   type ApplyEvent,
   type RunLogEntry,
 } from './protocol.ts'
-import { createGuiFetchHandler, createPresenceStreams, startGuiServer } from './server.ts'
+import { createGuiFetchHandler, createPresenceSockets, startGuiServer } from './server.ts'
 import { TabPresence } from './tabPresence.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { GuiSession } from './session.ts'
@@ -107,7 +107,7 @@ function call(
 function handlerFor(session: GuiSession) {
   const tabs = new TabPresence({ ...LONG_DELAYS, isBusy: () => false, onAbandoned: () => undefined })
   tabs.stop()
-  return createGuiFetchHandler(session, { token: TOKEN, port: PORT }, createPresenceStreams(tabs))
+  return createGuiFetchHandler(session, { token: TOKEN, port: PORT }, createPresenceSockets(tabs))
 }
 const post = (path: string, payload: unknown): CallOptions & { method: string } => ({
   method: 'POST',
@@ -720,17 +720,31 @@ describe('startGuiServer', () => {
   })
 
   async function openTab(url: string) {
-    const { origin, searchParams } = new URL(url)
-    const headers = { 'x-plexmo-token': searchParams.get('t') ?? '' }
-    const closing = new AbortController()
-    const response = await fetch(`${origin}/api/presence`, { headers, signal: closing.signal })
-    if (response.body === null) throw new Error('expected a stream')
-    const first = await readEvents(response.body, presenceSchema).next()
-    if (first.done) throw new Error('expected the connection id')
-    const { connection } = first.value
-    const leave = () =>
-      fetch(`${origin}/api/presence/leave`, { method: 'POST', headers, body: JSON.stringify({ connection }) })
-    return { leave, close: () => closing.abort() }
+    const { origin, host, searchParams } = new URL(url)
+    const token = searchParams.get('t') ?? ''
+    const headers = { 'x-plexmo-token': token }
+    const socket = new WebSocket(`ws://${host}/api/presence`, { protocols: [token], headers: { origin } })
+    const closed = new Promise<void>((resolve) => socket.addEventListener('close', () => resolve()))
+    const first = await new Promise<string>((resolve, reject) => {
+      socket.addEventListener('message', (event) => resolve(String(event.data)))
+      socket.addEventListener('close', () => reject(new Error('the socket was refused')))
+    })
+    const { connection } = presenceSchema.parse(JSON.parse(first))
+    const post = (path: string, body?: string) => fetch(`${origin}${path}`, { method: 'POST', headers, body })
+    return {
+      leave: () => post('/api/presence/leave', JSON.stringify({ connection })),
+      extend: () => post('/api/presence/extend'),
+      close: () => socket.close(),
+      closed,
+    }
+  }
+
+  async function serverWithTab(presenceDelays: { closedDelayMs: number; lostDelayMs: number }) {
+    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog(), presenceDelays })
+    const tab = await openTab(server.url)
+    let hasQuit = false
+    void server.quitRequested.then(() => { hasQuit = true })
+    return { server, tab, hasQuit: () => hasQuit }
   }
 
   test('quits by itself after the only tab says goodbye and closes, and records why', async () => {
@@ -750,13 +764,64 @@ describe('startGuiServer', () => {
     }
   })
 
-  test('stops while a tab is still open', async () => {
-    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog(), presenceDelays: LONG_DELAYS })
-    const tab = await openTab(server.url)
+  test('waits the longer delay for a tab lost without a goodbye', async () => {
+    const { server, tab, hasQuit } = await serverWithTab({ closedDelayMs: 20, lostDelayMs: 600 })
     try {
-      await server.stop()
-    } finally {
       tab.close()
+      await Bun.sleep(200)
+
+      expect(hasQuit()).toBe(false)
+      await server.quitRequested
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('postpones quitting after a goodbye when a page asks for more time', async () => {
+    const { server, tab, hasQuit } = await serverWithTab({ closedDelayMs: 200, lostDelayMs: 60_000 })
+    try {
+      await tab.leave()
+      tab.close()
+      expect((await tab.extend()).status).toBe(204)
+      await Bun.sleep(400)
+
+      expect(hasQuit()).toBe(false)
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('stops while a tab is still open and closes its socket', async () => {
+    const { server, tab } = await serverWithTab(LONG_DELAYS)
+
+    await server.stop()
+
+    await tab.closed
+  })
+
+  test.each([
+    ['a wrong token', { token: 'b'.repeat(64) }],
+    ['a foreign Origin', { origin: 'http://evil.example' }],
+  ])('refuses a presence socket with %s', async (_, forged) => {
+    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog(), presenceDelays: LONG_DELAYS })
+    try {
+      const url = new URL(server.url)
+      const sent = { token: url.searchParams.get('t') ?? '', origin: url.origin, ...forged }
+
+      const response = await fetch(`${url.origin}/api/presence`, {
+        headers: {
+          origin: sent.origin,
+          connection: 'Upgrade',
+          upgrade: 'websocket',
+          'sec-websocket-version': '13',
+          'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+          'sec-websocket-protocol': sent.token,
+        },
+      })
+
+      expect(response.status).toBe(403)
+    } finally {
+      await server.stop()
     }
   })
 })

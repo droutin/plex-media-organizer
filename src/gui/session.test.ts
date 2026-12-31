@@ -647,6 +647,17 @@ describe('requestQuit', () => {
     await expect(target.clearTmdbCache()).rejects.toMatchObject(refused)
   })
 
+  test('refuses a cache clearing that was waiting for the config to load', async () => {
+    await saveConfigDraft(configPath(), draft())
+    const target = new GuiSession({ configPath: configPath(), planOptions: {}, createWriter: () => fakeMetadataWriter(), crashLog })
+
+    const clearing = target.clearTmdbCache()
+    const quit = target.requestQuit()
+
+    await expect(clearing).rejects.toMatchObject({ code: 'wrong-state' })
+    await quit
+  })
+
   test('refuses a plan and a settings save that were waiting for a plan to close', async () => {
     for (const start of [
       (target: GuiSession) => target.buildInboxPlan({ refresh: false }, () => undefined),

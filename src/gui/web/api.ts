@@ -137,9 +137,16 @@ export async function cancelRun(): Promise<void> {
   await request('POST', '/api/run/cancel')
 }
 
-/** Holds the tab's presence stream open; resolves when the server ends it. */
-export async function followPresence(signal: AbortSignal, onConnected: (connection: string) => void): Promise<void> {
-  await stream('GET', '/api/presence', undefined, presenceSchema, ({ connection }) => onConnected(connection), signal)
+/** Holds the tab's presence socket open; resolves when it closes, be it refused, cut or aborted. */
+export function followPresence(signal: AbortSignal, onConnected: (connection: string) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://${location.host}/api/presence`, token === null ? [] : token)
+    socket.addEventListener('message', (event) => {
+      onConnected(presenceSchema.parse(JSON.parse(String(event.data))).connection)
+    })
+    socket.addEventListener('close', () => resolve())
+    signal.addEventListener('abort', () => socket.close())
+  })
 }
 
 /** The tab's goodbye; `keepalive` lets it leave while the page is going away. */
@@ -157,9 +164,8 @@ async function stream<E>(
   body: unknown,
   schema: z.ZodType<E>,
   onEvent: (event: E) => void,
-  signal?: AbortSignal,
 ): Promise<void> {
-  const response = await request(method, path, body, { signal })
+  const response = await request(method, path, body)
   if (response.body === null) throw new ApiError('network', response.status, 'Server neposlal žiadne dáta.')
   for await (const event of readUntilCut(response.body, schema)) onEvent(event)
 }
@@ -178,7 +184,7 @@ async function request(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
-  options?: Pick<RequestInit, 'keepalive' | 'signal'>,
+  options?: Pick<RequestInit, 'keepalive'>,
 ): Promise<Response> {
   const headers: Record<string, string> = { 'X-Plexmo-Token': token ?? '' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'

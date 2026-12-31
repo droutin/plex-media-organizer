@@ -1,7 +1,9 @@
 import { followPresence, leavePresence } from './api.ts'
 import { hasApiCode } from './apiError.ts'
 
+// Starting guess: long enough not to hammer a server, short enough to be back within its lost delay.
 const RETRY_DELAY_MS = 1000
+// Starting guess: after about 5 s without an answer the server is taken as gone.
 const MAX_FAILURES = 5
 
 /** Keeps the server told that this tab is open, and says goodbye when the page goes away. */
@@ -21,14 +23,10 @@ function connect(): { leave(): void } {
   async function follow(): Promise<void> {
     let failures = 0
     while (failures < MAX_FAILURES) {
-      try {
-        await followPresence(leaving.signal, (id) => {
-          connection = id
-          failures = 0
-        })
-      } catch (error) {
-        if (!leaving.signal.aborted && !hasApiCode(error, 'network')) throw error
-      }
+      await followPresence(leaving.signal, (id) => {
+        connection = id
+        failures = 0
+      })
       if (leaving.signal.aborted) return
       failures += 1
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS))

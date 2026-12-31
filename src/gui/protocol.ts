@@ -161,7 +161,7 @@ export const libraryPlanRequestSchema = z.object({
 })
 export type LibraryPlanRequest = z.infer<typeof libraryPlanRequestSchema>
 
-/** The first line of the presence stream; the tab sends the id back with its goodbye. */
+/** The first message of the presence socket; the tab sends the id back with its goodbye. */
 export const presenceSchema = z.object({ connection: z.string() })
 
 export const presenceLeaveRequestSchema = presenceSchema

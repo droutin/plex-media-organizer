@@ -56,19 +56,7 @@ export async function startGuiServer(options: {
     createWriter: createMetadataWriter,
     crashLog: options.crashLog,
   })
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    // Without this Bun injects its hot-reload client and rebundles the page per request.
-    development: false,
-    // Bun cuts a request that sends nothing for 10 s; one MKV remux or a slow TMDb lookup is longer,
-    // and the browser then loses the run's progress stream while the run goes on.
-    idleTimeout: 0,
-    routes: { '/': indexPage },
-    fetch: (request) => handler(request),
-  })
-  if (server.port === undefined) throw new Error('Server did not bind a TCP port.')
-  const presence = createPresenceStreams(
+  const presence = createPresenceSockets(
     new TabPresence({
       ...options.presenceDelays,
       isBusy: () => session.isBusy(),
@@ -78,12 +66,27 @@ export async function startGuiServer(options: {
       },
     }),
   )
-  const handler = createGuiFetchHandler(session, { token, port: server.port }, presence)
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    // Without this Bun injects its hot-reload client and rebundles the page per request.
+    development: false,
+    // Bun cuts a request that sends nothing for 10 s; one MKV remux or a slow TMDb lookup is longer,
+    // and the browser then loses the run's progress stream while the run goes on.
+    idleTimeout: 0,
+    routes: { '/': indexPage },
+    fetch: (request, server): Response | undefined | Promise<Response> =>
+      new URL(request.url).pathname === '/api/presence' ? upgradePresence(request, server, guard) : handler(request),
+    websocket: presence.websocket,
+  })
+  if (server.port === undefined) throw new Error('Server did not bind a TCP port.')
+  const guard = { token, port: server.port }
+  const handler = createGuiFetchHandler(session, guard, presence)
 
   return {
     url: `http://127.0.0.1:${server.port}/?t=${token}`,
     // Graceful: the 202 answer to /api/quit is still in flight when the launcher stops the server.
-    // An open presence stream would keep the graceful stop waiting for as long as its tab lives.
+    // An open presence socket would keep the graceful stop waiting for as long as its tab lives.
     stop: () => {
       presence.stop()
       return server.stop()
@@ -95,18 +98,9 @@ export async function startGuiServer(options: {
 
 export function createGuiFetchHandler(
   session: GuiSession,
-  guard: { token: string; port: number },
-  presence: ReturnType<typeof createPresenceStreams>,
+  guard: Guard,
+  presence: ReturnType<typeof createPresenceSockets>,
 ): (request: Request) => Promise<Response> {
-  const allowedHosts = [`127.0.0.1:${guard.port}`, `localhost:${guard.port}`]
-
-  // The Host check stops DNS rebinding; the token stops other local web pages. A non-browser local
-  // client can spoof Host, then the token is the only barrier.
-  function isAllowed(request: Request): boolean {
-    const host = request.headers.get('host')
-    const token = request.headers.get('x-plexmo-token')
-    return host !== null && allowedHosts.includes(host) && token !== null && tokensEqual(token, guard.token)
-  }
 
   async function route(request: Request, url: URL): Promise<Response> {
     const { pathname } = url
@@ -164,8 +158,6 @@ export function createGuiFetchHandler(
       case 'POST /api/run/cancel':
         session.cancelRun()
         return new Response(null, { status: 204 })
-      case 'GET /api/presence':
-        return presence.open()
       case 'POST /api/presence/leave': {
         const { connection } = await parseBody(request, presenceLeaveRequestSchema)
         presence.leave(connection)
@@ -197,7 +189,7 @@ export function createGuiFetchHandler(
   return async (request) => {
     const url = new URL(request.url)
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 })
-    if (!isAllowed(request)) return new Response('Forbidden', { status: 403 })
+    if (!isAllowed(request, guard, request.headers.get('x-plexmo-token'))) return new Response('Forbidden', { status: 403 })
     try {
       return await route(request, url)
     } catch (error) {
@@ -206,30 +198,32 @@ export function createGuiFetchHandler(
   }
 }
 
-/** One open stream per browser tab, which is how the server knows the tab is there. */
-export function createPresenceStreams(tabs: TabPresence) {
+/**
+ * One open socket per browser tab, which is how the server knows the tab is there. A socket, because
+ * a browser allows only 6 HTTP/1.1 connections per host and a held request would use one up.
+ */
+export function createPresenceSockets(tabs: TabPresence) {
   const connections = new Map<string, TabConnection>()
-  const streams = new Set<ReadableStreamDefaultController<Uint8Array>>()
-
-  return {
-    open(): Response {
+  const sockets = new Map<Bun.ServerWebSocket<undefined>, TabConnection>()
+  const websocket: Bun.WebSocketHandler<undefined> = {
+    // a quiet tab sends nothing for as long as it is open
+    idleTimeout: 0,
+    open(socket) {
       const id = crypto.randomUUID()
       const tab = tabs.connected()
       connections.set(id, tab)
-      let stream: ReadableStreamDefaultController<Uint8Array>
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          stream = controller
-          streams.add(controller)
-          controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ connection: id })}\n`))
-        },
-        cancel() {
-          streams.delete(stream)
-          tab.disconnected()
-        },
-      })
-      return new Response(body, { headers: { 'content-type': 'application/x-ndjson' } })
+      sockets.set(socket, tab)
+      socket.send(JSON.stringify({ connection: id }))
     },
+    message() {},
+    close(socket) {
+      sockets.get(socket)?.disconnected()
+      sockets.delete(socket)
+    },
+  }
+
+  return {
+    websocket,
     leave(id: string): void {
       connections.get(id)?.left()
       connections.delete(id)
@@ -237,10 +231,35 @@ export function createPresenceStreams(tabs: TabPresence) {
     extend: () => tabs.extend(),
     stop(): void {
       tabs.stop()
-      for (const stream of streams) stream.close()
-      streams.clear()
+      for (const socket of sockets.keys()) socket.close()
     },
   }
+}
+
+type Guard = { token: string; port: number }
+
+// The Host check stops DNS rebinding; the token stops other local web pages. A non-browser local
+// client can spoof Host, then the token is the only barrier.
+function isAllowed(request: Request, guard: Guard, token: string | null): boolean {
+  const host = request.headers.get('host')
+  return host !== null && allowedHosts(guard).includes(host) && token !== null && tokensEqual(token, guard.token)
+}
+
+/**
+ * A browser cannot set headers on a WebSocket, so the token comes as its subprotocol, which Bun
+ * echoes back as the accepted one. Returns nothing when the socket was opened.
+ */
+function upgradePresence(request: Request, server: Bun.Server<undefined>, guard: Guard): Response | undefined {
+  const origin = request.headers.get('origin')
+  const isAccepted =
+    allowedHosts(guard).some((host) => origin === `http://${host}`) &&
+    isAllowed(request, guard, request.headers.get('sec-websocket-protocol')) &&
+    server.upgrade(request, { data: undefined })
+  return isAccepted ? undefined : new Response('Forbidden', { status: 403 })
+}
+
+function allowedHosts({ port }: Guard): string[] {
+  return [`127.0.0.1:${port}`, `localhost:${port}`]
 }
 
 function tokensEqual(received: string, expected: string): boolean {
