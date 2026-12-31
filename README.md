@@ -257,7 +257,8 @@ Súbor bez roku zámerne neháda a označí ho ako `NeedsReview`.
 
 Titulky musia začínať rovnakým základom názvu ako video a za ním musí nasledovať
 oddeľovač (bodka, medzera, zátvorka a podobne) alebo koniec názvu. Ak sa názov
-videa končí číslicou, môže hneď nasledovať písmeno (`Show.S01E02CZ.srt`):
+videa končí číslicou, môže hneď nasledovať písmeno (`Show.S01E02CZ.srt`), nie však
+číslo ďalšej epizódy (`Show.S01E02E03.srt`):
 
 ```text
 Movie.2024.mkv

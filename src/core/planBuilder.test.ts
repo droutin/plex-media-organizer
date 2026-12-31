@@ -175,6 +175,7 @@ describe('computePlan', () => {
     ['the only video, after a separator', ['Alien.1979'], 'Alien.1979 [en]', 'Alien.1979'],
     ['no video when the name goes on without a separator', ['Show.S01E1'], 'Show.S01E10', null],
     ['the only video, when a letter follows its last digit', ['Show.S01E02'], 'Show.S01E02CZ', 'Show.S01E02'],
+    ['no video when another episode number follows', ['Show.S01E02'], 'Show.S01E02E03', null],
     ['no video when a letter follows a letter', ['Alien'], 'Aliens.1986', null],
     ['no video when its own is a sample', ['Alien.1979', 'Alien.1979.sample'], 'Alien.1979.sample.en', null],
   ])('gives a subtitle to %s', (_case, videos, subtitle, owner) => {

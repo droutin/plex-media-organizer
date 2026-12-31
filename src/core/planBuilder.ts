@@ -352,9 +352,9 @@ function closestVideoName(subtitle: SourceFile, siblings: readonly SourceFile[])
   return names.toSorted((a, b) => b.length - a.length)[0] ?? null
 }
 
-// a letter right after a digit starts a language mark (S01E02CZ); a digit after a digit makes another number
+// a letter right after a digit starts a language mark (S01E02CZ), but a digit or E03 there names another episode
 function isNameBoundary(name: string, rest: string): boolean {
-  return !/^[\p{L}\p{N}]/u.test(rest) || (/\p{N}$/u.test(name) && /^\p{L}/u.test(rest))
+  return !/^[\p{L}\p{N}]/u.test(rest) || (/\p{N}$/u.test(name) && /^(?!e\p{N})\p{L}/iu.test(rest))
 }
 
 export interface BuildPlanOptions {
