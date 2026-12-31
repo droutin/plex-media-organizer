@@ -543,13 +543,13 @@ describe('undo', () => {
     expect(logs.map((log) => log.path)).toEqual([logPath])
     expect(logs[0]?.label).toMatch(/^\d{1,2}\. \d{1,2}\. \d{4} \d{2}:\d{2}:\d{2} · Usporiadať$/)
     const preview = await target.previewUndo(logPath)
-    expect(preview).toMatchObject({ logPath, moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 })
+    expect(preview).toMatchObject({ logPath, counts: { moves: 3, deletes: 0, restores: 0, retainedTagWrites: 0 } })
 
     const undo = collector<UndoEvent>()
     await target.applyUndo(logPath, undo.emit)
 
     expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
-    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
+    expect(undo.events.at(-1)).toMatchObject({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(true)
   })
 
@@ -576,6 +576,176 @@ describe('undo', () => {
     await expect(target.applyUndo(join(dir, 'logs', 'other.csv'), () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
 
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(false)
+  })
+})
+
+describe('run records', () => {
+  const only = async (target: GuiSession) => {
+    const [entry, ...rest] = await target.processes()
+    if (entry === undefined || rest.length > 0) throw new Error('expected one process')
+    return entry
+  }
+
+  test('a finished run is on record by the time done arrives', async () => {
+    const target = await session()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+    const [first] = target.planItems('inbox').items
+    let recordAtDone = ''
+
+    await target.apply('inbox', [first!.key], (event) => {
+      // read at once, so a record written after the event would not be there
+      if (event.type === 'done') recordAtDone = readFileSync(event.logPath.replace('.csv', '.json'), 'utf8')
+    })
+
+    expect(JSON.parse(recordAtDone)).toMatchObject({ run: { kind: 'done' } })
+    expect(await only(target)).toMatchObject({
+      mode: 'Apply',
+      run: { kind: 'done', videosTotal: 2, videosFinished: 2, leftOut: 1, review: 0, failedSteps: 0 },
+      undo: null,
+      undoBlock: null,
+    })
+  })
+
+  test('records a stopped run', async () => {
+    const target = await session()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+    await target.apply('inbox', [], (event) => {
+      if (event.type === 'row' && event.index === 0) target.cancelRun()
+    })
+
+    expect((await only(target)).run).toMatchObject({ kind: 'stopped', videosTotal: 3, videosFinished: 1 })
+  })
+
+  test('records a run that crashed', async () => {
+    const target = await session()
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+    crashLog.runStep = () => {
+      throw new Error('disk on fire')
+    }
+
+    await planAndApply(target)
+
+    expect((await only(target)).run).toMatchObject({ kind: 'crashed', error: 'disk on fire' })
+    logged.mockRestore()
+  })
+
+  test.each<[string, (target: GuiSession) => Promise<void>, (event: UndoEvent, target: GuiSession) => void, object]>([
+    ['a complete undo', async () => undefined, () => undefined, { undo: { kind: 'done', isStopped: false, problems: [] }, undoBlock: 'undone' }],
+    [
+      'an undo with a conflict',
+      async () => writeFile(join(dir, 'inbox', MOVIES[0]!), 'taken'),
+      () => undefined,
+      { undo: { kind: 'done', summary: { conflicts: 1 }, problems: [{ reason: 'Pôvodná cesta už existuje.' }] }, undoBlock: null },
+    ],
+    [
+      'a stopped undo',
+      async () => undefined,
+      (event, target) => {
+        if (event.type === 'row' && event.index === 0) target.cancelRun()
+      },
+      { undo: { kind: 'done', isStopped: true }, undoBlock: null },
+    ],
+    [
+      'an undo that crashed',
+      async () => {
+        crashLog.runStep = () => {
+          throw new Error('disk on fire')
+        }
+      },
+      () => undefined,
+      { undo: { kind: 'crashed', error: 'disk on fire' }, undoBlock: null },
+    ],
+  ])('records %s', async (_case, before, onEvent, expected) => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+    await target.previewUndo(logPath)
+    await before(target)
+
+    await target.applyUndo(logPath, (event) => onEvent(event, target))
+
+    expect(await only(target)).toMatchObject({ run: { kind: 'done' }, ...expected })
+    logged.mockRestore()
+  })
+
+  test('keeps the run being undone in the list and tells a joining page what is undone', async () => {
+    const target = await session()
+    const logPath = await applyDoneLog(target)
+    await target.previewUndo(logPath)
+    const joined = collector<RunEvent>()
+    let listed: ReturnType<typeof only> | null = null
+    let following: Promise<void> | null = null
+
+    await target.applyUndo(logPath, (event) => {
+      if (event.type !== 'row' || event.index !== 0) return
+      following = target.followRun(joined.emit)
+      listed = only(target)
+    })
+    await following
+
+    expect((await listed!).logPath).toBe(logPath)
+    expect(joined.events[0]).toMatchObject({ type: 'started', mode: 'Apply', logPath, counts: { moves: 3, deletes: 0, restores: 0 } })
+  })
+})
+
+describe('pausing a plan in preparation', () => {
+  async function pausedPlanning() {
+    await saveConfigDraft(configPath(), draft())
+    const searched: string[] = []
+    const target = new GuiSession({
+      configPath: configPath(),
+      planOptions: {
+        client: fakeTmdbClient({
+          searchMovie: async (title) => {
+            searched.push(title)
+            return []
+          },
+        }),
+        cache: fakeTmdbCache(),
+      },
+      createWriter: () => fakeMetadataWriter(),
+      crashLog,
+    })
+    const paused = Promise.withResolvers<void>()
+    const events: PlanEvent[] = []
+    const planning = target.buildInboxPlan({ refresh: false }, (event) => {
+      events.push(event)
+      if (event.type === 'progress' && event.done === 0) {
+        target.pauseRun()
+        paused.resolve()
+      }
+    })
+    await paused.promise
+    await setTimeout(20)
+    return { target, searched, events, planning }
+  }
+
+  test('sends no lookup until resumed', async () => {
+    const { target, searched, events, planning } = await pausedPlanning()
+    expect(searched).toEqual([])
+    expect(target.isBusy()).toBe(false)
+    const joined = collector<RunEvent>()
+    const following = target.followRun(joined.emit)
+    expect(joined.events).toContainEqual({ type: 'control', state: 'paused' })
+
+    target.resumeRun()
+    await Promise.all([planning, following])
+
+    expect(searched).toHaveLength(MOVIES.length)
+    expect(events.at(-1)?.type).toBe('plan')
+  })
+
+  test.each<[string, (target: GuiSession) => void]>([
+    ['cancel', (target) => target.cancelRun()],
+    ['quit', (target) => void target.requestQuit()],
+  ])('%s ends a paused plan', async (_case, end) => {
+    const { target, events, planning } = await pausedPlanning()
+
+    end(target)
+    await planning
+
+    expect(events.at(-1)).toEqual({ type: 'cancelled' })
   })
 })
 
@@ -723,7 +893,7 @@ describe('requestQuit', () => {
 
     expect(undoRowsOf(undo.events).map((event) => event.row.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
     expect(undoRowsOf(undo.events).map((event) => event.isLeftOut)).toEqual([false, true, true])
-    expect(undo.events.at(-1)).toEqual({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 }, cancelled: true })
+    expect(undo.events.at(-1)).toMatchObject({ type: 'done', summary: { moved: 1, deleted: 0, restored: 0, skipped: 2, conflicts: 0 }, cancelled: true })
   })
 })
 

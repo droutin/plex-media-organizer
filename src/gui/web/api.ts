@@ -13,6 +13,8 @@ import {
   planItemDetailSchema,
   planItemsSchema,
   presenceSchema,
+  processDetailSchema,
+  processEntrySchema,
   readEvents,
   runLogEntrySchema,
   statusSchema,
@@ -33,6 +35,7 @@ import {
   type UndoEvent,
   type UndoPreview,
 } from '../protocol.ts'
+import type { ProcessDetail, ProcessEntry } from '../../core/runHistory.ts'
 import { ApiError, hasApiCode } from './apiError.ts'
 import type { Connect } from './followRun.ts'
 
@@ -111,6 +114,14 @@ export async function clearTmdbCache(): Promise<void> {
 
 export async function getUndoLogs(): Promise<RunLogEntry[]> {
   return runLogEntrySchema.array().parse(await (await request('GET', '/api/undo/logs')).json())
+}
+
+export async function fetchProcesses(): Promise<ProcessEntry[]> {
+  return processEntrySchema.array().parse(await (await request('GET', '/api/processes')).json())
+}
+
+export async function fetchProcessDetail(logPath: string): Promise<ProcessDetail> {
+  return processDetailSchema.parse(await (await request('POST', '/api/processes/detail', { logPath })).json())
 }
 
 export async function previewUndo(logPath: string): Promise<UndoPreview> {

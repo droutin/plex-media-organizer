@@ -27,11 +27,16 @@ export interface SourceScan {
   warnings: Array<{ path: string; reason: string }>
 }
 
-export async function scanSourceFiles(sourcePath: string, signal?: AbortSignal): Promise<SourceScan> {
+export async function scanSourceFiles(
+  sourcePath: string,
+  signal?: AbortSignal,
+  checkpoint?: () => Promise<void>,
+): Promise<SourceScan> {
   const relativePaths = await readdir(sourcePath, { recursive: true })
   const files: SourceFile[] = []
   const warnings: SourceScan['warnings'] = []
   for (const relativePath of relativePaths) {
+    if (checkpoint) await checkpoint()
     signal?.throwIfAborted()
     const fullPath = join(sourcePath, relativePath)
     let fileStat: Stats
@@ -364,6 +369,8 @@ export interface BuildPlanOptions {
   metadataEnvironment?: MetadataEnvironment
   /** Stops the scan and the TMDb lookup; the plan then rejects. */
   signal?: AbortSignal
+  /** Waited on before every scanned file and TMDb lookup; a pause holds the plan there. */
+  checkpoint?: () => Promise<void>
 }
 
 /** Videos a tag plan is limited to, keyed by video full path; a TMDb id is the movie's, or the show's for an episode. */
@@ -401,7 +408,12 @@ async function openTmdbLookup(
     : undefined
   return {
     match: (files, passConfig, tmdbIds) =>
-      matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress, { refresh, tmdbIds, signal: options.signal }),
+      matchFilesOnTmdb(files, passConfig, client, cache, options.onProgress, {
+        refresh,
+        tmdbIds,
+        signal: options.signal,
+        checkpoint: options.checkpoint,
+      }),
     close: () => {
       if (options.cache === undefined) cache.close()
     },
@@ -415,7 +427,7 @@ export async function buildPlan(
   timestamp: string,
   options: BuildPlanOptions & { refresh: boolean },
 ): Promise<PlanRow[]> {
-  const { files: allFiles, warnings } = await scanSourceFiles(config.sourcePath, options.signal)
+  const { files: allFiles, warnings } = await scanSourceFiles(config.sourcePath, options.signal, options.checkpoint)
   const lookup = await openTmdbLookup(config, options, options.refresh)
   let tmdbMatches: Map<string, TmdbMatch> | undefined
   try {
@@ -460,7 +472,7 @@ export async function buildTagPlan(
         continue
       }
       const passConfig: ResolvedConfig = { ...config, ...pass }
-      const scan = await scanSourceFiles(pass.sourcePath, options.signal)
+      const scan = await scanSourceFiles(pass.sourcePath, options.signal, options.checkpoint)
       const { warnings } = scan
       const allFiles = selection === undefined ? scan.files : selectedFiles(scan.files, selection.videos)
       const wholeNodes = selection === undefined ? undefined : wholeNodesOnDisk(scan.files, selection, passConfig)

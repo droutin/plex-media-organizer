@@ -158,9 +158,9 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
               Log: <span className="path">{preview.logPath}</span>
             </p>
             <p>
-              Na vrátenie: {preview.moves} presunov, {preview.deletes} vytvorených súborov na zmazanie, {preview.restores} súborov na obnovenie zo zálohy.
+              Na vrátenie: {preview.counts.moves} presunov, {preview.counts.deletes} vytvorených súborov na zmazanie, {preview.counts.restores} súborov na obnovenie zo zálohy.
             </p>
-            {preview.retainedTagWrites > 0 && <Notice tone="warning">Tagy zapísané do súborov ostanú (súbory: {preview.retainedTagWrites}).</Notice>}
+            {preview.counts.retainedTagWrites > 0 && <Notice tone="warning">Tagy zapísané do súborov ostanú (súbory: {preview.counts.retainedTagWrites}).</Notice>}
             <ul className="recent">
               {preview.rows.slice(0, PREVIEW_ROW_COUNT).map((row) => (
                 <li key={`${row.kind}:${undoRowPath(row)}`} className="path">
@@ -178,7 +178,7 @@ export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPic
               onConfirm={() => onStart(preview.logPath)}
               onCancel={() => setStage({ kind: 'preview', logs, preview, confirming: false })}
             >
-              <p>Vráti sa {preview.moves} presunov, zmaže {preview.deletes} vytvorených súborov a obnoví {preview.restores} súborov zo zálohy.</p>
+              <p>Vráti sa {preview.counts.moves} presunov, zmaže {preview.counts.deletes} vytvorených súborov a obnoví {preview.counts.restores} súborov zo zálohy.</p>
             </ConfirmModal>
           )}
         </>

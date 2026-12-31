@@ -1,8 +1,9 @@
 import { ArrowRight } from 'lucide-react'
+import { canExclude, isVideoItem } from '../../../core/planSummary.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
 import { Button } from '../components/Button.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
-import { canExclude, columnCountLabel, countPlannedSteps, isVideoItem, reviewSentence, unselectedKeys } from '../runText.ts'
+import { columnCountLabel, countPlannedSteps, reviewSentence, unselectedKeys } from '../runText.ts'
 import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, plannedProgress } from '../runView.ts'
 
 export interface PlanSummaryPanelProps {

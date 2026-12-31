@@ -1,4 +1,5 @@
 import type { PlanItem } from '../../core/planItems.ts'
+import type { ControlState } from '../../core/runControl.ts'
 import type { PlanEvent } from '../protocol.ts'
 import { refreshSelection, type PlanSelection } from './tree.ts'
 
@@ -6,7 +7,7 @@ export type PlanProgress = { done: number; total: number } | null
 
 /** Where the making of a plan is. */
 export type PlanState =
-  | { kind: 'planning'; progress: PlanProgress }
+  | { kind: 'planning'; progress: PlanProgress; control: ControlState }
   | { kind: 'ready'; items: PlanItem[] }
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string }
@@ -16,7 +17,7 @@ export type InboxState = PlanState | { kind: 'waiting' }
 
 /** The library plan from its making to its closing; what the user ticked lives as long as the plan. */
 export type LibraryPlan =
-  | { kind: 'planning'; progress: PlanProgress }
+  | Extract<PlanState, { kind: 'planning' }>
   | ({ kind: 'ready' | 'closing' } & PlanSelection)
   | { kind: 'lost'; message: string }
 
@@ -26,10 +27,17 @@ export type LibraryPlanChange =
   | { type: 'closing' }
   | { type: 'closeRefused' }
 
-export function planStateAfter(event: PlanEvent): PlanState {
+/** A plan being made before its first event. */
+export const PLANNING_STARTED: Extract<PlanState, { kind: 'planning' }> = { kind: 'planning', progress: null, control: 'running' }
+
+export function planStateAfter(state: PlanState, event: PlanEvent): PlanState {
+  const planning = state.kind === 'planning' ? state : PLANNING_STARTED
   switch (event.type) {
+    // lookups already sent still report progress after a pause
     case 'progress':
-      return { kind: 'planning', progress: { done: event.done, total: event.total } }
+      return { ...planning, progress: { done: event.done, total: event.total } }
+    case 'control':
+      return { ...planning, control: event.state }
     case 'plan':
       return { kind: 'ready', items: event.items }
     case 'cancelled':

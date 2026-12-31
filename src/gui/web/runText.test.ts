@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
 import {
-  canExclude,
   librarySubtitle,
   missingImagesSentence,
   columnCountLabel,
@@ -19,7 +18,6 @@ import {
   startedText,
   videoCountLabel,
   countPlannedSteps,
-  countVideos,
   emptyPlanText,
   fileCountLabel,
   overwriteSentence,
@@ -36,7 +34,6 @@ import {
   runResult,
   runSubtitle,
   stoppingText,
-  isVideoItem,
   RUN_STATUS_TEXTS,
   runStatus,
 } from './runText.ts'
@@ -88,13 +85,6 @@ describe('countPlannedSteps', () => {
   })
 })
 
-describe('canExclude', () => {
-  test('offers exclusion only for an item that runs a step', () => {
-    expect(canExclude(item({}))).toBe(true)
-    expect(canExclude(item({ status: 'NeedsReview', steps: [] }))).toBe(false)
-  })
-})
-
 describe('unselectedKeys', () => {
   test('leaves out the items that run a step and are not selected', () => {
     const items = [item({ key: 'a' }), item({ key: 'b' }), item({ key: 'c', steps: [] })]
@@ -134,7 +124,7 @@ describe('runResult', () => {
     ['an organize run says the rest stayed', runResult({ ...cancelled, summary: [['Moved', 5]] }, 'inbox'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Nezačaté videá ostali v zdrojovom priečinku.', false],
     ['a tag run does not mention the source folder', runResult({ ...cancelled, summary: [['Written', 5]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18.', false],
     ['failed steps stay visible', runResult({ ...cancelled, summary: [['Failed', 1]] }, 'library'), 'Zrušené. Hotové videá: 5, nezačaté: 18. Niektoré kroky zlyhali.', true],
-    ['an undo reports the skipped rest', runResult({ kind: 'undo', cancelled: true, summary: undone }, null), 'Zrušené. Vrátené presuny: 2, zmazané súbory: 1, obnovené zo zálohy: 0, preskočené: 3, konflikty: 0.', false],
+    ['an undo reports the skipped rest', runResult({ kind: 'undo', endedAt: '2026-12-31T10:00:00.000Z', cancelled: true, summary: undone }, null), 'Zrušené. Vrátené presuny: 2, zmazané súbory: 1, obnovené zo zálohy: 0, preskočené: 3, konflikty: 0.', false],
   ])('after a cancel %s', (_case, result, text, hasProblem) => {
     expect(result).toEqual({ text, hasProblem })
   })
@@ -162,19 +152,6 @@ describe('failedRows', () => {
   test('keeps only the rows that failed', () => {
     const failed = rowView({ status: 'Failed', reason: 'Prístup zamietnutý.' })
     expect(failedRows([rowView({}), failed])).toEqual([failed])
-  })
-})
-
-describe('countVideos', () => {
-  test('tells apart the videos a run takes, leaves out and cannot move', () => {
-    const move = [{ action: 'Move' as const, count: 1 }]
-    const items = [
-      item({ key: 'a', steps: move }),
-      item({ key: 'b', steps: move }),
-      item({ key: 'c', steps: [], status: 'NeedsReview' }),
-      item({ key: 'd', kind: 'folder', steps: move }),
-    ]
-    expect(countVideos(items, new Set(['a', 'c', 'd']))).toEqual({ videos: 3, taken: 1, leftOut: 1, review: 1 })
   })
 })
 
@@ -347,17 +324,6 @@ describe('run status', () => {
     ['finished with a failure', end(failed), 'Usporiadanie skončilo s chybou'],
   ])('names a run that is %s', (_case, run, subtitle) => {
     expect(RUN_STATUS_TEXTS[runStatus(run)].subtitle).toBe(subtitle)
-  })
-})
-
-describe('isVideoItem', () => {
-  test.each<[string, Partial<PlanItem>, boolean]>([
-    ['an unknown video that needs review', { kind: 'other', status: 'NeedsReview', from: 'x.MKV', steps: [] }, true],
-    ['a file moved to the unmatched folder', { kind: 'other', steps: [{ action: 'MoveUnmatched', count: 1 }] }, true],
-    ['a folder several videos share', { kind: 'folder', steps: [{ action: 'SaveArtwork', count: 1 }] }, false],
-    ['a library folder that needs review', { kind: 'other', status: 'NeedsReview', from: 'Filmy', steps: [] }, false],
-  ])('tells whether %s is a video', (_case, overrides, expected) => {
-    expect(isVideoItem(item(overrides))).toBe(expected)
   })
 })
 

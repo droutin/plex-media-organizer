@@ -1,5 +1,6 @@
 import { Ban, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { canExclude } from '../../../core/planSummary.ts'
 import type { PlanItemDetail } from '../../../core/planDetail.ts'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { PlanStatus } from '../../../core/types.ts'
@@ -12,7 +13,7 @@ import { ImageCard, Line, Lines, NfoDiff, PanelFrame, TagTable, usePanelClose } 
 import { Poster } from '../components/PlanTable.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Tabs } from '../components/Tabs.tsx'
-import { canExclude, episodeSubtitle, fileName, leftOutSentence } from '../runText.ts'
+import { episodeSubtitle, fileName, leftOutSentence } from '../runText.ts'
 
 export interface PlanDetailTabsProps {
   slot: PlanSlot

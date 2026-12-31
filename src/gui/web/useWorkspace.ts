@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
+import { isVideoItem } from '../../core/planSummary.ts'
 import type { LibraryScanResult, UnmatchedNode } from '../../core/library/libraryTypes.ts'
 import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLibrary, startInboxPlan, startLibraryPlan } from './api.ts'
 import { hasApiCode } from './apiError.ts'
@@ -12,12 +13,12 @@ import {
   libraryPlanAfter,
   libraryPlanOf,
   planStateAfter,
+  PLANNING_STARTED,
   type InboxState,
   type LibraryPlan,
   type LibraryPlanChange,
   type PlanState,
 } from './planState.ts'
-import { isVideoItem } from './runText.ts'
 import type { ApplyStart, UndoStart } from './screens/RunProgress.tsx'
 import type { PlanSelection } from './tree.ts'
 import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
@@ -48,7 +49,7 @@ const loadUnmatched = () => scanLibrary('unmatched')
 
 /** The source folder's plan, the three library scans and the library plan, with the actions that move them. */
 export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: NonNullable<StartDecision['open']>) => void) {
-  const [inbox, setInbox] = useState<InboxState>({ kind: 'planning', progress: null })
+  const [inbox, setInbox] = useState<InboxState>(PLANNING_STARTED)
   // kept apart from the plan, so it survives the making of the next one
   const [inboxSelection, setInboxSelection] = useState<PlanSelection>({ items: [], selected: new Set() })
   const [libraryPlan, setLibraryPlan] = useState<LibraryPlanState | null>(null)
@@ -362,12 +363,19 @@ function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: 
 }
 
 function followPlan(slot: PlanSlot, connect: Connect<PlanEvent>, update: (state: PlanState) => void): Promise<RunEnd> {
+  let state: PlanState = PLANNING_STARTED
   return followToEnd({
     connect,
     join: joinPlanning,
     isActive: () => isRunActive((active) => active.kind === 'planning' && active.slot === slot),
-    onConnect: () => update({ kind: 'planning', progress: null }),
-    onEvent: (event) => update(planStateAfter(event)),
+    onConnect: () => {
+      state = PLANNING_STARTED
+      update(state)
+    },
+    onEvent: (event) => {
+      state = planStateAfter(state, event)
+      update(state)
+    },
     wait: delay,
   })
 }

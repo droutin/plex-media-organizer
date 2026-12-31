@@ -1,10 +1,11 @@
+import { canExclude, isVideoItem } from '../../core/planSummary.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS } from './labels.ts'
 import type { CellState, ItemState, PlanColumn } from './planView.ts'
 import type { ItemRow, RunState } from './runState.ts'
-import { canExclude, isItemExcluded, isVideoItem, runPhase, showName } from './runText.ts'
+import { isItemExcluded, runPhase, showName } from './runText.ts'
 
 export const PLAN_COLUMNS: readonly PlanColumn[] = ['move', 'sidecar', 'tags', 'nfo', 'artwork']
 

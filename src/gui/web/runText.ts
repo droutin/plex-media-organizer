@@ -2,7 +2,7 @@ import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
-import { VIDEO_EXTENSIONS } from '../../core/videoFiles.ts'
+import { canExclude, countVideos, isVideoItem } from '../../core/planSummary.ts'
 import type { ActiveRun, PlanRowView, PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
@@ -15,11 +15,6 @@ export function isItemExcluded(item: PlanItem, excludedKeys: ReadonlySet<string>
   return excludedKeys.has(item.key)
 }
 
-/** An item with no planned step runs nothing, so there is nothing to leave out. */
-export function canExclude(item: PlanItem): boolean {
-  return item.steps.length > 0
-}
-
 /** What leaving an item out of a run over the plan in `slot` means. */
 export function leftOutSentence(kind: PlanItem['kind'], slot: PlanSlot): string {
   if (kind !== 'video') return 'Vynechané z behu. Kroky tejto položky sa nespravia.'
@@ -29,13 +24,6 @@ export function leftOutSentence(kind: PlanItem['kind'], slot: PlanSlot): string 
     case 'library':
       return 'Vynechané z behu. Do videa sa nič nezapíše.'
   }
-}
-
-/** Whether the item counts as a video; folders and shared files do not. */
-export function isVideoItem(item: PlanItem): boolean {
-  if (item.kind === 'video' || item.steps.some((step) => step.action === 'MoveUnmatched')) return true
-  const extension = item.from.slice(item.from.lastIndexOf('.')).toLowerCase()
-  return item.kind === 'other' && item.status === 'NeedsReview' && VIDEO_EXTENSIONS.has(extension)
 }
 
 /** Planned steps of the items still in the run, summed per step, in first-seen order. */
@@ -254,18 +242,6 @@ export function ranText(startedAt: string, endedAt: string, now: Date): string {
 /** The keys of the items a run over the ticked ones leaves out. */
 export function unselectedKeys(items: readonly PlanItem[], selected: ReadonlySet<string>): Set<string> {
   return new Set(items.filter((item) => canExclude(item) && !selected.has(item.key)).map((item) => item.key))
-}
-
-/** The videos of a plan: all, those a run takes, those unticked and those that wait for a look. */
-export function countVideos(
-  items: readonly PlanItem[],
-  selected: ReadonlySet<string>,
-): { videos: number; taken: number; leftOut: number; review: number } {
-  const videos = items.filter(isVideoItem)
-  const movable = videos.filter(canExclude)
-  const taken = movable.filter((item) => selected.has(item.key)).length
-  const review = videos.filter((item) => !canExclude(item) && (item.status === 'NeedsReview' || item.status === 'Conflict')).length
-  return { videos: videos.length, taken, leftOut: movable.length - taken, review }
 }
 
 /** What the confirm dialog of a run over the ticked items says; a regenerate run adds {@link overwriteSentence}. */

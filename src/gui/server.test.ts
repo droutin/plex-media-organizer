@@ -18,6 +18,8 @@ import {
   libraryScanSchemas,
   nfoTextSchema,
   planEventSchema,
+  processDetailSchema,
+  processEntrySchema,
   planItemDetailSchema,
   planItemsSchema,
   presenceSchema,
@@ -499,7 +501,7 @@ describe('following and steering a run', () => {
     const planning = await call(handler, '/api/plan', post('/api/plan', { refresh: false }))
     await entered.promise
     expect((await statusOf(handler)).activeRun).toEqual({ kind: 'planning', slot: 'inbox' })
-    expect(await command(handler, 'pause')).toBe(409)
+    expect(await command(handler, 'pause')).toBe(204)
     expect(await command(handler, 'cancel')).toBe(204)
     gate.resolve()
 
@@ -550,9 +552,20 @@ describe('undo', () => {
     const preview = await call(handler, '/api/undo/preview', post('/api/undo/preview', { logPath: log.path }))
     const events = await collect(await call(handler, '/api/undo/apply', post('/api/undo/apply', { logPath: log.path })), undoEventSchema)
 
-    expect(undoPreviewSchema.parse(await preview.json()).moves).toBe(MOVIES.length)
-    expect(events.at(-1)).toEqual({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
+    expect(undoPreviewSchema.parse(await preview.json()).counts.moves).toBe(MOVIES.length)
+    expect(events.at(-1)).toMatchObject({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
     expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
+  })
+
+  test('lists the runs and answers the detail of one', async () => {
+    const handler = handlerFor(await configuredSession())
+    await planThroughApi(handler)
+    await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
+
+    const [entry] = processEntrySchema.array().parse(await (await call(handler, '/api/processes')).json())
+    const response = await call(handler, '/api/processes/detail', post('/api/processes/detail', { logPath: entry!.logPath }))
+
+    expect(processDetailSchema.parse(await response.json())).toEqual({ written: { Move: MOVIES.length }, problems: [] })
   })
 
   test('answers unknown-log for a log path outside the undoable logs', async () => {

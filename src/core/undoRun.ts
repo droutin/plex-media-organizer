@@ -1,7 +1,8 @@
 import type { CrashLog } from './crashLog.ts'
 import { MODE_LABELS } from './modeLabels.ts'
 import { statusCountsText } from './planSummary.ts'
-import type { RunMode } from './types.ts'
+import type { UndoProblem, UndoSummary } from './runRecord.ts'
+import type { PlanRow, RunMode } from './types.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import type { Checkpoint } from './runControl.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
@@ -78,9 +79,38 @@ export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: numbe
   return { moves: countOf('move'), deletes: countOf('delete'), restores: countOf('restore') }
 }
 
-export function summarizeUndo(
-  rows: UndoRow[],
-): { moved: number; deleted: number; restored: number; skipped: number; conflicts: number } {
+export function logMode(logPath: string): RunMode {
+  return logPath.endsWith('-tag.csv') ? 'Tag' : 'Apply'
+}
+
+/** How many videos and subtitles an undo of this log moves back. */
+export function countMovedBack(logRows: PlanRow[]): { videos: number; subtitles: number } {
+  const moved = logRows.filter((row) => row.status === 'Moved')
+  return {
+    videos: moved.filter((row) => row.action === 'Move' || row.action === 'MoveUnmatched').length,
+    subtitles: moved.filter((row) => row.action === 'MoveSidecar').length,
+  }
+}
+
+/** The rows an undo could not put back, each with the file it is about. */
+export function undoProblems(rows: UndoRow[]): UndoProblem[] {
+  return rows
+    .filter((row) => row.status === 'Failed' || row.status === 'Conflict')
+    .map((row) => ({ path: undoPath(row), reason: row.reason }))
+}
+
+function undoPath(row: UndoRow): string {
+  switch (row.kind) {
+    case 'move':
+      return row.source
+    case 'delete':
+      return row.path
+    case 'restore':
+      return row.target
+  }
+}
+
+export function summarizeUndo(rows: UndoRow[]): UndoSummary {
   const countOf = (status: UndoRow['status']) => rows.filter((row) => row.status === status).length
   return {
     moved: countOf('Moved'),

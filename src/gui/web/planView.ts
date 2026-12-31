@@ -1,6 +1,7 @@
+import { canExclude, isVideoItem } from '../../core/planSummary.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { RunState } from './runState.ts'
-import { canExclude, isVideoItem, videoCountLabel } from './runText.ts'
+import { videoCountLabel } from './runText.ts'
 import { emptyCells, itemProgress, PLAN_COLUMNS, plannedProgress, type ItemProgress } from './runView.ts'
 import { inboxTree, visibleRows, type TreeNode } from './tree.ts'
 

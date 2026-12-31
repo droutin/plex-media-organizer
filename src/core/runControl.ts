@@ -4,7 +4,7 @@ export type ControlState = 'running' | 'paused' | 'cancelling'
 /** Asked before each step of a run; resolves when the run may go on or must stop. */
 export type Checkpoint = (next: { startsVideo: boolean }) => Promise<'continue' | 'stop'>
 
-/** Pause, resume and cancel of one apply or undo run. */
+/** Pause, resume and cancel of one plan in preparation, apply or undo run. */
 export class RunControl {
   private current: ControlState = 'running'
   private released = Promise.withResolvers<void>()

@@ -4,6 +4,15 @@ import { unfinishedRunSchema } from '../core/unfinishedRun.ts'
 import type { ExplorerFieldEntry } from '../core/metadata/explorerFields.ts'
 import type { PlanItemDetail } from '../core/planDetail.ts'
 import type { PlanItem } from '../core/planItems.ts'
+import type { ProcessDetail, ProcessEntry } from '../core/runHistory.ts'
+import {
+  crashedRunSchema,
+  doneRunSchema,
+  runStartSchema,
+  stoppedRunSchema,
+  undoInfoSchema,
+  undoSummarySchema,
+} from '../core/runRecord.ts'
 import type {
   EpisodeNode,
   ImageState,
@@ -172,7 +181,7 @@ export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
 
 export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedKeys: z.array(z.string()) })
 
-/** The run log to preview or undo; the undo names it so it never runs another log's preview. */
+/** A run log to show, preview or undo; the undo names it so it never runs another log's preview. */
 export const undoRequestSchema = z.object({ logPath: z.string() })
 
 export const planDetailRequestSchema = z.object({ slot: planSlotSchema, source: z.string() })
@@ -361,6 +370,7 @@ const controlEventSchema = z.object({ type: z.literal('control'), state: z.enum(
 export const planEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('progress'), done: z.number(), total: z.number() }),
   planItemsSchema.extend({ type: z.literal('plan') }),
+  controlEventSchema,
   z.object({ type: z.literal('cancelled') }),
   errorMessageSchema,
 ])
@@ -400,12 +410,31 @@ export const applyEventSchema = z.discriminatedUnion('type', [
 ])
 export type ApplyEvent = z.infer<typeof applyEventSchema>
 
+/** What an undo does: `videos` and `subtitles` are parts of `moves`, `retainedTagWrites` stay as they are. */
+const undoCountsSchema = z.object({
+  moves: z.number(),
+  videos: z.number(),
+  subtitles: z.number(),
+  deletes: z.number(),
+  restores: z.number(),
+  retainedTagWrites: z.number(),
+})
+
 export const undoEventSchema = z.discriminatedUnion('type', [
+  /** The first event of an undo: what it works on, for a page that has no preview. */
+  z.object({
+    type: z.literal('started'),
+    startedAt: z.iso.datetime(),
+    mode: runModeSchema,
+    logPath: z.string(),
+    counts: undoCountsSchema,
+  }),
   z.object({ type: z.literal('row'), index: z.number(), total: z.number(), row: undoRowSchema, isLeftOut: z.boolean() }),
   controlEventSchema,
   z.object({
     type: z.literal('done'),
-    summary: z.object({ moved: z.number(), deleted: z.number(), restored: z.number(), skipped: z.number(), conflicts: z.number() }),
+    endedAt: z.iso.datetime(),
+    summary: undoSummarySchema,
     cancelled: z.boolean(),
   }),
   errorMessageSchema,
@@ -430,15 +459,38 @@ export type ActiveRun = z.infer<typeof activeRunSchema>
 export const undoPreviewSchema = z.object({
   logPath: z.string(),
   rows: z.array(undoRowSchema),
-  moves: z.number(),
-  deletes: z.number(),
-  restores: z.number(),
-  retainedTagWrites: z.number(),
+  counts: undoCountsSchema,
 })
 export type UndoPreview = z.infer<typeof undoPreviewSchema>
 
 export const runLogEntrySchema = z.object({ path: z.string(), label: z.string() })
 export type RunLogEntry = z.infer<typeof runLogEntrySchema>
+
+const processRunSchema = z.discriminatedUnion('kind', [
+  doneRunSchema,
+  stoppedRunSchema,
+  crashedRunSchema,
+  runStartSchema.extend({ kind: z.literal('interrupted') }),
+  z.object({ kind: z.literal('legacy'), endedAt: z.iso.datetime(), isStopped: z.boolean(), failedSteps: z.number() }),
+])
+
+const processUndoSchema = z.discriminatedUnion('kind', [
+  ...undoInfoSchema.options,
+  z.object({ kind: z.literal('interrupted'), startedAt: z.iso.datetime() }),
+])
+
+export const processEntrySchema = z.object({
+  logPath: z.string(),
+  mode: runModeSchema,
+  run: processRunSchema,
+  undo: processUndoSchema.nullable(),
+  undoBlock: z.enum(['undone', 'nothing']).nullable(),
+}) satisfies z.ZodType<ProcessEntry>
+
+export const processDetailSchema = z.object({
+  written: z.partialRecord(planActionSchema, z.number()),
+  problems: z.array(z.object({ file: z.string(), action: planActionSchema, reason: z.string() })),
+}) satisfies z.ZodType<ProcessDetail>
 
 /** What the page shows on start: a run going on now, a run that never finished and where errors are written. */
 export const statusSchema = z.object({

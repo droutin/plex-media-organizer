@@ -3,6 +3,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { countVideos } from '../../../core/planSummary.ts'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
@@ -13,7 +14,6 @@ import type { ItemRow, RunState } from '../runState.ts'
 import {
   columnCountLabel,
   controlText,
-  countVideos,
   currentStepView,
   fileName,
   isItemExcluded,

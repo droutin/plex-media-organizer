@@ -20,6 +20,8 @@ export interface ItemRow {
 /** What the events of an apply or undo run add up to. */
 export interface RunState {
   kind: 'apply' | 'undo'
+  /** What an undo run works on; null on an apply run. */
+  undo: Pick<Extract<UndoEvent, { type: 'started' }>, 'mode' | 'logPath' | 'counts'> | null
   /** Finished steps out of `total`. */
   index: number
   total: number
@@ -35,7 +37,7 @@ export interface RunState {
   failed: PlanRowView[]
   recentUndoRows: UndoRow[]
   outcome: RunOutcome | null
-  /** ISO UTC times of an apply run. */
+  /** ISO UTC times. */
   startedAt: string | null
   endedAt: string | null
   items: PlanItem[]
@@ -50,6 +52,7 @@ const RECENT_ROW_COUNT = 8
 export function initialRunState(kind: RunState['kind'], last?: RunState): RunState {
   return {
     kind,
+    undo: last?.undo ?? null,
     index: 0,
     total: 0,
     currentRow: null,
@@ -112,6 +115,11 @@ export function reduceApply(state: RunState, event: ApplyEvent): RunState {
 
 export function reduceUndo(state: RunState, event: UndoEvent): RunState {
   switch (event.type) {
+    case 'started': {
+      const { startedAt, mode, logPath, counts } = event
+      const total = counts.moves + counts.deletes + counts.restores
+      return { ...state, startedAt, total, undo: { mode, logPath, counts } }
+    }
     case 'row':
       if (event.isLeftOut) return { ...state, total: event.total }
       return {
@@ -126,7 +134,7 @@ export function reduceUndo(state: RunState, event: UndoEvent): RunState {
       return { ...state, control: event.state, isStepRunning: state.isStepRunning || event.state !== 'paused' }
     case 'done': {
       const { type: _type, ...result } = event
-      return { ...state, outcome: { kind: 'undo', ...result } }
+      return { ...state, endedAt: result.endedAt, outcome: { kind: 'undo', ...result } }
     }
     case 'error':
       return state

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import {
   applyRows,
   assertTagConfigured,
@@ -29,12 +29,31 @@ import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanIt
 import { buildTagPlan, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
-import { skipExcludedItems, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
+import { canExclude, countVideos, isVideoItem, skipExcludedItems, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
 import { RunControl } from '../core/runControl.ts'
+import {
+  listProcesses,
+  processDetail,
+  writeRunRecord,
+  writeUndoInfo,
+  type ActiveLogs,
+  type ProcessDetail,
+  type ProcessEntry,
+} from '../core/runHistory.ts'
+import type { RunStart } from '../core/runRecord.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
-import { buildUndoPlan, countRetainedTagWrites, type UndoRow } from '../core/undoPlan.ts'
-import { countUndoKinds, describeRunLog, isUndoableLog, summarizeUndo, trackedUndo } from '../core/undoRun.ts'
+import { buildUndoPlan, countRetainedTagWrites } from '../core/undoPlan.ts'
+import {
+  countMovedBack,
+  countUndoKinds,
+  describeRunLog,
+  isUndoableLog,
+  logMode,
+  summarizeUndo,
+  trackedUndo,
+  undoProblems,
+} from '../core/undoRun.ts'
 import { groupRowsByVideo } from '../core/videoOrder.ts'
 import { RunFeed } from './runFeed.ts'
 import {
@@ -59,7 +78,7 @@ import {
 
 export interface GuiSessionOptions {
   configPath: string
-  planOptions: Omit<BuildPlanOptions, 'onProgress' | 'signal'>
+  planOptions: Omit<BuildPlanOptions, 'onProgress' | 'signal' | 'checkpoint'>
   createWriter: (config: ResolvedConfig, run: { backupDir: string }) => MetadataWriter
   /** Follows apply and undo runs so a run cut short is on record even when the process is killed. */
   crashLog: CrashLog
@@ -91,10 +110,10 @@ type Plan = {
 /** The one thing the session is doing; `place` names the plan it works on. */
 type Run =
   | { kind: 'idle' }
-  | { kind: 'planning'; place: PlanPlace; abort: AbortController; feed: RunFeed<PlanEvent> }
+  | { kind: 'planning'; place: PlanPlace; abort: AbortController; control: RunControl; feed: RunFeed<PlanEvent> }
   | { kind: 'closing'; slot: PlanSlot }
-  | { kind: 'applying'; place: PlanPlace; control: RunControl; feed: RunFeed<ApplyEvent> }
-  | { kind: 'undoing'; control: RunControl; feed: RunFeed<UndoEvent> }
+  | { kind: 'applying'; place: PlanPlace; logPath: string; control: RunControl; feed: RunFeed<ApplyEvent> }
+  | { kind: 'undoing'; logPath: string; control: RunControl; feed: RunFeed<UndoEvent> }
 
 const PLAN_SLOTS: readonly PlanSlot[] = ['inbox', 'library']
 
@@ -112,7 +131,7 @@ const IMAGE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
 /** Holds an inbox plan and a library plan for review, one run at a time, and drives apply and undo. */
 export class GuiSession {
   private plans: Record<PlanSlot, Plan | null> = { inbox: null, library: null }
-  private undoReview: { logPath: string; rows: UndoRow[] } | null = null
+  private undoReview: UndoPreview | null = null
   private run: Run = { kind: 'idle' }
   private lastScans: { movies: LibraryScanResult<MovieNode> | null; shows: LibraryScanResult<ShowNode> | null } = {
     movies: null,
@@ -157,12 +176,11 @@ export class GuiSession {
     }
   }
 
-  /** Whether quitting now would cut work short: a plan being prepared, or an apply or undo that is not paused. */
+  /** Whether quitting now would cut work short: a plan, apply or undo that is not paused. */
   isBusy(): boolean {
     const { run } = this
     switch (run.kind) {
       case 'planning':
-        return true
       case 'applying':
       case 'undoing':
         return !run.control.isPaused
@@ -203,6 +221,8 @@ export class GuiSession {
     switch (run.kind) {
       case 'planning':
         run.abort.abort()
+        // releases a paused plan, which would never end otherwise
+        run.control.cancel()
         break
       case 'applying':
       case 'undoing':
@@ -306,19 +326,35 @@ export class GuiSession {
     const videos = groupRowsByVideo(skipExcludedItems(plan.rows, new Set(excludedKeys)))
     const total = videos.flat().length
     const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
+    const excluded = new Set(excludedKeys)
+    const taken = items.filter((item) => canExclude(item) && !excluded.has(item.key))
+    const takenVideos = new Set(taken.filter(isVideoItem).map((item) => item.key))
+    const { leftOut, review } = countVideos(items, new Set(taken.map((item) => item.key)))
+    const finishedKeys = new Set<string>()
+    const runStart: RunStart = {
+      startedAt: new Date().toISOString(),
+      videosTotal: takenVideos.size,
+      leftOut,
+      review,
+    }
     const control = new RunControl()
     const feed = new RunFeed<ApplyEvent>()
     void feed.follow(emit, gone)
-    this.setRun({ kind: 'applying', place: plan.place, control, feed })
-    feed.publish({ type: 'started', startedAt: new Date().toISOString(), items, excludedKeys })
+    const runLogPath = join(plan.config.logsPath, runLogName(plan.runId, plan.mode))
+    this.setRun({ kind: 'applying', place: plan.place, logPath: runLogPath, control, feed })
+    feed.publish({ type: 'started', startedAt: runStart.startedAt, items, excludedKeys })
     // from the whole plan: an excluded row still belongs to its item
     const itemKeyOf = itemKeyResolver(plan.rows)
     let writerHandedOff = false
+    // the log of this run once it exists, so the run has something to keep a record next to
+    let startedLog: string | null = null
     const { crashLog } = this.options
     const { config, runId, timestamp, mode } = plan
     try {
       await this.stopReads()
       const journal = await startRunLog(config.logsPath, runLogName(runId, mode))
+      startedLog = journal.path
+      await writeRunRecord(startedLog, { run: { kind: 'running', ...runStart }, undo: null })
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total, logPath: journal.path })
       const { rows: results, stopped, finishedVideos, remainingVideos } = await applyRows(videos, writer, {
@@ -326,7 +362,9 @@ export class GuiSession {
         onActivity: (activity) => feed.publish({ type: 'activity', activity }),
         onRow: (row, index, isLeftOut) => {
           crashLog.runStep(index + 1)
-          feed.publish({ type: 'row', index, total, itemKey: itemKeyOf(row), row: toPlanRowView(row), isLeftOut })
+          const itemKey = itemKeyOf(row)
+          if (!isLeftOut) finishedKeys.add(itemKey)
+          feed.publish({ type: 'row', index, total, itemKey, row: toPlanRowView(row), isLeftOut })
         },
         checkpoint: control.checkpoint,
         journal,
@@ -342,9 +380,16 @@ export class GuiSession {
         logPath = error.logPath
       }
       crashLog.runFinished(statusCountsText(results))
+      const endedAt = new Date().toISOString()
+      const failedSteps = results.filter((row) => row.status === 'Failed').length
+      const kind = stopped ? 'stopped' : 'done'
+      await writeRunRecord(logPath, {
+        run: { kind, ...runStart, endedAt, videosFinished: takenVideos.intersection(finishedKeys).size, failedSteps },
+        undo: null,
+      })
       feed.publish({
         type: 'done',
-        endedAt: new Date().toISOString(),
+        endedAt,
         logPath,
         summary: summarizeStatuses(results),
         cancelled: stopped,
@@ -354,6 +399,10 @@ export class GuiSession {
     } catch (error) {
       console.error(error)
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
+      if (startedLog !== null) {
+        const failure = { kind: 'crashed', ...runStart, endedAt: new Date().toISOString(), error: errorMessages(error).join('; ') } as const
+        await writeRunRecord(startedLog, { run: failure, undo: null })
+      }
       feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
@@ -369,16 +418,24 @@ export class GuiSession {
     return paths.map((path) => ({ path, label: describeRunLog(path) }))
   }
 
+  async processes(): Promise<ProcessEntry[]> {
+    return listProcesses(await this.logsPath(), () => this.activeLogs())
+  }
+
+  async processDetail(logPath: string): Promise<ProcessDetail> {
+    await this.requireUndoableLog(logPath)
+    return processDetail(logPath)
+  }
+
   async previewUndo(logPath: string): Promise<UndoPreview> {
     this.requireIdle()
-    if (!(await this.undoablePaths()).includes(logPath)) {
-      throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
-    }
+    await this.requireUndoableLog(logPath)
     const logRows = await readRunLog(logPath)
     this.requireIdle()
     const rows = buildUndoPlan(logRows)
-    this.undoReview = { logPath, rows }
-    return { logPath, rows, ...countUndoKinds(rows), retainedTagWrites: countRetainedTagWrites(logRows) }
+    const counts = { ...countUndoKinds(rows), ...countMovedBack(logRows), retainedTagWrites: countRetainedTagWrites(logRows) }
+    this.undoReview = { logPath, rows, counts }
+    return this.undoReview
   }
 
   async applyUndo(logPath: string, emit: (event: UndoEvent) => void, gone?: AbortSignal): Promise<void> {
@@ -390,19 +447,31 @@ export class GuiSession {
     const control = new RunControl()
     const feed = new RunFeed<UndoEvent>()
     void feed.follow(emit, gone)
-    this.setRun({ kind: 'undoing', control, feed })
+    this.setRun({ kind: 'undoing', logPath, control, feed })
+    const startedAt = new Date().toISOString()
+    feed.publish({ type: 'started', startedAt, mode: logMode(logPath), logPath, counts: review.counts })
+    let isRecorded = false
     const { crashLog } = this.options
     const total = review.rows.length
     try {
       await this.stopReads()
+      await writeUndoInfo(logPath, { kind: 'running', startedAt })
+      isRecorded = true
       const { rows: results, stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
         onRow: (row, index, isLeftOut) => feed.publish({ type: 'row', index, total, row, isLeftOut }),
         checkpoint: control.checkpoint,
       })
-      feed.publish({ type: 'done', summary: summarizeUndo(results), cancelled: stopped })
+      const endedAt = new Date().toISOString()
+      const summary = summarizeUndo(results)
+      await writeUndoInfo(logPath, { kind: 'done', startedAt, endedAt, isStopped: stopped, summary, problems: undoProblems(results) })
+      feed.publish({ type: 'done', endedAt, summary, cancelled: stopped })
     } catch (error) {
       console.error(error)
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
+      if (isRecorded) {
+        const failure = { kind: 'crashed', startedAt, endedAt: new Date().toISOString(), error: errorMessages(error).join('; ') } as const
+        await writeUndoInfo(logPath, failure)
+      }
       feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       this.undoReview = null
@@ -525,7 +594,7 @@ export class GuiSession {
       config: ResolvedConfig,
       runId: string,
       timestamp: string,
-      progress: Required<Pick<BuildPlanOptions, 'onProgress' | 'signal'>>,
+      progress: Required<Pick<BuildPlanOptions, 'onProgress' | 'signal' | 'checkpoint'>>,
     ) => Promise<PlanRow[]>,
     emit: (event: PlanEvent) => void,
     gone: AbortSignal | undefined,
@@ -536,9 +605,10 @@ export class GuiSession {
     if (this.plans[slot] !== null) await this.closeSlot(slot)
     this.requireIdle()
     const abort = new AbortController()
+    const control = new RunControl()
     const feed = new RunFeed<PlanEvent>()
     void feed.follow(emit, gone)
-    this.setRun({ kind: 'planning', place, abort, feed })
+    this.setRun({ kind: 'planning', place, abort, control, feed })
 
     let plan: Plan | null = null
     try {
@@ -548,6 +618,10 @@ export class GuiSession {
       const rows = await build(config, runId, timestamp, {
         onProgress: ({ done, total }) => feed.publish({ type: 'progress', done, total }),
         signal: abort.signal,
+        // a plan has no video to finish, so a cancel ends it through the signal
+        checkpoint: async () => {
+          await control.checkpoint({ startsVideo: false })
+        },
       })
       if (!abort.signal.aborted) plan = { place, mode, runId, timestamp, rows, config }
     } catch (error) {
@@ -671,14 +745,13 @@ export class GuiSession {
     if (this.run.kind !== 'idle') throw new SessionError('busy', 'Práve beží iná operácia.')
   }
 
-  private requirePausableRun(): Extract<Run, { kind: 'applying' | 'undoing' }> {
+  private requirePausableRun(): Extract<Run, { kind: 'planning' | 'applying' | 'undoing' }> {
     const { run } = this
     switch (run.kind) {
+      case 'planning':
       case 'applying':
       case 'undoing':
         return run
-      case 'planning':
-        throw this.wrongState('Príprava plánu sa nedá pozastaviť, len zrušiť.')
       case 'idle':
       case 'closing':
         throw this.wrongState('Žiadny beh neprebieha.')
@@ -777,9 +850,26 @@ export class GuiSession {
   }
 
   private async undoablePaths(): Promise<string[]> {
+    return (await listRunLogs(await this.logsPath())).filter(isUndoableLog)
+  }
+
+  private async requireUndoableLog(logPath: string): Promise<void> {
+    if (!(await this.undoablePaths()).includes(logPath)) {
+      throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
+    }
+  }
+
+  private async logsPath(): Promise<string> {
     if (!configFileExists(this.options.configPath)) throw configMissing()
-    const config = await loadConfig(this.options.configPath)
-    return (await listRunLogs(config.logsPath)).filter(isUndoableLog)
+    return (await loadConfig(this.options.configPath)).logsPath
+  }
+
+  private activeLogs(): ActiveLogs {
+    const { run } = this
+    return {
+      writing: run.kind === 'applying' ? run.logPath : null,
+      undoing: run.kind === 'undoing' ? run.logPath : null,
+    }
   }
 }
 

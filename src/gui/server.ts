@@ -150,6 +150,12 @@ export function createGuiFetchHandler(
         return new Response(null, { status: 204 })
       case 'GET /api/undo/logs':
         return Response.json(await session.undoLogs())
+      case 'GET /api/processes':
+        return Response.json(await session.processes())
+      case 'POST /api/processes/detail': {
+        const { logPath } = await parseBody(request, undoRequestSchema)
+        return Response.json(await session.processDetail(logPath))
+      }
       case 'POST /api/undo/preview': {
         const { logPath } = await parseBody(request, undoRequestSchema)
         return Response.json(await session.previewUndo(logPath))

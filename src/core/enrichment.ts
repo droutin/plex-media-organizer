@@ -134,6 +134,8 @@ export interface TmdbLookupOptions {
   refresh: boolean
   tmdbIds?: ReadonlyMap<string, number>
   signal?: AbortSignal
+  /** Waited on before every lookup; a pause holds it here. */
+  checkpoint?: () => Promise<void>
 }
 
 interface EpisodeNeed {
@@ -225,6 +227,8 @@ export async function matchFilesOnTmdb(
     fetchFn: () => Promise<T>,
     parse: (value: unknown) => T | undefined,
   ): Promise<T | undefined> {
+    // no await without a checkpoint, so the lookup still starts in the same tick
+    if (lookup.checkpoint) await lookup.checkpoint()
     lookup.signal?.throwIfAborted()
     const cached = lookup.refresh ? undefined : parse(cache.get(key))
     if (cached !== undefined) return cached

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlanItem } from '../../core/planItems.ts'
-import { inboxSelectionAfter, libraryPlanAfter, libraryPlanOf, type InboxState, type LibraryPlan, type LibraryPlanChange } from './planState.ts'
+import { inboxSelectionAfter, libraryPlanAfter, libraryPlanOf, PLANNING_STARTED, planStateAfter, type InboxState, type LibraryPlan, type LibraryPlanChange } from './planState.ts'
 
 function item(key: string): PlanItem {
   return {
@@ -27,7 +27,7 @@ describe('inboxSelectionAfter', () => {
   const heatUnticked = { items: [heat, alien], selected: new Set(['alien']) }
 
   test.each<[string, InboxState, string[]]>([
-    ['keeps the choice while the plan is made again', { kind: 'planning', progress: null }, ['alien']],
+    ['keeps the choice while the plan is made again', { kind: 'planning', progress: null, control: 'running' }, ['alien']],
     ['keeps the choice while the plan waits for another run', { kind: 'waiting' }, ['alien']],
     ['keeps the choice when planning fails', { kind: 'error', message: 'offline' }, ['alien']],
     ['keeps the choice when planning is cancelled', { kind: 'cancelled' }, ['alien']],
@@ -47,7 +47,7 @@ describe('libraryPlanAfter', () => {
   const reloaded = [heat, alien, dune]
   const ready: LibraryPlan = { kind: 'ready', items, selected: new Set(['alien']) }
   const closing: LibraryPlan = { ...ready, kind: 'closing' }
-  const planning: LibraryPlan = { kind: 'planning', progress: null }
+  const planning: LibraryPlan = { kind: 'planning', progress: null, control: 'running' }
 
   test.each<[string, LibraryPlan, LibraryPlanChange, LibraryPlan]>([
     ['takes over what the user ticked', ready, { type: 'selected', selected: new Set() }, { ...ready, selected: new Set() }],
@@ -63,4 +63,12 @@ describe('libraryPlanAfter', () => {
   ])('%s', (_case, plan, change, expected) => {
     expect(libraryPlanAfter(plan, change)).toEqual(expected)
   })
+})
+
+test('a paused plan stays paused while lookups already sent report progress', () => {
+  const paused = planStateAfter(PLANNING_STARTED, { type: 'control', state: 'paused' })
+
+  const state = planStateAfter(paused, { type: 'progress', done: 2, total: 5 })
+
+  expect(state).toEqual({ kind: 'planning', progress: { done: 2, total: 5 }, control: 'paused' })
 })

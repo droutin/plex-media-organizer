@@ -71,7 +71,7 @@ describe('runPhase', () => {
     ['paused', applyAll([step, paused, written])],
     ['running', applyAll([step, paused, written, { type: 'finishing' }])],
     ['paused', undoAll([paused, undone])],
-    ['cancelled', undoAll([undone, { type: 'done', cancelled: true, summary: { moved: 1, deleted: 0, restored: 0, skipped: 1, conflicts: 0 } }])],
+    ['cancelled', undoAll([undone, { type: 'done', endedAt: '2026-12-31T10:00:00.000Z', cancelled: true, summary: { moved: 1, deleted: 0, restored: 0, skipped: 1, conflicts: 0 } }])],
   ] as const)('is %s', (phase, state) => {
     expect(runPhase(state)).toBe(phase)
   })
@@ -104,4 +104,12 @@ test('counts finished steps and keeps every failed row beyond the recent ones', 
   const state = applyAll([failed, ...later])
   expect(state.index).toBe(11)
   expect(state.failed.map(({ reason }) => reason)).toEqual(['locked'])
+})
+
+test('a joined undo knows what it undoes and how many steps it has', () => {
+  const counts = { moves: 2, videos: 1, subtitles: 1, deletes: 1, restores: 0, retainedTagWrites: 1 }
+
+  const state = undoAll([{ type: 'started', startedAt: '2026-12-31T10:00:00.000Z', mode: 'Tag', logPath: 'C:\\log.csv', counts }])
+
+  expect(state).toMatchObject({ total: 3, undo: { mode: 'Tag', logPath: 'C:\\log.csv', counts } })
 })
