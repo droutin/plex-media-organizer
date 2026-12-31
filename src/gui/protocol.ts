@@ -161,6 +161,11 @@ export const libraryPlanRequestSchema = z.object({
 })
 export type LibraryPlanRequest = z.infer<typeof libraryPlanRequestSchema>
 
+/** The first line of the presence stream; the tab sends the id back with its goodbye. */
+export const presenceSchema = z.object({ connection: z.string() })
+
+export const presenceLeaveRequestSchema = presenceSchema
+
 export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
 
 export const applyRequestSchema = z.object({ slot: planSlotSchema, excludedSources: z.array(z.string()) })

@@ -566,6 +566,25 @@ describe('undo', () => {
   })
 })
 
+test('is busy while a plan is prepared or a run goes on, not while the run is paused', async () => {
+  const target = await session()
+  const building = target.buildInboxPlan({ refresh: false }, () => undefined)
+  const whilePlanning = target.isBusy()
+  await building
+  const whileReviewing = target.isBusy()
+  const whileApplying: boolean[] = []
+
+  await target.apply('inbox', [], (event) => {
+    if (event.type !== 'row' || event.index !== 0) return
+    whileApplying.push(target.isBusy())
+    target.pauseRun()
+    whileApplying.push(target.isBusy())
+    target.resumeRun()
+  })
+
+  expect([whilePlanning, whileReviewing, ...whileApplying]).toEqual([true, false, true, false])
+})
+
 describe('requestQuit', () => {
   test('stops an apply after the current video, saves the log and disposes before it resolves', async () => {
     const target = await session()

@@ -10,6 +10,7 @@ import {
   planEventSchema,
   planItemDetailSchema,
   planItemsSchema,
+  presenceSchema,
   readEvents,
   runLogEntrySchema,
   statusSchema,
@@ -136,6 +137,16 @@ export async function cancelRun(): Promise<void> {
   await request('POST', '/api/run/cancel')
 }
 
+/** Holds the tab's presence stream open; resolves when the server ends it. */
+export async function followPresence(signal: AbortSignal, onConnected: (connection: string) => void): Promise<void> {
+  await stream('GET', '/api/presence', undefined, presenceSchema, ({ connection }) => onConnected(connection), signal)
+}
+
+/** The tab's goodbye; `keepalive` lets it leave while the page is going away. */
+export async function leavePresence(connection: string): Promise<void> {
+  await request('POST', '/api/presence/leave', { connection }, { keepalive: true })
+}
+
 export async function quit(): Promise<void> {
   await request('POST', '/api/quit')
 }
@@ -146,8 +157,9 @@ async function stream<E>(
   body: unknown,
   schema: z.ZodType<E>,
   onEvent: (event: E) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const response = await request(method, path, body)
+  const response = await request(method, path, body, { signal })
   if (response.body === null) throw new ApiError('network', response.status, 'Server neposlal žiadne dáta.')
   for await (const event of readUntilCut(response.body, schema)) onEvent(event)
 }
@@ -162,12 +174,17 @@ async function* readUntilCut<E>(body: ReadableStream<Uint8Array>, schema: z.ZodT
   }
 }
 
-async function request(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<Response> {
+async function request(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: unknown,
+  options?: Pick<RequestInit, 'keepalive' | 'signal'>,
+): Promise<Response> {
   const headers: Record<string, string> = { 'X-Plexmo-Token': token ?? '' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let response: Response
   try {
-    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    response = await fetch(path, { ...options, method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   } catch (error) {
     throw new ApiError('network', 0, 'Server neodpovedá.', { cause: error })
   }

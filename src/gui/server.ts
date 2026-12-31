@@ -13,6 +13,7 @@ import {
   planDetailRequestSchema,
   planRequestSchema,
   planSlotSchema,
+  presenceLeaveRequestSchema,
   undoPreviewRequestSchema,
   type ApplyEvent,
   type ErrorCode,
@@ -22,11 +23,14 @@ import {
   type UndoEvent,
 } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
+import { TabPresence, type TabConnection } from './tabPresence.ts'
 import indexPage from './web/index.html'
 
 export async function startGuiServer(options: {
   configPath: string
   crashLog: CrashLog
+  /** How long to wait for a tab after the last one was closed, or was lost without a goodbye. */
+  presenceDelays: { closedDelayMs: number; lostDelayMs: number }
 }): Promise<{
   url: string
   stop: () => Promise<void>
@@ -64,12 +68,26 @@ export async function startGuiServer(options: {
     fetch: (request) => handler(request),
   })
   if (server.port === undefined) throw new Error('Server did not bind a TCP port.')
-  const handler = createGuiFetchHandler(session, { token, port: server.port })
+  const presence = createPresenceStreams(
+    new TabPresence({
+      ...options.presenceDelays,
+      isBusy: () => session.isBusy(),
+      onAbandoned: (reason) => {
+        options.crashLog.write('INFO', `Program sa ukončuje sám: ${reason}.`)
+        session.requestQuit().catch((error: unknown) => console.error(error))
+      },
+    }),
+  )
+  const handler = createGuiFetchHandler(session, { token, port: server.port }, presence)
 
   return {
     url: `http://127.0.0.1:${server.port}/?t=${token}`,
     // Graceful: the 202 answer to /api/quit is still in flight when the launcher stops the server.
-    stop: () => server.stop(),
+    // An open presence stream would keep the graceful stop waiting for as long as its tab lives.
+    stop: () => {
+      presence.stop()
+      return server.stop()
+    },
     requestQuit: () => session.requestQuit(),
     quitRequested: quit.promise,
   }
@@ -78,6 +96,7 @@ export async function startGuiServer(options: {
 export function createGuiFetchHandler(
   session: GuiSession,
   guard: { token: string; port: number },
+  presence: ReturnType<typeof createPresenceStreams>,
 ): (request: Request) => Promise<Response> {
   const allowedHosts = [`127.0.0.1:${guard.port}`, `localhost:${guard.port}`]
 
@@ -145,6 +164,16 @@ export function createGuiFetchHandler(
       case 'POST /api/run/cancel':
         session.cancelRun()
         return new Response(null, { status: 204 })
+      case 'GET /api/presence':
+        return presence.open()
+      case 'POST /api/presence/leave': {
+        const { connection } = await parseBody(request, presenceLeaveRequestSchema)
+        presence.leave(connection)
+        return new Response(null, { status: 204 })
+      }
+      case 'POST /api/presence/extend':
+        presence.extend()
+        return new Response(null, { status: 204 })
       case 'POST /api/quit':
         session.requestQuit().catch((error: unknown) => console.error(error))
         return new Response(null, { status: 202 })
@@ -174,6 +203,43 @@ export function createGuiFetchHandler(
     } catch (error) {
       return errorResponse(error)
     }
+  }
+}
+
+/** One open stream per browser tab, which is how the server knows the tab is there. */
+export function createPresenceStreams(tabs: TabPresence) {
+  const connections = new Map<string, TabConnection>()
+  const streams = new Set<ReadableStreamDefaultController<Uint8Array>>()
+
+  return {
+    open(): Response {
+      const id = crypto.randomUUID()
+      const tab = tabs.connected()
+      connections.set(id, tab)
+      let stream: ReadableStreamDefaultController<Uint8Array>
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller
+          streams.add(controller)
+          controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ connection: id })}\n`))
+        },
+        cancel() {
+          streams.delete(stream)
+          tab.disconnected()
+        },
+      })
+      return new Response(body, { headers: { 'content-type': 'application/x-ndjson' } })
+    },
+    leave(id: string): void {
+      connections.get(id)?.left()
+      connections.delete(id)
+    },
+    extend: () => tabs.extend(),
+    stop(): void {
+      tabs.stop()
+      for (const stream of streams) stream.close()
+      streams.clear()
+    },
   }
 }
 

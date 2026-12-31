@@ -142,6 +142,21 @@ export class GuiSession {
     }
   }
 
+  /** Whether quitting now would cut work short: a plan being prepared, or an apply or undo that is not paused. */
+  isBusy(): boolean {
+    const { run } = this
+    switch (run.kind) {
+      case 'planning':
+        return true
+      case 'applying':
+      case 'undoing':
+        return !run.control.isPaused
+      case 'idle':
+      case 'closing':
+        return false
+    }
+  }
+
   /** Follows the active run from its first event; resolves when the run ends or the client is gone. */
   followRun(emit: (event: RunEvent) => void, gone?: AbortSignal): Promise<void> {
     const { run } = this

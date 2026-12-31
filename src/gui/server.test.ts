@@ -18,6 +18,7 @@ import {
   planEventSchema,
   planItemDetailSchema,
   planItemsSchema,
+  presenceSchema,
   readEvents,
   runLogEntrySchema,
   statusSchema,
@@ -26,7 +27,8 @@ import {
   type ApplyEvent,
   type RunLogEntry,
 } from './protocol.ts'
-import { createGuiFetchHandler, startGuiServer } from './server.ts'
+import { createGuiFetchHandler, createPresenceStreams, startGuiServer } from './server.ts'
+import { TabPresence } from './tabPresence.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
 import { GuiSession } from './session.ts'
 
@@ -34,6 +36,7 @@ type Handler = (request: Request) => Promise<Response>
 
 const PORT = 4321
 const TOKEN = 'a-secret-token'
+const LONG_DELAYS = { closedDelayMs: 60_000, lostDelayMs: 60_000 }
 const MOVIES = ['Alien.1979.mkv', 'Heat.1995.mkv', 'Inception.2010.mkv']
 
 let dir: string
@@ -101,7 +104,11 @@ function call(
   return handler(new Request(`http://127.0.0.1:${PORT}${path}`, { method, headers, body }))
 }
 
-const handlerFor = (session: GuiSession) => createGuiFetchHandler(session, { token: TOKEN, port: PORT })
+function handlerFor(session: GuiSession) {
+  const tabs = new TabPresence({ ...LONG_DELAYS, isBusy: () => false, onAbandoned: () => undefined })
+  tabs.stop()
+  return createGuiFetchHandler(session, { token: TOKEN, port: PORT }, createPresenceStreams(tabs))
+}
 const post = (path: string, payload: unknown): CallOptions & { method: string } => ({
   method: 'POST',
   body: JSON.stringify(payload),
@@ -689,7 +696,7 @@ describe('quit', () => {
 describe('startGuiServer', () => {
   test('serves on 127.0.0.1, guards /api and resolves quitRequested after the plan log is saved', async () => {
     await saveConfigDraft(configPath(), draft({ enableOnlineLookup: false, tmdbApiKey: '' }))
-    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog() })
+    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog(), presenceDelays: LONG_DELAYS })
     try {
       const url = new URL(server.url)
       const token = url.searchParams.get('t') ?? ''
@@ -709,6 +716,47 @@ describe('startGuiServer', () => {
       expect(await readdir(join(dir, 'logs'))).toHaveLength(1)
     } finally {
       await server.stop()
+    }
+  })
+
+  async function openTab(url: string) {
+    const { origin, searchParams } = new URL(url)
+    const headers = { 'x-plexmo-token': searchParams.get('t') ?? '' }
+    const closing = new AbortController()
+    const response = await fetch(`${origin}/api/presence`, { headers, signal: closing.signal })
+    if (response.body === null) throw new Error('expected a stream')
+    const first = await readEvents(response.body, presenceSchema).next()
+    if (first.done) throw new Error('expected the connection id')
+    const { connection } = first.value
+    const leave = () =>
+      fetch(`${origin}/api/presence/leave`, { method: 'POST', headers, body: JSON.stringify({ connection }) })
+    return { leave, close: () => closing.abort() }
+  }
+
+  test('quits by itself after the only tab says goodbye and closes, and records why', async () => {
+    const crashLog = fakeCrashLog()
+    const presenceDelays = { closedDelayMs: 20, lostDelayMs: 60_000 }
+    const server = await startGuiServer({ configPath: configPath(), crashLog, presenceDelays })
+    try {
+      const tab = await openTab(server.url)
+
+      expect((await tab.leave()).status).toBe(204)
+      tab.close()
+      await server.quitRequested
+
+      expect(crashLog.events).toContainEqual(expect.stringMatching(/^INFO .*tab/))
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('stops while a tab is still open', async () => {
+    const server = await startGuiServer({ configPath: configPath(), crashLog: fakeCrashLog(), presenceDelays: LONG_DELAYS })
+    const tab = await openTab(server.url)
+    try {
+      await server.stop()
+    } finally {
+      tab.close()
     }
   })
 })
