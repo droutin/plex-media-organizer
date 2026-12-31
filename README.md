@@ -298,7 +298,8 @@ potvrdení presuny reálne vráti.
 `Vrátiť` pri výsledku v Nových videách alebo v knižnici otvorí to isté
 potvrdenie.
 
-Undo zmaže aj `.nfo` a obrázky, ktoré `plexmo` v danom behu vytvoril. Tagy
+Undo zmaže aj `.nfo` a obrázky, ktoré `plexmo` v danom behu vytvoril.
+Spoločný `tvshow.nfo` a plagáty priečinka ostanú, kým je v ňom video z iného behu. Tagy
 zapísané do videí nevracia.
 
 Undo neprepisuje súbory. Ak pôvodná cesta už existuje, operáciu preskočí ako

@@ -48,6 +48,7 @@ test.each<[string, Partial<ConfigDraft>, ConfigProblem[]]>([
 test.each<[string, Partial<ConfigDraft>]>([
   ['the default paths', { ...DEFAULT_CONFIG_DRAFT, sourcePath: import.meta.dir }],
   ['a cache path that is a file', { tmdbCachePath: import.meta.path }],
+  ['a folder name with percent signs', { moviesPath: 'C:\\50% old 50% new' }],
   ['a variable that has a value', { logsPath: '%PATH%' }],
   ['an unmatched folder inside a library', { unmatchedPath: 'C:\\Movies\\Review' }],
 ])('accepts %s', (_case, change) => {

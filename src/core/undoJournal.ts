@@ -2,7 +2,7 @@ import { closeSync, openSync, writeSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import { hasErrorCode, retryWhileBusy } from './paths.ts'
-import { undoStepKey, type UndoRow } from './undoPlan.ts'
+import { KEPT_FILE_REASON, undoStepKey, type UndoRow } from './undoPlan.ts'
 
 // a starting guess, not measured
 const READ_POLL_MS = 50
@@ -37,7 +37,7 @@ export async function withUndoJournal<T>(logPath: string, undo: (record: (row: U
 
 /** Whether a row needs no other undo: it is put back, or the file the run created is gone already. */
 function isUndone({ status, reason }: UndoRow): boolean {
-  return UNDONE_STATUSES.has(status) || (status === 'Skipped' && reason !== RUN_STOPPED_REASON)
+  return UNDONE_STATUSES.has(status) || (status === 'Skipped' && reason !== RUN_STOPPED_REASON && reason !== KEPT_FILE_REASON)
 }
 
 function journalPath(logPath: string): string {

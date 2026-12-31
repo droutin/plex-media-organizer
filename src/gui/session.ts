@@ -51,7 +51,7 @@ import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmd
 import { createTmdbClient, TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { readUndoneSteps, withUndoJournal } from '../core/undoJournal.ts'
-import { buildUndoPlan, countRetainedTagWrites, withoutKeptFiles, type UndoRow } from '../core/undoPlan.ts'
+import { buildUndoPlan, countRetainedTagWrites, isKeptFile, type UndoRow } from '../core/undoPlan.ts'
 import {
   countMovedBack,
   countUndoKinds,
@@ -512,9 +512,10 @@ export class GuiSession {
     const logRows = await readRunLog(logPath)
     const undone = await readUndoneSteps(logPath)
     const steps = buildUndoPlan(logRows, undone)
-    const rows = await withoutKeptFiles(steps)
+    const rows: UndoRow[] = []
+    for (const step of steps) if (!(await isKeptFile(step))) rows.push(step)
     this.requireIdle()
-    if (steps.length === 0 && undone.size > 0) throw this.wrongState('Beh je už vrátený.')
+    if (rows.length === 0 && undone.size > 0) throw this.wrongState('Beh je už vrátený.')
     const counts = { ...countUndoKinds(rows), ...countMovedBack(logRows, rows), retainedTagWrites: countRetainedTagWrites(logRows) }
     const preview = { logPath, mode: logMode(logPath), rows, counts }
     this.undoReview = { preview, steps }

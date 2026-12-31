@@ -13,7 +13,8 @@ const PATH_KEYS = [
   'sourcePath', 'moviesPath', 'tvShowsPath', 'unmatchedPath', 'logsPath', 'tmdbCachePath', 'mkvToolNixPath',
 ] as const satisfies readonly TextConfigKey[]
 const REQUIRED_PATH_KEYS = ['sourcePath', 'moviesPath', 'tvShowsPath', 'logsPath'] as const satisfies readonly TextConfigKey[]
-const VARIABLE_PATTERN = /%([^%]+)%/g
+// no spaces, as `50% old 50% new` is the name of a folder
+const VARIABLE_PATTERN = /%([^%\s]+)%/g
 
 /** Everything that keeps `draft` from being saved, at most one problem for each setting. */
 export function checkConfigDraft(draft: ConfigDraft, configPath: string): ConfigProblem[] {

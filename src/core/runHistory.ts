@@ -5,7 +5,7 @@ import { hasErrorCode, retryWhileBusy } from './paths.ts'
 import { runRecordSchema, type RunInfo, type RunRecord, type RunStart, type UndoInfo } from './runRecord.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from './types.ts'
 import { readUndoneSteps } from './undoJournal.ts'
-import { buildUndoPlan, countRetainedTagWrites } from './undoPlan.ts'
+import { buildUndoPlan, countRetainedTagWrites, isKeptFile } from './undoPlan.ts'
 import { isUndoableLog, logMode } from './undoRun.ts'
 
 /** A run as the process list shows it; `legacy` is read from the log of a run that has no record. */
@@ -131,7 +131,9 @@ async function undoBlockOf(logPath: string, rows: PlanRow[]): Promise<ProcessEnt
     console.warn(`Hotové kroky vrátenia sa nedajú prečítať: ${logPath}`, error)
     return 'unreadable'
   }
-  if (buildUndoPlan(rows, undoneSteps).length > 0) return null
+  for (const step of buildUndoPlan(rows, undoneSteps)) {
+    if (!(await isKeptFile(step))) return null
+  }
   if (undoneSteps.size > 0) return 'undone'
   return countRetainedTagWrites(rows) > 0 ? 'tagsOnly' : 'nothing'
 }

@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildMovieNfo } from './metadata/kodiNfo.ts'
 import { matrixMetadata } from './testing/metadataFakes.ts'
+import { readUndoneSteps, withUndoJournal } from './undoJournal.ts'
 import { applyUndoRow, buildUndoPlan, checkUndoRow, countRetainedTagWrites } from './undoPlan.ts'
 import type { PlanRow } from './types.ts'
+import { undoRows } from './undoRun.ts'
 
 function row(overrides: Partial<PlanRow>): PlanRow {
   return {
@@ -54,6 +56,55 @@ describe('checkUndoRow / applyUndoRow', () => {
     expect(result.status).toBe('Conflict')
   })
 
+  describe('a poster of the whole folder', () => {
+    const undoOnce = async (rows: PlanRow[]) => {
+      const logPath = join(dir, 'run.csv')
+      const steps = buildUndoPlan(rows, await readUndoneSteps(logPath))
+      const { rows: results } = await withUndoJournal(logPath, (record) =>
+        undoRows(steps, { onRow: record, checkpoint: async () => 'continue' }),
+      )
+      return results.map(({ kind, status }) => `${kind} ${status}`)
+    }
+    const poster = () => join(dir, 'Film', 'poster.jpg')
+    const posterRow = () => row({ action: 'SaveArtwork', status: 'Written', source: join(dir, 'Film'), destination: poster() })
+
+    beforeEach(async () => {
+      await mkdir(join(dir, 'Film'))
+      await writeFile(poster(), '')
+      await writeFile(join(dir, 'Film', 'Film.mkv'), '')
+    })
+
+    test('goes with the undo that moves its video back, not with one that could not', async () => {
+      const original = join(dir, 'film.mkv')
+      const rows = [row({ source: original, destination: join(dir, 'Film', 'Film.mkv') }), posterRow()]
+      await writeFile(original, 'in the way')
+
+      expect(await undoOnce(rows)).toEqual(['move Conflict', 'delete Conflict'])
+      await rm(original)
+      expect(await undoOnce(rows)).toEqual(['move Moved', 'delete Deleted'])
+      expect(existsSync(poster())).toBe(false)
+    })
+
+    test('stays while a video of another run is there and goes with the next undo', async () => {
+      const other = join(dir, 'Film', 'Film 4K.mkv')
+      const rows = [row({ source: join(dir, 'film.mkv'), destination: join(dir, 'Film', 'Film.mkv') }), posterRow()]
+      await writeFile(other, '')
+
+      expect(await undoOnce(rows)).toEqual(['move Moved', 'delete Skipped'])
+      await rm(other)
+      expect(await undoOnce(rows)).toEqual(['delete Deleted'])
+    })
+
+    test.each<[string, Partial<PlanRow>, string[]]>([
+      ['was only renamed in the folder', { source: 'old.mkv', destination: 'Film.mkv' }, ['move Moved', 'delete Deleted']],
+      ['was in place already', { action: 'None', status: 'Skipped', source: 'Film.mkv', destination: 'Film.mkv' }, ['delete Deleted']],
+    ])('goes when the video %s', async (_case, video, outcome) => {
+      const inFolder = (name = '') => join(dir, 'Film', name)
+      const rows = [row({ ...video, source: inFolder(video.source), destination: inFolder(video.destination) }), posterRow()]
+      expect(await undoOnce(rows)).toEqual(outcome)
+    })
+  })
+
   test('marks Conflict when the original path already exists', async () => {
     const current = join(dir, 'current.mkv')
     const original = join(dir, 'orig.mkv')
@@ -82,7 +133,7 @@ describe('buildUndoPlan for metadata rows', () => {
     ]
     expect(buildUndoPlan(rows, new Set())).toEqual([
       { kind: 'restore', target: 'C:\\Library\\a.nfo', backupPath: 'C:\\Backup\\Library\\a.nfo', status: 'Pending', reason: '' },
-      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '', folder: 'C:\\Library' },
+      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '', folder: { path: 'C:\\Library', homes: new Set(), leaving: new Set() } },
     ])
   })
 
@@ -97,7 +148,7 @@ describe('buildUndoPlan for metadata rows', () => {
     expect(buildUndoPlan(rows, new Set())).toEqual([
       { kind: 'delete', path: 'C:\\Library\\a.nfo', status: 'Pending', reason: '' },
       { kind: 'move', source: 'C:\\Library\\a.mkv', destination: 'C:\\Inbox\\a.mkv', status: 'Pending', reason: '' },
-      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '', folder: 'C:\\Library' },
+      { kind: 'delete', path: 'C:\\Library\\poster.jpg', status: 'Pending', reason: '', folder: { path: 'C:\\Library', homes: new Set(['c:\\inbox\\a.mkv']), leaving: new Set(['c:\\library\\a.mkv']) } },
     ])
   })
 
