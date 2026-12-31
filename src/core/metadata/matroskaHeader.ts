@@ -18,6 +18,7 @@ import {
   VOID_ID,
   type FileElement,
 } from './matroskaLayout.ts'
+import { FILE_IN_USE_CODES } from './mkvToolNix.ts'
 import { byteReader, type ByteReader } from './mp4Layout.ts'
 
 /** An open video file; `write` returns only when all bytes are on the disk and throws otherwise. */
@@ -64,7 +65,7 @@ interface HeaderLayout {
 }
 
 // no write access, or another program holds the file
-const NOT_WRITABLE_CODES = ['EPERM', 'EACCES', 'EBUSY', 'EROFS']
+const NOT_WRITABLE_CODES = [...FILE_IN_USE_CODES, 'EROFS']
 
 /** Where the original header is kept while it is being replaced; the video path is written into the file. */
 export interface HeaderBackup {
@@ -148,8 +149,7 @@ function saveArea({ dir, videoPath }: HeaderBackup, area: Buffer, offset: number
       closeSync(descriptor)
     }
   } catch (error) {
-    console.warn('Pôvodná hlavička sa nedá odložiť, súbor sa neupraví na mieste.', error)
-    warningOf(remove)
+    console.warn(joinSentences(`Pôvodná hlavička sa nedá odložiť, ${videoPath} sa neupraví na mieste.`, warningOf(remove)), error)
     return null
   }
   return { path, discard: () => warningOf(remove) }

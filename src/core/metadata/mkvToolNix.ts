@@ -25,7 +25,7 @@ const REMUX_SUFFIX = '.remux.tmp'
 const MKVMERGE_IDENTIFIED_CODES = new Set([0, 1])
 // a whole line that is a label and a percentage; '%' in a file name on another line does not match
 const PROGRESS_LINE_PATTERN = /^\D*(\d{1,3})%$/
-const FILE_IN_USE_CODES = ['EPERM', 'EACCES', 'EBUSY']
+export const FILE_IN_USE_CODES = ['EPERM', 'EACCES', 'EBUSY']
 // 60 s in total: Plex background analysis of one file took 30-32 s in its log
 const RENAME_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
 const DIAGNOSTIC_LINE_PATTERN = /^(Error|Warning):/

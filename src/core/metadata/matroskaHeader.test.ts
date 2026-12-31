@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -213,10 +213,13 @@ describe('rebuildSeekHead', () => {
 
   test('writes nothing when the original bytes cannot be saved first', () => {
     writeFileSync(backupDir(), 'in the way')
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
     const before = taggedFile()
     const bytes = Buffer.from(before)
     expect(rebuildSeekHead(memoryFile(bytes), backup())).toEqual({ kind: 'notPossible' })
     expect(bytes.equals(before)).toBe(true)
+    expect(String(warned.mock.calls[0]?.[0])).toContain(VIDEO)
+    warned.mockRestore()
   })
 
   test('stays rebuilt with a warning when only the old SeekHead cannot be cleared', () => {
