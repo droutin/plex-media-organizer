@@ -45,8 +45,8 @@ Nástroj je predvolene **dry-run**:
 - plán nič nepresúva, iba ukáže, čo by sa stalo,
 - každý beh zapíše CSV log do `logs`,
 - reálny presun sa spustí až po potvrdení v GUI,
-- existujúci súbor prepíše len so zálohou, ktorú vie `Vrátiť beh` vrátiť,
-- aplikovaný beh sa dá vrátiť tlačidlom `Vrátiť beh`.
+- existujúci súbor prepíše len so zálohou, ktorú vie vrátenie behu obnoviť,
+- aplikovaný beh sa dá vrátiť na stránke `Procesy`.
 
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
 zaručiť na 100 %, najmä pri netypických release názvoch.
@@ -77,7 +77,7 @@ TMDb vie, aby si to nemusel hľadať znova:
   `<video>.jpg` a plagát série `Season 01\Season01.jpg`,
 - **obal vložený do MKV**.
 
-Zapisuje sa pri usporiadaní zo záložky Not Sorted (po presune) a v záložkách
+Zapisuje sa pri usporiadaní zo stránky Nové videá (po presune) a v záložkách
 Filmy a Seriály, ktoré pracujú s už usporiadanou knižnicou (`moviesPath`,
 `tvShowsPath`) a nič nepresúvajú. Všetko sa najprv ukáže v pláne a zapíše sa až
 po potvrdení.
@@ -182,7 +182,7 @@ Spustenie `plexmo.exe` (napríklad dvojklikom) otvorí GUI v predvolenom
 prehliadači. Hneď prejde priečinky filmov, seriálov a nerozpoznaných súborov,
 aj keď práve beží iná operácia. Tento prechod je iba lokálny, číta `.nfo` a
 obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový priečinok
-(záložka Not Sorted); ak beží iná operácia, plán počká na jej koniec.
+(stránka Nové videá); ak beží iná operácia, plán počká na jej koniec.
 
 - Seriály sú zoradené ako seriál, séria a epizóda, filmy po priečinkoch. Pri
   každej položke vidno stav `.nfo`, počet obrázkov a plagát.
@@ -196,12 +196,13 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   v `.nfo` po riadkoch a starý obrázok vedľa nového. Zápis sa spustí až po
   potvrdení.
 - Prepísaný súbor sa najprv presunie do `<logsPath>\backup\<runId>\` a
-  `Vrátiť beh` ho vráti späť.
+  vrátenie behu ho vráti späť.
 - Počas behu vidno hotové kroky, aktuálny súbor a pri prepisovaní MKV aj
   percentá. `Pozastaviť` dokončí aktuálny krok a počká na `Pokračovať`.
-- `Zrušiť` dokončí rozpracované video, ďalšie nezačne a uloží CSV log.
-  Nezačaté videá ostanú v Not Sorted. Zrušené vrátenie behu dokončí len
-  aktuálny krok. Zrušiť sa dá aj príprava plánu.
+- `Zastaviť` (v záložkách knižnice a pri vrátení `Zrušiť`) dokončí
+  rozpracované video, ďalšie nezačne a uloží CSV log. Nezačaté videá ostanú v
+  Not Sorted. Zrušené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
+  príprava plánu.
 - Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
   priebeh od začiatku, aj keď je pozastavený.
 - V nastaveniach sa dá vymazať celá TMDb cache.
@@ -225,9 +226,9 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 ## Použitie
 
 1. V `Nastaveniach` vytvor alebo uprav `organizer.config.json`.
-2. Záložka Not Sorted ukáže plán bez presunu súborov.
+2. Stránka Nové videá ukáže plán bez presunu súborov.
 3. Skontroluj hlavne položky `Naplánované`, `Na kontrolu` a `Konflikt`.
-4. `Usporiadať` po potvrdení reálne presunie súbory a zapíše CSV log do `logs`.
+4. `Usporiadať N videí` po potvrdení reálne presunie súbory a zapíše CSV log do `logs`.
 5. V záložkách Filmy a Seriály doplníš metadáta k už usporiadanej knižnici cez
    `Doplniť chýbajúce` alebo `Pregenerovať`. Config musí mať existujúci
    `sourcePath` (overuje ho načítanie configu).
@@ -281,8 +282,9 @@ titulky, ku ktorým sa nehodí žiadne video.
 
 ## Undo
 
-Tlačidlo `Vrátiť beh` ponúkne CSV logy z priečinka `logs`, ukáže náhľad
-vrátenia a po potvrdení presuny reálne vráti. V zozname sú logy z usporiadania
+Stránka `Procesy` ponúkne CSV logy z priečinka `logs`, ukáže náhľad
+vrátenia a po potvrdení presuny reálne vráti. Po usporiadaní otvorí tlačidlo
+`Vrátiť` rovno náhľad práve skončeného behu. V zozname sú logy z usporiadania
 aj z doplnenia metadát.
 
 Undo zmaže aj `.nfo` a obrázky, ktoré `plexmo` v danom behu vytvoril. Tagy

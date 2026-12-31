@@ -12,7 +12,7 @@ import { TAB_LABELS } from './labels.ts'
 import { quitDialogText, unfinishedRunText } from './runText.ts'
 import { navigate, type Screen } from './screen.ts'
 import { ConfirmModal } from './screens/ConfirmModal.tsx'
-import { InboxTab } from './screens/InboxTab.tsx'
+import { InboxScreen } from './screens/InboxScreen.tsx'
 import { LibraryTab } from './screens/LibraryTab.tsx'
 import { QuitProgress } from './screens/QuitProgress.tsx'
 import { RunProgress } from './screens/RunProgress.tsx'
@@ -87,6 +87,12 @@ export function App() {
     if (workspace.undoRun === null) workspace.joinActiveUndo()
   }
 
+  function openUndoOf(logPath: string) {
+    // an undo result left open would show instead of the preview
+    if (!workspace.isRunning) workspace.closeUndo()
+    open({ kind: 'undo', logPath })
+  }
+
   function closeUndo() {
     workspace.closeUndo()
     // the undo can end while the user is on another screen
@@ -130,7 +136,7 @@ export function App() {
             shows: tabStatusOf('shows', workspace),
             unmatched: tabStatusOf('unmatched', workspace),
           },
-          processCount: null,
+          processCount: workspace.isRunning ? 1 : null,
           locked: screen.kind === 'settings' && screen.firstRun,
           onOpen: openPage,
           onQuit: () => void askToQuit(),
@@ -198,7 +204,7 @@ export function App() {
     switch (tab) {
       case 'inbox':
         return (
-          <InboxTab
+          <InboxScreen
             state={workspace.inbox}
             selected={workspace.inboxSelected}
             onSelectedChange={workspace.selectInbox}
@@ -213,6 +219,7 @@ export function App() {
               workspace.runFailed({ kind: 'inboxApply' }, error)
             }}
             onError={showError}
+            onUndo={openUndoOf}
           />
         )
       case 'movies':
@@ -263,7 +270,9 @@ export function App() {
         )
       case 'undo':
         if (workspace.undoRun !== null) return null
-        return <UndoPicker onStart={workspace.startUndo} onExit={exitToTabs} onError={showError} />
+        return (
+          <UndoPicker onStart={workspace.startUndo} onExit={exitToTabs} onError={showError} initialLogPath={screen.logPath} />
+        )
       case 'quitting':
         return (
           <QuitProgress

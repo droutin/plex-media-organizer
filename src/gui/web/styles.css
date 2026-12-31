@@ -1119,7 +1119,9 @@ tr.excluded .item-name {
 
 .plan-filters {
   display: flex;
+  min-width: 0;
   gap: 8px;
+  overflow-x: auto;
 }
 
 .plan-chip {
@@ -1189,13 +1191,21 @@ tr.excluded .item-name {
   font-weight: 600;
 }
 
+/* a column narrowed to nothing must not print its heading over the next one */
+.plan-head > span:nth-child(3) {
+  overflow: hidden;
+}
+
 .plan-row[data-row] {
-  cursor: pointer;
   /* a row moved to by key stays clear of the sticky header */
   scroll-margin-top: 32px;
 }
 
-.plan-row[data-row]:hover {
+.plan-row-clickable {
+  cursor: pointer;
+}
+
+.plan-row-clickable:hover {
   background: var(--hover);
 }
 
@@ -1307,4 +1317,95 @@ tr.excluded .item-name {
   align-items: center;
   gap: 12px;
   padding: 16px;
+}
+
+/* Nové videá */
+
+/* The page is as tall as the window, so the table and the panel scroll themselves. */
+.tab-page:not([hidden]):has(> .inbox) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.inbox,
+.inbox-body,
+.inbox-main,
+.inbox-table {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.inbox,
+.inbox-table {
+  flex-direction: column;
+}
+
+.inbox-side,
+.inbox-run {
+  flex: none;
+  min-height: 0;
+}
+
+.inbox-run-covered {
+  display: none;
+}
+
+/* The panel lies over the table; a run is a strip above it, so Pause and Stop stay in reach. */
+@media (max-width: 999px) {
+  .inbox-body {
+    flex-direction: column;
+  }
+
+  .inbox-main {
+    position: relative;
+  }
+
+  .inbox-summary {
+    display: none;
+  }
+
+  .inbox-side {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    box-shadow: -4px 0 16px rgb(0 0 0 / 0.4);
+  }
+
+  .inbox-run,
+  .inbox-run-covered {
+    display: block;
+    order: -1;
+  }
+
+  .inbox-run .side-panel {
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    height: auto;
+    border-bottom: 1px solid var(--border);
+    border-left: 0;
+  }
+
+  .inbox-run .panel-title,
+  .inbox-run .panel-content > :not(.panel-run, .notice, .visually-hidden) {
+    display: none;
+  }
+
+  .inbox-run .panel-content {
+    overflow: visible;
+    padding: 8px 16px;
+  }
+
+  .inbox-run .panel-run p {
+    margin-bottom: 4px;
+  }
+
+  .inbox-run .panel-footer {
+    height: auto;
+    border-top: 0;
+  }
 }

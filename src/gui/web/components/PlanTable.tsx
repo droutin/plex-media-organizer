@@ -9,7 +9,6 @@ import { StatusBadge } from './StatusBadge.tsx'
 
 export interface PlanTableProps {
   rows: readonly PlanTableRow[]
-  expanded: ReadonlySet<string>
   onToggleExpanded: (id: string) => void
   /** Keys of the selected leaves. */
   selected: ReadonlySet<string>
@@ -18,6 +17,8 @@ export interface PlanTableProps {
   selectionLocked: boolean
   /** Id of the row the side panel shows. */
   activeId: string | null
+  /** A video's row opens its detail; otherwise it does not look clickable. */
+  opensDetails: boolean
   onOpen: (row: PlanTableRow) => void
   label: string
   /** Clears the search and the filter, offered when no row is left. */
@@ -41,7 +42,7 @@ interface RowHandlers {
 }
 
 export function PlanTable(props: PlanTableProps) {
-  const { rows, selected, onSelectedChange, selectionLocked, activeId, label, onReset } = props
+  const { rows, selected, onSelectedChange, selectionLocked, activeId, opensDetails, label, onReset } = props
   const grid = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
   const focused = useRef<string | null>(null)
@@ -71,7 +72,7 @@ export function PlanTable(props: PlanTableProps) {
         if (event.altKey || event.ctrlKey || event.metaKey) return
         // a button or box inside the row answers Space and Enter itself
         if (event.target !== event.currentTarget && (event.key === ' ' || event.key === 'Enter')) return
-        const { rows, expanded, selectionLocked } = latest.current
+        const { rows, selectionLocked } = latest.current
         const index = rows.findIndex((row) => row.id === id)
         const row = rows[index]!
         const isOpen = isOpenAt(rows, index)
@@ -92,8 +93,8 @@ export function PlanTable(props: PlanTableProps) {
             if (row.isExpandable && !isOpen) latest.current.onToggleExpanded(id)
             break
           case 'ArrowLeft':
-            // a search or filter holds rows open whatever `expanded` says; then the key goes to the parent
-            if (isOpen && expanded.has(id)) latest.current.onToggleExpanded(id)
+            // a row a search or filter holds open cannot close; then the key goes to the parent
+            if (row.isExpandable && isOpen) latest.current.onToggleExpanded(id)
             else focusAt(rows.slice(0, index).findLastIndex((above) => above.depth < row.depth))
             break
           case ' ':
@@ -169,6 +170,7 @@ export function PlanTable(props: PlanTableProps) {
               : nodeState(treeNode(row.id, row.label, row.leafKeys), selected)
           }
           isLocked={selectionLocked}
+          isClickable={row.isExpandable || (opensDetails && !row.isShow && row.kind !== 'season')}
           isActive={row.id === activeId}
           isTabbable={row.id === tabbableId}
           handlers={handlers}
@@ -193,12 +195,13 @@ interface RowProps {
   isOpen: boolean
   check: ReturnType<typeof nodeState>
   isLocked: boolean
+  isClickable: boolean
   isActive: boolean
   isTabbable: boolean
   handlers: RowHandlers
 }
 
-const Row = memo(function Row({ row, isOpen, check, isLocked, isActive, isTabbable, handlers }: RowProps) {
+const Row = memo(function Row({ row, isOpen, check, isLocked, isClickable, isActive, isTabbable, handlers }: RowProps) {
   const chevron = row.isExpandable && (
     <button
       type="button"
@@ -215,7 +218,7 @@ const Row = memo(function Row({ row, isOpen, check, isLocked, isActive, isTabbab
   )
   return (
     <div
-      className={`plan-row plan-row-${row.kind}`}
+      className={`plan-row plan-row-${row.kind}${isClickable ? ' plan-row-clickable' : ''}`}
       role="row"
       data-row
       tabIndex={isTabbable ? 0 : -1}
@@ -236,7 +239,7 @@ const Row = memo(function Row({ row, isOpen, check, isLocked, isActive, isTabbab
         />
       </span>
       <span role="gridcell" className="plan-name">
-        {row.kind === 'title' && <Poster url={row.posterUrl} isShow={row.isExpandable} />}
+        {row.kind === 'title' && <Poster url={row.posterUrl} isShow={row.isShow} />}
         {row.kind === 'season' && chevron}
         <span className="plan-label" title={row.label}>
           {row.label}
@@ -269,6 +272,7 @@ function isSameRow(previous: RowProps, next: RowProps): boolean {
     previous.isOpen === next.isOpen &&
     previous.check === next.check &&
     previous.isLocked === next.isLocked &&
+    previous.isClickable === next.isClickable &&
     previous.isActive === next.isActive &&
     previous.isTabbable === next.isTabbable &&
     JSON.stringify(previous.row) === JSON.stringify(next.row)

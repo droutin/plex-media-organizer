@@ -10,13 +10,14 @@ import { PageHeader } from './PageHeader.tsx'
 
 export interface PlanningProgressProps {
   title: string
+  subtitle?: string
   progress: PlanProgress
   onError: (error: unknown) => void
 }
 
-export function PlanningProgress({ title, progress, onError }: PlanningProgressProps) {
+export function PlanningProgress({ title, subtitle, progress, onError }: PlanningProgressProps) {
   const [isCancelling, setIsCancelling] = useState(false)
-  const { label, announcement, bar } = planningProgress(progress)
+  const { label, detail, announcement, bar } = planningProgress(progress)
 
   async function cancel() {
     setIsCancelling(true)
@@ -32,10 +33,11 @@ export function PlanningProgress({ title, progress, onError }: PlanningProgressP
   const isUnknownLength = isCancelling || bar === null
   return (
     <>
-      <PageHeader title={title} />
+      <PageHeader title={title} subtitle={subtitle} />
       <EmptyState
         icon={Search}
         title={isCancelling ? 'Ruším prípravu plánu…' : label}
+        text={detail}
         progress={
           <>
             {isUnknownLength ? <progress aria-label={label} /> : <progress value={bar.value} max={Math.max(bar.max, 1)} aria-label={announcement} />}

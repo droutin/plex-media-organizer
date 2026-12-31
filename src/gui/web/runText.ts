@@ -44,10 +44,6 @@ export function isVideoItem(item: PlanItem): boolean {
   return item.kind === 'other' && item.status === 'NeedsReview' && VIDEO_EXTENSIONS.has(extension)
 }
 
-export function countExcludedItems(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): number {
-  return items.filter((item) => canExclude(item) && isItemExcluded(item, excludedSources)).length
-}
-
 /** Planned steps of the items still in the run, summed per step, in first-seen order. */
 export function countPlannedSteps(items: readonly PlanItem[], excludedSources: ReadonlySet<string>): Steps {
   const totals = new Map<Steps[number]['action'], number>()
@@ -58,25 +54,28 @@ export function countPlannedSteps(items: readonly PlanItem[], excludedSources: R
   return [...totals].map(([action, count]) => ({ action, count }))
 }
 
-/** `repeated` shows a count only when a step repeats (one item's artwork); `all` shows every count (run totals). */
-export function stepsSentence(steps: Steps, counts: 'all' | 'repeated'): string {
+/** The steps of one item, with a count only where a step repeats (its artwork). */
+export function stepsSentence(steps: Steps): string {
   return steps
-    .map((step) => (counts === 'repeated' && step.count === 1 ? STEP_LABELS[step.action] : `${STEP_LABELS[step.action]} ${step.count}`))
+    .map((step) => (step.count === 1 ? STEP_LABELS[step.action] : `${STEP_LABELS[step.action]} ${step.count}`))
     .join(' · ')
 }
 
 export function planningProgress(progress: PlanProgress): {
   label: string
-  /** The label without numbers, so a screen reader does not repeat it with every title. */
+  /** How far the lookup is. */
+  detail: string
+  /** Unchanged by progress, so a screen reader does not repeat it with every title. */
   announcement: string
   bar: { value: number; max: number } | null
 } {
   if (progress === null) {
     const label = 'Prechádzam zdrojový priečinok…'
-    return { label, announcement: label, bar: null }
+    return { label, detail: 'Súbory sa zatiaľ nemenia.', announcement: label, bar: null }
   }
   return {
-    label: `Hľadám názvy na TMDb: ${progress.done} z ${progress.total}`,
+    label: 'Hľadám názvy na TMDb',
+    detail: `${outOfLabel(progress.done, progress.total, 'video')}. Súbory sa zatiaľ nemenia.`,
     announcement: 'Hľadám názvy na TMDb…',
     bar: { value: progress.done, max: progress.total },
   }
@@ -253,13 +252,23 @@ export function unselectedSources(items: readonly PlanItem[], selected: Readonly
   return new Set(items.filter((item) => canExclude(item) && !selected.has(item.key)).flatMap((item) => item.sources))
 }
 
+/** The videos of a plan: all, those a run takes, those unticked and those that wait for a look. */
+export function countVideos(
+  items: readonly PlanItem[],
+  selected: ReadonlySet<string>,
+): { videos: number; taken: number; leftOut: number; review: number } {
+  const videos = items.filter(isVideoItem)
+  const movable = videos.filter(canExclude)
+  const taken = movable.filter((item) => selected.has(item.key)).length
+  const review = videos.filter((item) => !canExclude(item) && (item.status === 'NeedsReview' || item.status === 'Conflict')).length
+  return { videos: videos.length, taken, leftOut: movable.length - taken, review }
+}
+
 /** What the confirm dialog of a run over the ticked items says; a regenerate run adds {@link overwriteSentence}. */
 export function confirmText(items: readonly PlanItem[], selected: ReadonlySet<string>): { text: string; note: string } {
   const steps = countPlannedSteps(items, unselectedSources(items, selected))
   const count = (...actions: PlanAction[]) => steps.filter((step) => actions.includes(step.action)).reduce((sum, step) => sum + step.count, 0)
-  const videos = items.filter(isVideoItem)
-  const leftOut = videos.filter((item) => canExclude(item) && !selected.has(item.key)).length
-  const review = videos.filter((item) => !canExclude(item) && (item.status === 'NeedsReview' || item.status === 'Conflict')).length
+  const { leftOut, review } = countVideos(items, selected)
   return {
     text: [movedSentence(count('Move', 'MoveUnmatched'), count('MoveSidecar')), writtenSentence(count('WriteTags'), count('WriteNfo'), count('SaveArtwork'))]
       .filter(Boolean)

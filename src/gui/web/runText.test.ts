@@ -14,8 +14,8 @@ import {
   ranText,
   startedText,
   videoCountLabel,
-  countExcludedItems,
   countPlannedSteps,
+  countVideos,
   emptyPlanText,
   fileCountLabel,
   overwriteSentence,
@@ -91,13 +91,6 @@ describe('canExclude', () => {
   })
 })
 
-describe('countExcludedItems', () => {
-  test('counts left-out items that would have run something', () => {
-    const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b'], steps: [] })]
-    expect(countExcludedItems(items, new Set(['a', 'b']))).toBe(1)
-  })
-})
-
 describe('withItemsExcluded', () => {
   const items = [item({ key: 'a', sources: ['a'] }), item({ key: 'b', sources: ['b', 'b.srt'] })]
 
@@ -119,22 +112,8 @@ describe('isItemExcluded', () => {
 })
 
 describe('stepsSentence', () => {
-  test('names each step with its count', () => {
-    expect(
-      stepsSentence(
-        [
-          { action: 'Move', count: 3 },
-          { action: 'SaveArtwork', count: 4 },
-        ],
-        'all',
-      ),
-    ).toBe('Presun 3 · Obrázky 4')
-  })
-})
-
-describe('stepsSentence for one item', () => {
   test('shows a count only for a step that repeats', () => {
-    expect(stepsSentence([{ action: 'Move', count: 1 }, { action: 'SaveArtwork', count: 4 }], 'repeated')).toBe('Presun · Obrázky 4')
+    expect(stepsSentence([{ action: 'Move', count: 1 }, { action: 'SaveArtwork', count: 4 }])).toBe('Presun · Obrázky 4')
   })
 })
 
@@ -145,7 +124,8 @@ describe('planningProgress', () => {
 
   test('is determinate once the lookup total is known', () => {
     expect(planningProgress({ done: 5, total: 12 })).toEqual({
-      label: 'Hľadám názvy na TMDb: 5 z 12',
+      label: 'Hľadám názvy na TMDb',
+      detail: '5 z 12 videí. Súbory sa zatiaľ nemenia.',
       announcement: 'Hľadám názvy na TMDb…',
       bar: { value: 5, max: 12 },
     })
@@ -198,6 +178,19 @@ describe('stepText', () => {
 
   test('falls back to the source when a step has no destination', () => {
     expect(stepText(rowView({ action: 'Skip', destination: '', source: 'C:\\Inbox\\sample.mkv' }))).toBe('Preskočiť: sample.mkv')
+  })
+})
+
+describe('countVideos', () => {
+  test('tells apart the videos a run takes, leaves out and cannot move', () => {
+    const move = [{ action: 'Move' as const, count: 1 }]
+    const items = [
+      item({ key: 'a', steps: move }),
+      item({ key: 'b', steps: move }),
+      item({ key: 'c', steps: [], status: 'NeedsReview' }),
+      item({ key: 'd', kind: 'folder', steps: move }),
+    ]
+    expect(countVideos(items, new Set(['a', 'c', 'd']))).toEqual({ videos: 3, taken: 1, leftOut: 1, review: 1 })
   })
 })
 

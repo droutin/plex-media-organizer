@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { end, endStep, finish, leaveOut, PICTURE_ITEMS, pictureKey, pictureRun, RUN_ORDER, runningRun, send } from './planFixtures.ts'
-import { filtersOf, planTable, type PlanTableInput, type PlanTableRow } from './planView.ts'
+import { defaultExpanded, filtersOf, groupsOf, planTable, type PlanTableInput, type PlanTableRow } from './planView.ts'
 import type { RunState } from './runState.ts'
 
 const EXPANDED = new Set(['show:The Mentalist (2008)', 'show:The Bear (2022)', 'The Mentalist (2008)/season:1', 'The Bear (2022)/season:3'])
@@ -51,12 +51,18 @@ describe('planTable before a run', () => {
     expect(rows[0]?.cells.move).toBe('none')
   })
 
+  test('a search offers no group to close, and a show stays a show', () => {
+    const rows = table({ query: 'bear', expanded: new Set() })
+    expect(rows.map((row) => row.isExpandable)).not.toContain(true)
+    expect(rowOf(rows, 'show:The Bear (2022)').isShow).toBe(true)
+  })
+
   test.each([
     ['a title without diacritics and in other case', 'DIÉL 4', [VIOLET]],
     ['a file name', 'dune.mkv', [pictureKey('Dune')]],
     ['a show name', 'bear', [1, 2, 3, 4].map((episode) => pictureKey(`The Bear (2022) E0${episode}`))],
   ])('a query matches %s', (_case, query, keys) => {
-    expect(table({ query }).filter((row) => !row.isExpandable).map((row) => row.id)).toEqual(keys)
+    expect(table({ query }).filter((row) => !row.isShow && row.kind !== 'season').map((row) => row.id)).toEqual(keys)
   })
 
   test('the shared show folder gives the show its poster and counts as no video', () => {
@@ -64,6 +70,20 @@ describe('planTable before a run', () => {
     const rows = table({ items: [...PICTURE_ITEMS, shared] })
     expect(rowOf(rows, 'show:The Bear (2022)')).toMatchObject({ posterUrl: 'poster.jpg', source: '4 videá' })
     expect(rowOf(rows, 'art')).toMatchObject({ kind: 'item', label: 'Spoločné pre seriál', posterUrl: null })
+  })
+})
+
+describe('open groups', () => {
+  test('a plan of up to 30 videos opens shows and seasons, a bigger one shows only', () => {
+    const episode = PICTURE_ITEMS.find((item) => item.key === NEXT)!
+    const plan = (count: number) => Array.from({ length: count }, (_, index) => ({ ...episode, key: `e${index}` }))
+    const show = `show:${episode.episode!.show}`
+    expect(defaultExpanded(plan(30))).toEqual(new Set([show, `${episode.episode!.show}/season:3`]))
+    expect(defaultExpanded(plan(31))).toEqual(new Set([show]))
+  })
+
+  test('an episode needs its show and season open', () => {
+    expect(groupsOf(PICTURE_ITEMS, NEXT)).toEqual(['show:The Bear (2022)', 'The Bear (2022)/season:3'])
   })
 })
 

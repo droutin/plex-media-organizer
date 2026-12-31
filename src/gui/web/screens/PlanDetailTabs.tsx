@@ -18,8 +18,9 @@ export interface PlanDetailTabsProps {
   item: PlanItem
   isLeftOut: boolean
   excludedSources: ReadonlySet<string>
-  onToggleLeftOut: () => void
-  onRefreshPlan: () => void
+  /** Null while a run holds the selection and the plan. */
+  onToggleLeftOut: (() => void) | null
+  onRefreshPlan: (() => void) | null
   onClose: () => void
   onError: (error: unknown) => void
 }
@@ -69,8 +70,9 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
   }, [slot, item])
 
   const detail = loaded?.item === item ? loaded.detail : null
-  // only the video's own conflict stops it; a conflicting sidecar leaves the rest of the plan to show
-  const isConflict = detail?.row.status === 'Conflict'
+  // only the video's own conflict stops it; a conflicting sidecar leaves the rest of the plan to show.
+  // Until the detail tells them apart, the item's status keeps a stopped video's tabs from flashing.
+  const isConflict = (detail === null ? item.status : detail.row.status) === 'Conflict'
   const hasTabs = item.kind === 'video' && !isConflict
   const active = hasTabs ? tab : 'overview'
   return (
@@ -109,13 +111,14 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
 
 function footerOf({ item, isLeftOut, onToggleLeftOut, onRefreshPlan }: PlanDetailTabsProps, isConflict: boolean): ReactNode {
   if (isConflict) {
+    if (onRefreshPlan === null) return undefined
     return (
       <Button icon={RefreshCw} onClick={onRefreshPlan}>
         Obnoviť plán
       </Button>
     )
   }
-  if (!canExclude(item)) return undefined
+  if (onToggleLeftOut === null || !canExclude(item)) return undefined
   return (
     <Button icon={isLeftOut ? Undo2 : Ban} onClick={onToggleLeftOut}>
       {isLeftOut ? 'Zaradiť späť' : item.kind === 'video' ? 'Vynechať video' : 'Vynechať položku'}

@@ -57,8 +57,10 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null })
   // kept here, not on the undo screen, so leaving that screen does not lose the run
   const [undoRun, setUndoRun] = useState<UndoStart | null>(null)
-  const latest = useRef({ inbox, libraryPlan, onOpen })
-  latest.current = { inbox, libraryPlan, onOpen }
+  // a run stays on the screen after its end, until the user closes the result
+  const [endedRuns, setEndedRuns] = useState<ReadonlySet<ApplyStart | UndoStart>>(new Set())
+  const latest = useRef({ inbox, libraryPlan, applyRuns, undoRun, onOpen })
+  latest.current = { inbox, libraryPlan, applyRuns, undoRun, onOpen }
   // Following a plan again replaces the earlier follower, whose late events are dropped.
   const newestInboxPlan = useRef(0)
   const newestLibraryPlan = useRef(0)
@@ -208,6 +210,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
     /** Loads again what `run` may have changed. */
     function refreshAfter(run: FollowedRun, end: Parameters<typeof refreshDecision>[1]) {
+      // a lost run may still go on
+      if (end !== 'lost') markEnded(run)
       if (isQuitting.current) return
       const { inbox, libraryPlan } = latest.current
       const decision = refreshDecision(run, end, inbox.kind)
@@ -232,6 +236,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
         case 'keep':
           break
       }
+    }
+
+    function markEnded(run: FollowedRun) {
+      const start = followedStart(run, latest.current)
+      if (start !== null) setEndedRuns((ended) => new Set(ended).add(start))
     }
 
     function reloadLibraryPlan() {
@@ -302,7 +311,10 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
   }, [onError, changeLibraryPlan])
 
+  const isRunning = [...Object.values(applyRuns), undoRun].some((run) => run !== null && !endedRuns.has(run))
+
   return {
+    isRunning,
     inbox,
     inboxSelected: inboxSelection.selected,
     selectInbox,
@@ -329,6 +341,17 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     runFailed,
     refreshAfter,
     setQuitting,
+  }
+}
+
+function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: UndoStart | null }): ApplyStart | UndoStart | null {
+  switch (run.kind) {
+    case 'inboxApply':
+      return runs.applyRuns.inbox
+    case 'libraryApply':
+      return runs.applyRuns[run.tab]
+    case 'undo':
+      return runs.undoRun
   }
 }
 

@@ -1,5 +1,5 @@
 import { Check, Pause, Play, RefreshCw, Square } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { RunMode } from '../../../core/types.ts'
 import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import type { PlanSlot } from '../../protocol.ts'
@@ -32,7 +32,9 @@ export interface RunProgressProps {
 }
 
 export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunProgressProps) {
-  const { state, lostMessage, retry, controlError, isEnding, hasEndedUnseen, pause, resume, cancel } = useRun(run, {
+  // the callers build `run` anew on every render, and `useRun` follows each new object as a new run
+  const spec = useMemo(() => run, [run.start])
+  const { state, lostMessage, retry, controlError, isEnding, hasEndedUnseen, pause, resume, cancel } = useRun(spec, {
     onFinished,
     onLost,
     onError,

@@ -28,7 +28,9 @@ export interface PlanTableRow {
   reason: string
   leafKeys: string[]
   isSelectable: boolean
+  /** False while a search or filter holds every group open. */
   isExpandable: boolean
+  isShow: boolean
 }
 
 /** What the plan table shows; during and after a run `items` are the run's. */
@@ -53,6 +55,7 @@ const FILTER_LABELS: Record<PlanFilter, string> = {
   leftOut: 'Vynechané',
 }
 
+const SEASONS_OPEN_VIDEO_LIMIT = 30
 const CELL_ORDER: readonly CellState[] = ['failed', 'running', 'planned', 'done']
 const PLAN_STATE_ORDER: readonly ItemState[] = ['failed', 'review', 'planned', 'leftOut']
 const RUN_STATE_ORDER: readonly ItemState[] = ['failed', 'running', 'waiting', 'planned', 'done', 'review', 'leftOut']
@@ -100,9 +103,23 @@ export function planTable({ items, selected, expanded, filter, query, run }: Pla
       reason: item === null ? '' : views[0]!.reason,
       leafKeys: node.leafKeys,
       isSelectable: run === null && leaves.some(canExclude),
-      isExpandable: isParent,
+      isExpandable: isParent && !isNarrowed,
+      isShow: kind === 'title' && isParent,
     }
   })
+}
+
+/** The groups open before the user touches any: shows, and their seasons too while the plan is small. */
+export function defaultExpanded(items: readonly PlanItem[]): Set<string> {
+  const tree = inboxTree(items)
+  if (items.filter(isVideoItem).length <= SEASONS_OPEN_VIDEO_LIMIT) return parentIds(tree)
+  return new Set(tree.filter((node) => node.children.length > 0).map((node) => node.id))
+}
+
+/** The groups that have to be open for the item's row to show. */
+export function groupsOf(items: readonly PlanItem[], key: string): string[] {
+  const tree = inboxTree(items)
+  return [...parentIds(tree)].filter((id) => findNode(tree, id)!.leafKeys.includes(key))
 }
 
 /** The filters offered over the table, each with its number of videos. */
@@ -133,6 +150,14 @@ function progressByKey(items: readonly PlanItem[], selected: ReadonlySet<string>
   return new Map(
     items.map((item) => [item.key, ran?.get(item.key) ?? plannedProgress(item, canExclude(item) && !selected.has(item.key))]),
   )
+}
+
+function findNode(nodes: readonly TreeNode[], id: string): TreeNode | undefined {
+  for (const node of nodes) {
+    const found = node.id === id ? node : findNode(node.children, id)
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 // The tree names an episode by its file; the table shows the number with the episode title.

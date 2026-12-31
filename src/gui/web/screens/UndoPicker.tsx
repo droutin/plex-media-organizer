@@ -15,6 +15,8 @@ export interface UndoPickerProps {
   onStart: () => void
   onExit: () => void
   onError: (error: unknown) => void
+  /** The run to preview at once, without choosing it. */
+  initialLogPath?: string
 }
 
 type Stage =
@@ -26,14 +28,17 @@ type Stage =
 
 const PREVIEW_ROW_COUNT = 15
 
-export function UndoPicker({ onStart, onExit, onError }: UndoPickerProps) {
+export function UndoPicker({ onStart, onExit, onError, initialLogPath }: UndoPickerProps) {
   const [stage, setStage] = useState<Stage>({ kind: 'loading' })
 
   useEffect(() => {
     let cancelled = false
     getUndoLogs().then(
       (logs) => {
-        if (!cancelled) setStage(logs.length === 0 ? { kind: 'no-logs' } : { kind: 'select-log', logs })
+        if (cancelled) return
+        if (logs.length === 0) setStage({ kind: 'no-logs' })
+        else if (initialLogPath === undefined) setStage({ kind: 'select-log', logs })
+        else void selectLog(logs, initialLogPath)
       },
       (error: unknown) => {
         if (!cancelled) onError(error)

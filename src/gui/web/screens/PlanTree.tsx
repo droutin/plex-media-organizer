@@ -58,7 +58,7 @@ export function PlanTree({ slot, items, selected, onSelectedChange, paused, onEr
 
 function stepsCell(item: PlanItem | undefined) {
   if (item === undefined) return null
-  return item.steps.length > 0 ? <span className="small">{stepsSentence(item.steps, 'repeated')}</span> : <span className="muted small">žiadne</span>
+  return item.steps.length > 0 ? <span className="small">{stepsSentence(item.steps)}</span> : <span className="muted small">žiadne</span>
 }
 
 function statusCell(item: PlanItem | undefined) {

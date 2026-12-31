@@ -2,7 +2,8 @@
 export type Screen =
   | { kind: 'tabs' }
   | { kind: 'settings'; firstRun: boolean }
-  | { kind: 'undo' }
+  /** `logPath` is the run whose preview opens at once. */
+  | { kind: 'undo'; logPath?: string }
   | { kind: 'quitting' }
   | { kind: 'closed'; runError: string | null }
 
