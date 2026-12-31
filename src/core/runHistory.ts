@@ -4,7 +4,7 @@ import { listRunLogs, readRunLog } from './csvLog.ts'
 import { hasErrorCode } from './paths.ts'
 import { runRecordSchema, type RunInfo, type RunRecord, type RunStart, type UndoInfo } from './runRecord.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from './types.ts'
-import { buildUndoPlan } from './undoPlan.ts'
+import { buildUndoPlan, countRetainedTagWrites } from './undoPlan.ts'
 import { isUndoableLog, logMode } from './undoRun.ts'
 
 /** A run as the process list shows it; `legacy` is read from the log of a run that has no record. */
@@ -21,7 +21,7 @@ export interface ProcessEntry {
   mode: RunMode
   run: ProcessRun
   undo: ProcessUndo | null
-  undoBlock: 'undone' | 'nothing' | null
+  undoBlock: 'undone' | 'tagsOnly' | 'nothing' | null
 }
 
 export interface ProcessDetail {
@@ -116,7 +116,8 @@ function settledUndo(undo: UndoInfo, isUndoing: boolean): ProcessUndo {
 
 function undoBlockOf(undo: ProcessUndo | null, rows: PlanRow[]): ProcessEntry['undoBlock'] {
   if (undo?.kind === 'done' && !undo.isStopped && undo.problems.length === 0) return 'undone'
-  return buildUndoPlan(rows).length === 0 ? 'nothing' : null
+  if (buildUndoPlan(rows).length > 0) return null
+  return countRetainedTagWrites(rows) > 0 ? 'tagsOnly' : 'nothing'
 }
 
 function timeOf(run: ProcessRun): string {

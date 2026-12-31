@@ -62,10 +62,13 @@ describe('listProcesses', () => {
     expect(await listProcesses(dir, () => ({ writing: logPath, undoing: null }))).toEqual([])
   })
 
-  test('offers no undo for a run that only wrote tags', async () => {
-    await logOf([row({ action: 'WriteTags', status: 'Written' })])
+  test.each([
+    ['only wrote tags', 'Written', 'tagsOnly'],
+    ['failed at everything', 'Failed', 'nothing'],
+  ] as const)('offers no undo for a run that %s', async (_case, status, undoBlock) => {
+    await logOf([row({ action: 'WriteTags', status })])
 
-    expect(await listProcesses(dir, idle)).toMatchObject([{ undoBlock: 'nothing' }])
+    expect(await listProcesses(dir, idle)).toMatchObject([{ undoBlock }])
   })
 })
 

@@ -3,6 +3,7 @@ import { MODE_LABELS } from './modeLabels.ts'
 import { statusCountsText } from './planSummary.ts'
 import type { UndoProblem, UndoSummary } from './runRecord.ts'
 import type { PlanRow, RunMode } from './types.ts'
+import { undoRowPath } from './undoRowText.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import type { Checkpoint } from './runControl.ts'
 import { applyUndoRow, type UndoRow } from './undoPlan.ts'
@@ -96,18 +97,7 @@ export function countMovedBack(logRows: PlanRow[]): { videos: number; subtitles:
 export function undoProblems(rows: UndoRow[]): UndoProblem[] {
   return rows
     .filter((row) => row.status === 'Failed' || row.status === 'Conflict')
-    .map((row) => ({ path: undoPath(row), reason: row.reason }))
-}
-
-function undoPath(row: UndoRow): string {
-  switch (row.kind) {
-    case 'move':
-      return row.source
-    case 'delete':
-      return row.path
-    case 'restore':
-      return row.target
-  }
+    .map((row) => ({ path: undoRowPath(row), reason: row.reason }))
 }
 
 export function summarizeUndo(rows: UndoRow[]): UndoSummary {

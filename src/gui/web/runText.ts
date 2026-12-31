@@ -323,7 +323,7 @@ function plural(count: number, one: string, few: string, many: string): string {
   return `${count} ${isFew(count) ? few : many}`
 }
 
-function isFew(count: number): boolean {
+export function isFew(count: number): boolean {
   return count >= 2 && count <= 4
 }
 
@@ -335,7 +335,7 @@ function dateText(at: Date): string {
   return `${at.getDate()}. ${at.getMonth() + 1}. ${at.getFullYear()}`
 }
 
-function timeText(at: Date): string {
+export function timeText(at: Date): string {
   return `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
 }
 
@@ -411,11 +411,16 @@ export function episodeSubtitle({ episode, folder }: Pick<PlanItem, 'episode' | 
   return `${showName(episode.show)}, séria ${episode.season}, epizóda ${episode.episode}${last}`
 }
 
+/** The title of a video, an episode as "The Mentalist S01E11". */
+export function videoName({ title, episode }: PlanItem): string {
+  if (episode === null) return title
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${showName(episode.show)} S${pad(episode.season)}E${pad(episode.episode)}`
+}
+
 /** Why a video waits for a look; one with no planned step stays where it is. */
 export function reviewSentence(item: PlanItem): string {
-  const { episode } = item
-  const pad = (value: number) => String(value).padStart(2, '0')
-  const name = episode === null ? item.title : `${showName(episode.show)} S${pad(episode.season)}E${pad(episode.episode)}`
+  const name = videoName(item)
   return canExclude(item) ? `${name}: ${item.reason}` : `${name} sa nepresunie. ${item.reason}`
 }
 
