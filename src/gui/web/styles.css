@@ -159,7 +159,7 @@ button:disabled {
   list-style: none;
 }
 
-.nav-bottom {
+.nav .nav-bottom {
   margin-top: auto;
 }
 
