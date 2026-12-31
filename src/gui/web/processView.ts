@@ -96,6 +96,7 @@ export interface FinishedPanel extends ProcessStatus, ProcessProgress {
 
 export const UNDO_BUSY_REASON = 'Vrátiť sa dá, keď skončí to, čo práve beží.'
 const TAGS_ONLY_REASON = 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'
+const UNREADABLE_REASON = 'Nedá sa prečítať, čo sa už z behu vrátilo. Skús to neskôr.'
 const NOTHING_WRITTEN_REASON = 'Beh nezapísal nič, čo sa dá vrátiť.'
 
 const UNDO_TITLES: Record<RunMode, string> = { Apply: 'Vrátiť usporiadanie', Tag: 'Vrátiť zápis metadát' }
@@ -399,6 +400,8 @@ function undoButtonOf({ undoBlock }: ProcessEntry, isBusy: boolean): UndoButton 
       return { kind: 'disabled', reason: TAGS_ONLY_REASON }
     case 'nothing':
       return { kind: 'disabled', reason: NOTHING_WRITTEN_REASON }
+    case 'unreadable':
+      return { kind: 'disabled', reason: UNREADABLE_REASON }
     case null:
       return isBusy ? { kind: 'disabled', reason: UNDO_BUSY_REASON } : { kind: 'enabled' }
   }

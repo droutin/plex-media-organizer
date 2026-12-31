@@ -44,7 +44,7 @@ import {
 import type { RunStart } from '../core/runRecord.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
-import { readUndoneSteps, startUndoJournal } from '../core/undoJournal.ts'
+import { readUndoneSteps, withUndoJournal } from '../core/undoJournal.ts'
 import { buildUndoPlan, countRetainedTagWrites } from '../core/undoPlan.ts'
 import {
   countMovedBack,
@@ -455,16 +455,17 @@ export class GuiSession {
     try {
       await this.stopReads()
       const before = await readUndoInfo(logPath)
-      const journal = startUndoJournal(logPath)
       await writeUndoInfo(logPath, { kind: 'running', startedAt })
       isRecorded = true
-      const { rows: results, stopped } = await trackedUndo(review.logPath, review.rows, crashLog, {
-        onRow: (row, index, isLeftOut) => {
-          journal.record(row)
-          feed.publish({ type: 'row', index, total, row, isLeftOut })
-        },
-        checkpoint: control.checkpoint,
-      })
+      const { rows: results, stopped } = await withUndoJournal(logPath, (record) =>
+        trackedUndo(review.logPath, review.rows, crashLog, {
+          onRow: (row, index, isLeftOut) => {
+            record(row)
+            feed.publish({ type: 'row', index, total, row, isLeftOut })
+          },
+          checkpoint: control.checkpoint,
+        }),
+      )
       const endedAt = new Date().toISOString()
       const summary = summarizeUndo(results)
       const summaryOfAll = totalUndo(before, summary)

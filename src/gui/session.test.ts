@@ -717,6 +717,9 @@ describe('run records', () => {
     await mkdir(logPath.replace('.csv', '.undone'))
 
     await expect(target.previewUndo(logPath)).rejects.toThrow()
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(await only(target)).toMatchObject({ undoBlock: 'unreadable' })
+    warned.mockRestore()
   })
 
   test('an undo that found nothing to move back can be tried again', async () => {

@@ -22,7 +22,7 @@ export interface ProcessEntry {
   mode: RunMode
   run: ProcessRun
   undo: ProcessUndo | null
-  undoBlock: 'undone' | 'tagsOnly' | 'nothing' | null
+  undoBlock: 'undone' | 'tagsOnly' | 'nothing' | 'unreadable' | null
 }
 
 export interface ProcessDetail {
@@ -105,7 +105,7 @@ async function processEntry(logPath: string, active: () => ActiveLogs): Promise<
   if (run === null) return null
   const isUndoing = before.undoing === logPath || after.undoing === logPath
   const undo = record?.undo ? settledUndo(record.undo, isUndoing) : null
-  return { logPath, mode: logMode(logPath), run, undo, undoBlock: undoBlockOf(await readUndoneSteps(logPath), rows) }
+  return { logPath, mode: logMode(logPath), run, undo, undoBlock: await undoBlockOf(logPath, rows) }
 }
 
 function settledRun(run: RunInfo): ProcessRun {
@@ -123,7 +123,14 @@ function settledUndo(undo: UndoInfo, isUndoing: boolean): ProcessUndo {
   return undo.kind === 'running' && !isUndoing ? { kind: 'interrupted', startedAt: undo.startedAt } : undo
 }
 
-function undoBlockOf(undoneSteps: ReadonlySet<string>, rows: PlanRow[]): ProcessEntry['undoBlock'] {
+async function undoBlockOf(logPath: string, rows: PlanRow[]): Promise<ProcessEntry['undoBlock']> {
+  let undoneSteps: ReadonlySet<string>
+  try {
+    undoneSteps = await readUndoneSteps(logPath)
+  } catch (error) {
+    console.warn(`Hotové kroky vrátenia sa nedajú prečítať: ${logPath}`, error)
+    return 'unreadable'
+  }
   if (buildUndoPlan(rows, undoneSteps).length > 0) return null
   if (undoneSteps.size > 0) return 'undone'
   return countRetainedTagWrites(rows) > 0 ? 'tagsOnly' : 'nothing'

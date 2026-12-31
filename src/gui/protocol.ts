@@ -482,7 +482,7 @@ export const processEntrySchema = z.object({
   mode: runModeSchema,
   run: processRunSchema,
   undo: processUndoSchema.nullable(),
-  undoBlock: z.enum(['undone', 'tagsOnly', 'nothing']).nullable(),
+  undoBlock: z.enum(['undone', 'tagsOnly', 'nothing', 'unreadable']).nullable(),
 }) satisfies z.ZodType<ProcessEntry>
 
 export const processDetailSchema = z.object({
