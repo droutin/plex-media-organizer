@@ -597,7 +597,7 @@ export class GuiSession {
     for (const { abort } of reads) abort.abort(readStopped())
     const limit = Promise.withResolvers<never>()
     const timer = setTimeout(
-      () => limit.reject(new Error('Video sa ešte číta a čítanie sa nedá zastaviť. Beh sa nezačal.')),
+      () => limit.reject(new Error('Video sa ešte číta a čítanie sa nedá zastaviť. Beh sa nezačal. Ukonči program a spusti ho znova.')),
       STOP_READS_LIMIT_MS,
     )
     try {

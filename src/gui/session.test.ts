@@ -1297,7 +1297,7 @@ describe('library video reads', () => {
       jest.useRealTimers()
     }
 
-    expect(events.at(-1)).toEqual({ type: 'error', code: 'internal', message: 'Video sa ešte číta a čítanie sa nedá zastaviť. Beh sa nezačal.' })
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'internal', message: 'Video sa ešte číta a čítanie sa nedá zastaviť. Beh sa nezačal. Ukonči program a spusti ho znova.' })
     expect(await readdir(join(dir, 'inbox'))).toEqual(before)
     expect(target.status().activeRun).toBeNull()
   })
