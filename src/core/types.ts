@@ -1,3 +1,4 @@
+import type { AudioEdit } from './audioTracks.ts'
 import type { ExplorerFields } from './metadata/explorerFields.ts'
 import type { EpisodeMetadata, MovieMetadata } from './metadata/mediaMetadata.ts'
 import type { WindowsPropertyValues } from './metadata/windowsPropertyStore.ts'
@@ -41,6 +42,7 @@ export type PlanAction =
   | 'WriteTags'
   | 'WriteNfo'
   | 'SaveArtwork'
+  | 'EditAudio'
 
 export type PlanStatus =
   | 'Planned'
@@ -54,7 +56,7 @@ export type PlanStatus =
   | 'Written'
   | 'Restored'
 
-export type RunMode = 'Apply' | 'Tag' | 'Assign'
+export type RunMode = 'Apply' | 'Tag' | 'Assign' | 'Audio'
 
 export type PlanScope = 'organize' | 'tagInPlace'
 
@@ -97,7 +99,13 @@ export interface ArtworkPayload {
   overwrite: boolean
 }
 
-export type MetadataPayload = MatroskaTagsPayload | Mp4PropertiesPayload | NfoPayload | ArtworkPayload
+/** A change of the audio tracks inside a video. */
+export interface AudioPayload {
+  kind: 'audio'
+  edit: AudioEdit
+}
+
+export type MetadataPayload = MatroskaTagsPayload | Mp4PropertiesPayload | NfoPayload | ArtworkPayload | AudioPayload
 
 export interface PlanRow {
   runId: string
@@ -120,7 +128,11 @@ export interface PlanRow {
 }
 
 /** What a running metadata write is doing right now, when the plain "working" is not enough. */
-export type StepActivity = { kind: 'rewriting'; percent: number } | { kind: 'waitingForFile' }
+export type StepActivity =
+  | { kind: 'rewriting'; percent: number }
+  | { kind: 'checking' }
+  | { kind: 'replacing' }
+  | { kind: 'waitingForFile' }
 
 /** The show folder name, season and episode numbers of a TV video. */
 export interface EpisodeRef {

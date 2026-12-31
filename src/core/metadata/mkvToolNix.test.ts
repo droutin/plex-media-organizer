@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  attachmentsFromIdentify,
   coverAttachmentArgs,
   isMkvToolNixAvailable,
+  mediaInfoFromIdentify,
   mkvMergeOutcome,
   mkvPropeditOutcome,
   mkvToolNixPaths,
@@ -75,14 +75,14 @@ describe('remux arguments', () => {
   })
 })
 
-describe('attachmentsFromIdentify', () => {
+describe('mediaInfoFromIdentify', () => {
   test('lists attachments with their ids and file names', () => {
     const json = JSON.stringify({ attachments: [{ id: 1, file_name: 'cover.jpg' }, { id: 2, file_name: 'font.ttf' }] })
-    expect(attachmentsFromIdentify(json)).toEqual([{ id: 1, file_name: 'cover.jpg' }, { id: 2, file_name: 'font.ttf' }])
+    expect(mediaInfoFromIdentify(json).attachments).toEqual([{ id: 1, file_name: 'cover.jpg' }, { id: 2, file_name: 'font.ttf' }])
   })
 
   test('returns an empty list when the file has no attachments', () => {
-    expect(attachmentsFromIdentify(JSON.stringify({ container: {} }))).toEqual([])
+    expect(mediaInfoFromIdentify(JSON.stringify({ container: {} })).attachments).toEqual([])
   })
 })
 
@@ -164,17 +164,16 @@ describe.skipIf(process.platform !== 'win32')('renameWhenFree', () => {
   })
 
   function renameWith(afterWait: () => Promise<void>): Promise<void> {
-    return renameWhenFree(
-      from,
-      to,
-      () => {
+    return renameWhenFree(from, to, {
+      beforeAttempt: async () => undefined,
+      onWaiting: () => {
         waitingReports += 1
       },
-      async (ms) => {
+      wait: async (ms) => {
         waits.push(ms)
         await afterWait()
       },
-    )
+    })
   }
 
   test('waits until the target is free and then replaces it', async () => {

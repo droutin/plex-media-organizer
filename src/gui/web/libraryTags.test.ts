@@ -8,6 +8,7 @@ const tags = (...values: Array<[string, string]>): TagReading => ({
   fields: values.map(([label, value]) => ({ label, value })),
   other: [],
   hasCover: false,
+  audio: null,
 })
 
 describe('videoTagsView', () => {

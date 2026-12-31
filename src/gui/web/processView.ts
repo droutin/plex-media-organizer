@@ -96,6 +96,7 @@ export interface FinishedPanel extends ProcessStatus, ProcessProgress {
 
 export const UNDO_BUSY_REASON = 'Vrátiť sa dá, keď skončí to, čo práve beží.'
 const TAGS_ONLY_REASON = 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'
+const AUDIO_REASON = 'Zmena zvukových stôp sa nedá vrátiť.'
 const UNREADABLE_REASON = 'Nedá sa prečítať, čo sa už z behu vrátilo. Skús to neskôr.'
 const NOTHING_WRITTEN_REASON = 'Beh nezapísal nič, čo sa dá vrátiť.'
 
@@ -103,6 +104,7 @@ const UNDO_TITLES: Record<RunMode, string> = {
   Apply: 'Vrátiť usporiadanie',
   Tag: 'Vrátiť zápis metadát',
   Assign: 'Vrátiť priradenie',
+  Audio: 'Vrátiť zvukové stopy',
 }
 
 const STATUS_TONES: Record<RunStatus, ProcessTone> = {
@@ -126,6 +128,7 @@ const STEP_PHRASES: Record<PlanAction, string> = {
   WriteTags: 'zápis tagov',
   WriteNfo: 'zápis NFO',
   SaveArtwork: 'ukladanie obrázka',
+  EditAudio: 'zmena zvukových stôp',
   RemoveDirectory: 'odstránenie prázdneho priečinka',
   Skip: 'preskočenie',
   Review: 'preskočenie',
@@ -245,6 +248,7 @@ function slotOf(mode: RunMode): PlanSlot {
     case 'Apply':
       return 'inbox'
     case 'Tag':
+    case 'Audio':
       return 'library'
     case 'Assign':
       return 'unmatched'
@@ -404,6 +408,8 @@ function undoButtonOf({ undoBlock }: ProcessEntry, isBusy: boolean): UndoButton 
       return null
     case 'tagsOnly':
       return { kind: 'disabled', reason: TAGS_ONLY_REASON }
+    case 'audio':
+      return { kind: 'disabled', reason: AUDIO_REASON }
     case 'nothing':
       return { kind: 'disabled', reason: NOTHING_WRITTEN_REASON }
     case 'unreadable':

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import {
   applyRows,
   assertTagConfigured,
@@ -13,6 +13,8 @@ import {
   WriterDisposeError,
 } from '../core/applyRun.ts'
 import { buildAssignPlan, searchTmdbTitles, type Assignment, type TmdbTitle } from '../core/assignPlan.ts'
+import { buildAudioPlan, type AudioPlanVideo } from '../core/audioPlan.ts'
+import { audioEditProblem } from '../core/audioTracks.ts'
 import { loadConfig, onlineLookupEnabled, type ResolvedConfig } from '../core/config.ts'
 import { checkConfigDraft } from '../core/configCheck.ts'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
@@ -25,6 +27,7 @@ import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode, Unm
 import { readNfo } from '../core/library/nfoReader.ts'
 import { createVideoReader, type VideoCover, type VideoReader, type VideoTags } from '../core/library/videoTags.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
+import { MATROSKA_EXTENSIONS } from '../core/metadata/containers.ts'
 import { TVSHOW_NFO_FILE } from '../core/metadata/kodiNfo.ts'
 import type { WholeNodes } from '../core/metadata/metadataRows.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
@@ -49,12 +52,13 @@ import {
 import type { RunStart } from '../core/runRecord.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import { createTmdbClient, TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
-import type { PlanRow, RunMode } from '../core/types.ts'
+import type { EpisodeRef, PlanRow, RunMode } from '../core/types.ts'
 import { readUndoneSteps, withUndoJournal } from '../core/undoJournal.ts'
 import { buildUndoPlan, countRetainedTagWrites, isKeptFile, type UndoRow } from '../core/undoPlan.ts'
 import {
   countMovedBack,
   countUndoKinds,
+  isRunLog,
   isUndoableLog,
   logMode,
   summarizeUndo,
@@ -71,6 +75,7 @@ import {
   type ActiveRun,
   type ApplyEvent,
   type AssignPreview,
+  type AudioApplyRequest,
   type ConfigSaveResult,
   type ConfigState,
   type ErrorCode,
@@ -399,6 +404,20 @@ export class GuiSession {
     await this.applyPlan(plan, [], emit, gone)
   }
 
+  /** Changes audio tracks of scanned videos in a run of its own; no plan is held, as the page has already asked the user. */
+  async applyAudio({ tab, edits }: AudioApplyRequest, emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
+    this.requireIdle()
+    const videos = this.audioVideos(tab, edits)
+    if (!configFileExists(this.options.configPath)) throw configMissing()
+    const config = await loadConfig(this.options.configPath)
+    // another request may have started a run meanwhile
+    this.requireIdle()
+    const runId = makeRunId(new Date())
+    const timestamp = new Date().toISOString()
+    const rows = buildAudioPlan(videos, { runId, timestamp })
+    await this.applyPlan({ place: { slot: 'audio', tab }, mode: 'Audio', runId, timestamp, rows, config }, [], emit, gone)
+  }
+
   private async applyPlan(plan: Plan, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone: AbortSignal | undefined): Promise<void> {
     const { items } = planItemsOf(plan)
     const planned = new Set(items.map((item) => item.key))
@@ -491,7 +510,8 @@ export class GuiSession {
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
-      this.plans[plan.place.slot] = null
+      const { slot } = plan.place
+      if (slot !== 'audio') this.plans[slot] = null
       this.finishRun()
       feed.close()
     }
@@ -502,7 +522,7 @@ export class GuiSession {
   }
 
   async processDetail(logPath: string): Promise<ProcessDetail> {
-    await this.requireUndoableLog(logPath)
+    if (!(await this.logPaths(isRunLog)).includes(logPath)) throw new SessionError('unknown-log', `Log nie je medzi logmi behov: ${logPath}`)
     return processDetail(logPath)
   }
 
@@ -947,6 +967,47 @@ export class GuiSession {
     return { fullShows, fullSeasons }
   }
 
+  /** Narrows the edits a client sent to MKV videos of the last scan of `tab`; past here each one may be written. */
+  private audioVideos(tab: AudioApplyRequest['tab'], edits: AudioApplyRequest['edits']): AudioPlanVideo[] {
+    if (edits.length === 0) throw new SessionError('bad-request', 'Chýba video, ktorého stopy sa majú zmeniť.')
+    const scanned = this.scannedEpisodes(tab)
+    const videos = edits.map((edit): AudioPlanVideo => {
+      const found = scanned.get(edit.video.toLowerCase())
+      if (found === undefined) throw new SessionError('unknown-source', `Video nie je v poslednom skene knižnice: ${edit.video}`)
+      if (!MATROSKA_EXTENSIONS.has(extname(found.path).toLowerCase())) {
+        throw new SessionError('bad-request', `Zvukové stopy sa dajú meniť iba v MKV: ${found.path}`)
+      }
+      const problem = audioEditProblem(edit)
+      if (problem !== null) throw new SessionError('bad-request', `Zmena zvukových stôp sa nedá zapísať (${problem}): ${found.path}`)
+      return { edit: { ...edit, video: found.path }, episode: found.episode }
+    })
+    if (new Set(videos.map(({ edit }) => edit.video)).size !== videos.length) {
+      throw new SessionError('bad-request', 'Jedno video je v požiadavke viackrát.')
+    }
+    return videos
+  }
+
+  /** The videos of the last scan of `tab` by their lower-case path; a movie has no episode. */
+  private scannedEpisodes(tab: AudioApplyRequest['tab']): Map<string, { path: string; episode: EpisodeRef | null }> {
+    switch (tab) {
+      case 'movies':
+        return new Map(
+          okNodes(this.lastScans.movies).flatMap((movie) => movie.videos.map(({ path }) => [path.toLowerCase(), { path, episode: null }] as const)),
+        )
+      case 'shows':
+        return new Map(
+          okNodes(this.lastScans.shows).flatMap((show) =>
+            show.seasons.flatMap((season) =>
+              season.episodes.map(({ videoPath: path, season: number, episode, episodeEnd }) => {
+                const ref = { show: basename(show.directory), season: number, episode, episodeEnd }
+                return [path.toLowerCase(), { path, episode: ref }] as const
+              }),
+            ),
+          ),
+        )
+    }
+  }
+
   private scannedImages(): Array<{ path: string; present: boolean }> {
     const movies = okNodes(this.lastScans.movies).flatMap((movie) => movie.images)
     const shows = okNodes(this.lastScans.shows).flatMap((show) => [
@@ -993,12 +1054,12 @@ export class GuiSession {
       .map((row) => ({ path: row.destination, present: existsSync(row.destination) }))
   }
 
-  private async undoablePaths(): Promise<string[]> {
-    return (await listRunLogs(await this.logsPath())).filter(isUndoableLog)
+  private async logPaths(accepts: (path: string) => boolean): Promise<string[]> {
+    return (await listRunLogs(await this.logsPath())).filter(accepts)
   }
 
   private async requireUndoableLog(logPath: string): Promise<void> {
-    if (!(await this.undoablePaths()).includes(logPath)) {
+    if (!(await this.logPaths(isUndoableLog)).includes(logPath)) {
       throw new SessionError('unknown-log', `Log nie je medzi logmi na vrátenie: ${logPath}`)
     }
   }

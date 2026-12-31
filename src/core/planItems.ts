@@ -37,7 +37,7 @@ const STATUS_SEVERITY: readonly PlanStatus[] = [
 const NOTE_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Conflict', 'Failed', 'NeedsReview', 'Skipped'])
 
 const STEP_ORDER: readonly PlanAction[] = [
-  'Move', 'MoveUnmatched', 'MoveSidecar', 'WriteTags', 'WriteNfo', 'SaveArtwork', 'RemoveDirectory',
+  'Move', 'MoveUnmatched', 'MoveSidecar', 'WriteTags', 'WriteNfo', 'SaveArtwork', 'EditAudio', 'RemoveDirectory',
 ]
 
 // A video row: a Review row of an unmatched file in tag mode has mediaType 'Unknown' and is not one.

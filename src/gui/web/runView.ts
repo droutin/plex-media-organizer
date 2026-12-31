@@ -24,6 +24,7 @@ export const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
   WriteTags: 'tags',
   WriteNfo: 'nfo',
   SaveArtwork: 'artwork',
+  EditAudio: null,
   RemoveDirectory: null,
   Skip: null,
   Review: null,
@@ -221,6 +222,10 @@ function stepStateText(run: RunState, state: CellState): string {
   switch (run.activity?.kind) {
     case 'rewriting':
       return `Prepisujem súbor, ${run.activity.percent} %`
+    case 'checking':
+      return 'Kontrolujem nové video'
+    case 'replacing':
+      return 'Nahrádzam pôvodné video'
     case 'waitingForFile':
       return 'Čakám, kým iný program uvoľní súbor'
     case undefined:

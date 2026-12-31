@@ -36,6 +36,8 @@ export function startDecision(run: ActiveRun | null): StartDecision {
       return { ...nothing, inbox: 'wait', library: run, open: run.tab }
     case 'unmatched':
       return { ...nothing, inbox: 'wait', assign: run, open: 'unmatched' }
+    case 'audio':
+      return { ...nothing, inbox: 'wait', open: run.tab }
   }
 }
 

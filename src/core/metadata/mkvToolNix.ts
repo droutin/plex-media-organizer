@@ -3,6 +3,7 @@ import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
+import type { AudioTrack } from '../audioTracks.ts'
 import { errorMessage } from '../errors.ts'
 import { hasErrorCode } from '../paths.ts'
 import type { StepActivity } from '../types.ts'
@@ -32,11 +33,47 @@ export const FILE_IN_USE_CODES = ['EPERM', 'EACCES', 'EBUSY']
 const RENAME_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
 const DIAGNOSTIC_LINE_PATTERN = /^(Error|Warning):/
 
+/** One track of any type as mkvmerge lists it. */
+export interface MediaTrack extends AudioTrack {
+  type: string
+}
+
+/** What `mkvmerge -J` says about a video. */
+export interface MediaInfo {
+  /** False when mkvmerge does not know the format; everything else is empty then. */
+  isRecognized: boolean
+  attachments: Array<{ id: number; file_name: string }>
+  tracks: MediaTrack[]
+  chapterEntries: number
+  /** Null when the header of the video names none. */
+  durationNs: number | null
+}
+
 const IdentifySchema = z.object({
-  attachments: z
-    .array(z.object({ id: z.number(), file_name: z.string() }))
-    .nullish()
-    .transform((value) => value ?? []),
+  attachments: z.array(z.object({ id: z.number(), file_name: z.string() })).nullish(),
+  chapters: z.array(z.object({ num_entries: z.number() })).nullish(),
+  container: z
+    .object({ recognized: z.boolean().nullish(), properties: z.object({ duration: z.number().nullish() }).nullish() })
+    .nullish(),
+  tracks: z
+    .array(
+      z.object({
+        id: z.number(),
+        type: z.string(),
+        codec: z.string(),
+        properties: z.object({
+          number: z.number(),
+          language: z.string().nullish(),
+          language_ietf: z.string().nullish(),
+          track_name: z.string().nullish(),
+          audio_channels: z.number().nullish(),
+          default_track: z.boolean().nullish(),
+          flag_commentary: z.boolean().nullish(),
+          flag_visual_impaired: z.boolean().nullish(),
+        }),
+      }),
+    )
+    .nullish(),
 })
 
 export function mkvToolNixPaths(directory: string): MkvToolNixPaths {
@@ -47,8 +84,31 @@ export function isMkvToolNixAvailable(paths: MkvToolNixPaths): boolean {
   return existsSync(paths.mkvpropedit) && existsSync(paths.mkvmerge)
 }
 
-export function attachmentsFromIdentify(json: string) {
-  return IdentifySchema.parse(JSON.parse(json)).attachments
+export function mediaInfoFromIdentify(json: string): MediaInfo {
+  const { attachments, chapters, container, tracks } = IdentifySchema.parse(JSON.parse(json))
+  return {
+    isRecognized: container?.recognized ?? false,
+    attachments: attachments ?? [],
+    tracks: (tracks ?? []).map(({ id, type, codec, properties }) => ({
+      type,
+      id,
+      number: properties.number,
+      // the IETF code only for a region, like es-419: a rewrite adds it to every track that has none
+      language: (properties.language_ietf?.includes('-') ? properties.language_ietf : properties.language) ?? '',
+      codec,
+      channels: properties.audio_channels ?? null,
+      name: properties.track_name ?? '',
+      isDefault: properties.default_track ?? false,
+      isCommentary: properties.flag_commentary ?? false,
+      isDescribed: properties.flag_visual_impaired ?? false,
+    })),
+    chapterEntries: (chapters ?? []).reduce((sum, chapter) => sum + chapter.num_entries, 0),
+    durationNs: container?.properties?.duration ?? null,
+  }
+}
+
+export function audioTracksOf({ tracks }: MediaInfo): AudioTrack[] {
+  return tracks.filter((track) => track.type === 'audio').map(({ type: _type, ...track }) => track)
 }
 
 export function coverAttachmentArgs(videoPath: string, coverPath: string, replaceExisting: boolean): string[] {
@@ -101,12 +161,16 @@ export function mkvMergeOutcome(result: ProcessResult): MkvToolOutcome {
   return toolOutcome('mkvmerge', result)
 }
 
-export async function listAttachments(paths: MkvToolNixPaths, videoPath: string, signal?: AbortSignal) {
+export async function identify(paths: MkvToolNixPaths, videoPath: string, signal?: AbortSignal): Promise<MediaInfo> {
   const result = await runProcess(paths.mkvmerge, ['-J', videoPath], undefined, signal)
   if (!MKVMERGE_IDENTIFIED_CODES.has(result.exitCode)) {
     throw new Error(`mkvmerge -J zlyhal (kód ${result.exitCode}): ${diagnosticLine(result)}`)
   }
-  return attachmentsFromIdentify(result.stdout)
+  return mediaInfoFromIdentify(result.stdout)
+}
+
+export async function listAttachments(paths: MkvToolNixPaths, videoPath: string, signal?: AbortSignal) {
+  return (await identify(paths, videoPath, signal)).attachments
 }
 
 /** The tags XML of an MKV; empty when the file has no tags. */
@@ -138,6 +202,31 @@ export async function embedCover(paths: MkvToolNixPaths, videoPath: string, cove
   )
 }
 
+/** Sets the default flag of every track in `tracks` to its `isDefault`, in place. */
+export async function editAudioFlags(paths: MkvToolNixPaths, videoPath: string, tracks: readonly AudioTrack[]): Promise<MkvToolOutcome> {
+  const flags = tracks.flatMap(({ number, isDefault }) => ['--edit', `track:@${number}`, '--set', `flag-default=${isDefault ? 1 : 0}`])
+  return mkvPropeditOutcome(await runProcess(paths.mkvpropedit, [videoPath, ...flags]))
+}
+
+/** Copies the video without the audio tracks `removedIds`; the audio tracks `kept` get the default flag they carry. */
+export async function removeAudioTracks(
+  paths: MkvToolNixPaths,
+  files: { videoPath: string; outputPath: string },
+  tracks: { removedIds: readonly number[]; kept: readonly AudioTrack[] },
+  onPercent: (percent: number) => void,
+): Promise<MkvToolOutcome> {
+  const args = [
+    '--flush-on-close',
+    '-o',
+    files.outputPath,
+    '--audio-tracks',
+    `!${tracks.removedIds.join(',')}`,
+    ...tracks.kept.flatMap(({ id, isDefault }) => ['--default-track-flag', `${id}:${isDefault ? 'yes' : 'no'}`]),
+    files.videoPath,
+  ]
+  return mkvMergeOutcome(await runProcess(paths.mkvmerge, args, progressReader(onPercent)))
+}
+
 // rewrites the file so its first SeekHead lists Info, Tracks and Cues; the original stays on any failure
 export async function remuxMatroska(
   paths: MkvToolNixPaths,
@@ -154,16 +243,24 @@ export async function remuxMatroska(
       ),
     )
     if (!outcome.ok) return outcome
-    const missing = readMissingSeekHeadTargets(outputPath)
-    if (missing === 'unknown') return { ok: false, error: 'SeekHead výstupu mkvmerge sa nedal prečítať.' }
-    if (missing.length > 0) {
-      return { ok: false, error: `mkvmerge nevytvoril úplný SeekHead (chýba: ${missing.join(', ')}).` }
-    }
-    await renameWhenFree(outputPath, videoPath, () => onActivity({ kind: 'waitingForFile' }), sleep)
+    const problem = outputSeekHeadProblem(outputPath)
+    if (problem !== null) return { ok: false, error: problem }
+    await renameWhenFree(outputPath, videoPath, {
+      beforeAttempt: async () => undefined,
+      onWaiting: () => onActivity({ kind: 'waitingForFile' }),
+      wait: sleep,
+    })
     return outcome
   } finally {
     await rm(outputPath, { force: true })
   }
+}
+
+/** Why players could not seek in a file mkvmerge wrote; null when they can. */
+export function outputSeekHeadProblem(outputPath: string): string | null {
+  const missing = readMissingSeekHeadTargets(outputPath)
+  if (missing === 'unknown') return 'SeekHead výstupu mkvmerge sa nedal prečítať.'
+  return missing.length > 0 ? `mkvmerge nevytvoril úplný SeekHead (chýba: ${missing.join(', ')}).` : null
 }
 
 /** Turns pieces of mkvmerge output into percentages; each change is reported once. */
@@ -184,14 +281,18 @@ export function progressReader(onPercent: (percent: number) => void): (text: str
   }
 }
 
-/** Renames over `to`; while another program holds the file it waits and tries again. `onWaiting` is called once. */
-export async function renameWhenFree(
-  from: string,
-  to: string,
-  onWaiting: () => void,
-  wait: (ms: number) => Promise<void>,
-): Promise<void> {
+interface RenameHooks {
+  /** Runs right before every try; a rejection ends the waiting and leaves `to` as it is. */
+  beforeAttempt: () => Promise<void>
+  /** Called once. */
+  onWaiting: () => void
+  wait: (ms: number) => Promise<void>
+}
+
+/** Renames over `to`; while another program holds the file it waits and tries again. */
+export async function renameWhenFree(from: string, to: string, { beforeAttempt, onWaiting, wait }: RenameHooks): Promise<void> {
   for (const [attempt, delay] of RENAME_RETRY_DELAYS_MS.entries()) {
+    await beforeAttempt()
     try {
       return await rename(from, to)
     } catch (error) {
@@ -200,6 +301,7 @@ export async function renameWhenFree(
     if (attempt === 0) onWaiting()
     await wait(delay)
   }
+  await beforeAttempt()
   try {
     await rename(from, to)
   } catch (error) {

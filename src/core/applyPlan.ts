@@ -1,12 +1,12 @@
 import { mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { MetadataWriter } from './metadata/metadataWriter.ts'
+import type { MetadataWriter, WriteOutcome } from './metadata/metadataWriter.ts'
 import { pathExists, samePath } from './paths.ts'
 import type { MetadataPayload, PlanAction, PlanRow, RunMode, StepActivity } from './types.ts'
 
 export const VIDEO_NOT_MOVED_REASON = 'Video sa nepresunulo, preto sa tento krok vynechal.'
 
-const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork'])
+const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork', 'EditAudio'])
 
 function movedVideoPathFor(row: PlanRow, payload: MetadataPayload): string | null {
   switch (payload.kind) {
@@ -16,6 +16,7 @@ function movedVideoPathFor(row: PlanRow, payload: MetadataPayload): string | nul
     case 'nfo':
       return payload.videoPath
     case 'artwork':
+    case 'audio':
       return null
   }
 }
@@ -26,7 +27,8 @@ async function videoMoveMissed(row: PlanRow, payload: MetadataPayload): Promise<
   return pathExists(row.source)
 }
 
-function requiredPathFor(row: PlanRow, payload: MetadataPayload): string {
+// null when the writer itself reports a missing video
+function requiredPathFor(row: PlanRow, payload: MetadataPayload): string | null {
   switch (payload.kind) {
     case 'matroskaTags':
     case 'mp4Properties':
@@ -35,6 +37,8 @@ function requiredPathFor(row: PlanRow, payload: MetadataPayload): string {
       return payload.videoPath ?? dirname(row.destination)
     case 'artwork':
       return dirname(row.destination)
+    case 'audio':
+      return null
   }
 }
 
@@ -45,7 +49,8 @@ async function applyMetadataRow(
 ): Promise<PlanRow> {
   const payload = row.payload
   if (!payload) return { ...row, status: 'Failed', reason: 'Chýbajú metadáta pre zápis.' }
-  if ((await videoMoveMissed(row, payload)) || !(await pathExists(requiredPathFor(row, payload)))) {
+  const requiredPath = requiredPathFor(row, payload)
+  if ((await videoMoveMissed(row, payload)) || (requiredPath !== null && !(await pathExists(requiredPath)))) {
     return { ...row, status: 'Skipped', reason: VIDEO_NOT_MOVED_REASON }
   }
   const outcome = await (() => {
@@ -58,10 +63,18 @@ async function applyMetadataRow(
         return writer.writeNfo(row.destination, payload)
       case 'artwork':
         return writer.saveArtwork(row.destination, payload)
+      case 'audio':
+        return writer.editAudio(payload.edit, onActivity)
     }
   })()
-  const result: PlanRow = { ...row, status: outcome.status, reason: outcome.reason === '' ? row.reason : outcome.reason }
+  const result: PlanRow = { ...row, status: outcome.status, reason: reasonAfter(row, outcome) }
   return outcome.backupPath === null ? result : { ...result, backupPath: outcome.backupPath }
+}
+
+function reasonAfter(row: PlanRow, outcome: WriteOutcome): string {
+  if (outcome.reason === '') return row.reason
+  // a removed track cannot be put back, so the log keeps its name whatever happened
+  return row.action === 'EditAudio' ? `${row.reason} ${outcome.reason}` : outcome.reason
 }
 
 export async function applyPlanRow(

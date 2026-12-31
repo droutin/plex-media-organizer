@@ -6,7 +6,7 @@ import { runRecordSchema, type RunInfo, type RunRecord, type RunStart, type Undo
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from './types.ts'
 import { readUndoneSteps } from './undoJournal.ts'
 import { buildUndoPlan, countRetainedTagWrites, isKeptFile } from './undoPlan.ts'
-import { isUndoableLog, logMode } from './undoRun.ts'
+import { isRunLog, logMode } from './undoRun.ts'
 
 /** A run as the process list shows it; `legacy` is read from the log of a run that has no record. */
 export type ProcessRun =
@@ -22,7 +22,7 @@ export interface ProcessEntry {
   mode: RunMode
   run: ProcessRun
   undo: ProcessUndo | null
-  undoBlock: 'undone' | 'tagsOnly' | 'nothing' | 'unreadable' | null
+  undoBlock: 'undone' | 'tagsOnly' | 'audio' | 'nothing' | 'unreadable' | null
 }
 
 export interface ProcessDetail {
@@ -70,7 +70,7 @@ export async function readUndoInfo(logPath: string): Promise<UndoInfo | null> {
 /** The runs of the logs folder from the newest, without the one being written. */
 export async function listProcesses(logsPath: string, active: () => ActiveLogs): Promise<ProcessEntry[]> {
   const entries: ProcessEntry[] = []
-  for (const logPath of (await listRunLogs(logsPath)).filter(isUndoableLog)) {
+  for (const logPath of (await listRunLogs(logsPath)).filter(isRunLog)) {
     try {
       const entry = await processEntry(logPath, active)
       if (entry !== null) entries.push(entry)
@@ -124,6 +124,7 @@ function settledUndo(undo: UndoInfo, isUndoing: boolean): ProcessUndo {
 }
 
 async function undoBlockOf(logPath: string, rows: PlanRow[]): Promise<ProcessEntry['undoBlock']> {
+  if (logMode(logPath) === 'Audio') return 'audio'
   let undoneSteps: ReadonlySet<string>
   try {
     undoneSteps = await readUndoneSteps(logPath)

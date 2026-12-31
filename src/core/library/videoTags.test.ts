@@ -118,9 +118,24 @@ describe.skipIf(process.platform !== 'win32' || !isMkvToolNixAvailable(tools))('
 
     expect(read).toMatchObject({ kind: 'ok', container: 'MKV', hasCover: true })
     expect(read.kind === 'ok' ? read.fields : []).toContainEqual({ label: 'Seriál', value: 'Game of Thrones' })
+    expect(read.kind === 'ok' ? read.audio : null).toEqual([
+      { id: 1, number: 2, language: 'und', codec: 'AAC', channels: 1, name: '', isDefault: true, isCommentary: false, isDescribed: false },
+    ])
     expect(cover?.contentType).toBe('image/jpeg')
     expect(Buffer.from(cover?.bytes ?? [])).toEqual(await readFile(fixturePath('cover.jpg')))
     expect(await coverFolders()).toEqual(before)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('still reads the tags when mkvmerge cannot read the tracks', async () => {
+    const video = join(dir, 'tracks-unreadable.mkv')
+    await copyFile(fixturePath('clip.mkv'), video)
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      // mkvextract takes no -J, so it fails like an mkvmerge that cannot read the file
+      expect(await reader.tags({ ...tools, mkvmerge: tools.mkvextract }, video, false, signal)).toMatchObject({ kind: 'ok', audio: null })
+    } finally {
+      warned.mockRestore()
+    }
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('reads the known properties of an MP4', async () => {
@@ -132,7 +147,7 @@ describe.skipIf(process.platform !== 'win32' || !isMkvToolNixAvailable(tools))('
 
     const read = await reader.tags(tools, video, false, signal)
 
-    expect(read).toMatchObject({ kind: 'ok', container: 'MP4', other: [], hasCover: false })
+    expect(read).toMatchObject({ kind: 'ok', container: 'MP4', other: [], hasCover: false, audio: [{ codec: 'AAC', isDefault: false }] })
     const fields = read.kind === 'ok' ? read.fields : []
     expect(fields).toContainEqual({ label: 'Názov', value: 'The Matrix' })
     expect(fields).toContainEqual({ label: 'Hodnotenie', value: '4/5' })

@@ -3,7 +3,7 @@ import type { VideoTags } from '../../core/library/videoTags.ts'
 import { ApiError } from './apiError.ts'
 import { createTagQueue } from './tagQueue.ts'
 
-const TAGS: VideoTags = { kind: 'ok', container: 'MKV', fields: [], other: [], hasCover: false }
+const TAGS: VideoTags = { kind: 'ok', container: 'MKV', fields: [], other: [], hasCover: false, audio: null }
 const VIDEOS = ['a', 'b', 'c', 'd', 'e']
 
 /** A server whose answers the test gives one by one. */

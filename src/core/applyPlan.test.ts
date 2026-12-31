@@ -76,6 +76,7 @@ function recordingWriter(outcome: WriteOutcome): MetadataWriter & { calls: strin
     writeMp4Properties: (path) => record('mp4', path),
     writeNfo: (path) => record('nfo', path),
     saveArtwork: (path) => record('artwork', path),
+    editAudio: (edit) => record('audio', edit.video),
     dispose: async () => {},
   }
 }
@@ -212,6 +213,24 @@ describe('applyPlan metadata rows', () => {
       writer,
     )
     expect(result?.status).toBe('Skipped')
+  })
+
+  test.each<[WriteOutcome['status'], string, string]>([
+    ['Written', '', 'Zmazať: Nemčina.'],
+    ['Failed', 'Disk je plný.', 'Zmazať: Nemčina. Disk je plný.'],
+    ['Conflict', 'Stopy sa zmenili.', 'Zmazať: Nemčina. Stopy sa zmenili.'],
+  ])('keeps the names of the tracks in the reason of an audio edit that ends as %s', async (status, reason, expected) => {
+    const video = join(dir, 'movie.mkv')
+    const edit = { video, tracks: [], mainId: null, removedIds: [2] }
+    const writer = recordingWriter({ status, reason, backupPath: null })
+
+    const [result] = await applyPlan(
+      [row({ action: 'EditAudio', source: video, destination: video, reason: 'Zmazať: Nemčina.', payload: { kind: 'audio', edit } })],
+      writer,
+    )
+
+    expect(result).toMatchObject({ status, reason: expected })
+    expect(writer.calls).toEqual([`audio:${video}`])
   })
 
   test('fails a metadata row without a payload', async () => {

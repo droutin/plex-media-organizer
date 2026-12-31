@@ -2,10 +2,11 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
+import type { AudioTrack } from '../audioTracks.ts'
 import { errorMessage } from '../errors.ts'
 import { labelledFields, ratingText, type ExplorerFieldEntry, type ExplorerFields } from '../metadata/explorerFields.ts'
 import { MATROSKA_EXTENSIONS, MP4_EXTENSIONS } from '../metadata/containers.ts'
-import { extractAttachment, extractTagsXml, listAttachments, type MkvToolNixPaths } from '../metadata/mkvToolNix.ts'
+import { audioTracksOf, extractAttachment, extractTagsXml, identify, listAttachments, type MediaInfo, type MkvToolNixPaths } from '../metadata/mkvToolNix.ts'
 import {
   MP4_PROPERTY_BY_FIELD,
   openWindowsPropertySession,
@@ -24,6 +25,8 @@ export type VideoTags =
       fields: ExplorerFieldEntry[]
       other: Array<{ name: string; value: string }>
       hasCover: boolean
+      /** Null when mkvmerge is missing or cannot read the video. */
+      audio: AudioTrack[] | null
     }
   | { kind: 'toolMissing' }
   | { kind: 'unsupported' }
@@ -120,15 +123,17 @@ export function createVideoReader(): VideoReader {
     }
   }
 
-  async function mp4Tags(videoPath: string, isEpisode: boolean, signal: AbortSignal): Promise<VideoTags> {
+  async function mp4Tags(tools: MkvToolNixPaths, videoPath: string, isEpisode: boolean, signal: AbortSignal): Promise<VideoTags> {
     const read = queue.then(() => readProperties(videoPath, signal))
     queue = read.catch(() => undefined)
+    const values = await read
     return {
       kind: 'ok',
       container: 'MP4',
-      fields: labelledFields(mp4FieldValues(await read), isEpisode),
+      fields: labelledFields(mp4FieldValues(values), isEpisode),
       other: [],
       hasCover: false,
+      audio: audioOf(await identifyOrNull(tools, videoPath, signal)),
     }
   }
 
@@ -136,17 +141,17 @@ export function createVideoReader(): VideoReader {
     async tags(tools, videoPath, isEpisode, signal) {
       const extension = extname(videoPath).toLowerCase()
       try {
-        if (MP4_EXTENSIONS.has(extension)) return await mp4Tags(videoPath, isEpisode, signal)
+        if (MP4_EXTENSIONS.has(extension)) return await mp4Tags(tools, videoPath, isEpisode, signal)
         if (!MATROSKA_EXTENSIONS.has(extension)) return { kind: 'unsupported' }
         if (!canExtract(tools)) return { kind: 'toolMissing' }
-        const limited = withTimeLimit(signal)
-        const xml = await extractTagsXml(tools, videoPath, limited)
-        const attachments = await listAttachments(tools, videoPath, limited)
+        const xml = await extractTagsXml(tools, videoPath, withTimeLimit(signal))
+        const media = await identifyOrNull(tools, videoPath, signal)
         return {
           kind: 'ok',
           container: 'MKV',
           ...matroskaVideoTags(xml, isEpisode),
-          hasCover: attachments.some((attachment) => COVER_NAME_PATTERN.test(attachment.file_name)),
+          hasCover: media?.attachments.some((attachment) => COVER_NAME_PATTERN.test(attachment.file_name)) ?? false,
+          audio: audioOf(media),
         }
       } catch (error) {
         signal.throwIfAborted()
@@ -203,6 +208,23 @@ export function matroskaVideoTags(xml: string, isEpisode: boolean): Pick<Extract
     fields: labelledFields(values, isEpisode),
     other: [...other].map(([name, texts]) => ({ name, value: [...texts].join(VALUE_SEPARATOR) })),
   }
+}
+
+// the tags stay readable without what mkvmerge would add
+async function identifyOrNull(tools: MkvToolNixPaths, videoPath: string, signal: AbortSignal): Promise<MediaInfo | null> {
+  if (!existsSync(tools.mkvmerge)) return null
+  try {
+    const media = await identify(tools, videoPath, withTimeLimit(signal))
+    return media.isRecognized ? media : null
+  } catch (error) {
+    signal.throwIfAborted()
+    console.warn(`Zvukové stopy sa nedajú prečítať: ${videoPath}`, error)
+    return null
+  }
+}
+
+function audioOf(media: MediaInfo | null): AudioTrack[] | null {
+  return media === null ? null : audioTracksOf(media)
 }
 
 function canExtract(tools: MkvToolNixPaths): boolean {

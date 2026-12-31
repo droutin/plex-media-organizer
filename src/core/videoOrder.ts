@@ -12,11 +12,12 @@ const STEP_RANK: Record<PlanAction, number> = {
   WriteTags: 2,
   WriteNfo: 3,
   SaveArtwork: 4,
-  RemoveDirectory: 5,
+  EditAudio: 5,
+  RemoveDirectory: 6,
 }
 
 /**
- * Splits rows into one group per video, in the order of the plan: its move, sidecars, tags, NFO, images.
+ * Splits rows into one group per video, in the order of the plan: its move, sidecars, tags, NFO, images, audio tracks.
  * A step several videos share goes with the first of them that is not excluded; the run hands it over when
  * that video does not get in place. A row of no video is a group of its own.
  */

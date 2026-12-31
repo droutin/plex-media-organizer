@@ -129,6 +129,18 @@ function readUint(read: ByteReader, element: FileElement): number {
   return read(element.offset + element.headerLength, element.size).reduce((value, byte) => value * 256 + byte, 0)
 }
 
+/** Whether the file holds all of its Segment; `unknown` when the Segment does not say how long it is. */
+export type SegmentCheck = 'whole' | 'cut' | 'unknown' | 'unreadable'
+
+export function readSegmentCheck(path: string): SegmentCheck {
+  return withByteReader(path, (read, fileSize) => {
+    const segment = readSegment(read)
+    if (segment === null) return 'unreadable'
+    if (segment.header.isUnknownSize) return 'unknown'
+    return segment.dataStart + segment.header.size > fileSize ? 'cut' : 'whole'
+  })
+}
+
 export function missingSeekHeadTargets(read: ByteReader, fileSize: number): SeekHeadCheck {
   const segment = readSegment(read)
   if (!segment) return 'unknown'

@@ -8,6 +8,7 @@ import {
   assignApplyRequestSchema,
   assignPreviewRequestSchema,
   assignSearchRequestSchema,
+  audioApplyRequestSchema,
   configDraftSchema,
   encodeEvent,
   libraryPlanRequestSchema,
@@ -146,6 +147,10 @@ export function createGuiFetchHandler(
       case 'POST /api/assign/apply': {
         const { previewId } = await parseBody(request, assignApplyRequestSchema)
         return streamRun<ApplyEvent>((emit, gone) => session.applyAssign(previewId, emit, gone))
+      }
+      case 'POST /api/audio/apply': {
+        const audio = await parseBody(request, audioApplyRequestSchema)
+        return streamRun<ApplyEvent>((emit, gone) => session.applyAudio(audio, emit, gone))
       }
       case 'GET /api/library/image':
         return imageResponse(session, url.searchParams.get('path'))

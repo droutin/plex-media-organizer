@@ -78,6 +78,12 @@ describe('listProcesses', () => {
 
     expect(await listProcesses(dir, idle)).toMatchObject([{ undoBlock }])
   })
+
+  test('lists a change of audio tracks, which cannot be undone', async () => {
+    await saveRunLog(dir, runLogName('20261231-100000', 'Audio'), [row({ mode: 'Audio', action: 'EditAudio', status: 'Written' })])
+
+    expect(await listProcesses(dir, idle)).toMatchObject([{ mode: 'Audio', undoBlock: 'audio' }])
+  })
 })
 
 test('details a run by its finished steps and the files with a problem', async () => {

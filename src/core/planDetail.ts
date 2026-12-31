@@ -51,6 +51,7 @@ export function isPlannedOverwrite(row: PlanRow): boolean {
       return payload.overwrite
     case 'matroskaTags':
     case 'mp4Properties':
+    case 'audio':
     case undefined:
       return false
   }

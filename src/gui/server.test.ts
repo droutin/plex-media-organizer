@@ -728,6 +728,20 @@ describe('library', () => {
     expect(events.at(-1)).toMatchObject({ type: 'plan', mode: 'Tag' })
   })
 
+  test('two audio edits sent at once start one run', async () => {
+    const handler = await handlerWithMovie()
+    await call(handler, '/api/library/movies')
+    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false }
+    const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
+    const send = () => call(handler, '/api/audio/apply', post('', { tab: 'movies', edits: [{ video: video(), tracks, mainId: 2, removedIds: [] }] }))
+
+    const responses = await Promise.all([send(), send()])
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409])
+    const started = responses.find((response) => response.ok)
+    expect((await collect(started!, applyEventSchema)).at(-1)).toMatchObject({ type: 'done', finishedVideos: 1 })
+  })
+
   test('DELETE /api/tmdb-cache clears the cache', async () => {
     const cache = fakeTmdbCache()
     cache.set('kept', 1)

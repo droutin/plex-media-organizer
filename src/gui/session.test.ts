@@ -8,6 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { RUN_STOPPED_REASON } from '../core/applyRun.ts'
 import { saveConfigDraft } from '../core/configDraft.ts'
+import type { AudioEdit, AudioTrack } from '../core/audioTracks.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { readRunLog } from '../core/csvLog.ts'
 import type { VideoReader } from '../core/library/videoTags.ts'
@@ -19,7 +20,7 @@ import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import { TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../core/tmdbSchemas.ts'
 import type { NfoPayload } from '../core/types.ts'
-import type { ApplyEvent, LibraryPlanRequest, PlanEvent, RunEvent, UndoEvent } from './protocol.ts'
+import type { ApplyEvent, AudioApplyRequest, LibraryPlanRequest, PlanEvent, RunEvent, UndoEvent } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 
 let dir: string
@@ -1713,6 +1714,81 @@ describe('library flow', () => {
     await expect(newSession().scanLibrary('movies')).rejects.toMatchObject({ code: 'config-missing' })
     const target = await session({ unmatchedPath: '' })
     expect(await target.scanLibrary('unmatched')).toEqual({ kind: 'error', reason: 'Priečinok Unmatched nie je nastavený.' })
+  })
+})
+
+describe('applyAudio', () => {
+  const MOVIE = () => join(dir, 'Movies', 'Heat (1995)', 'Heat (1995).mkv')
+  const MP4 = () => join(dir, 'Movies', 'Alien (1979)', 'Alien (1979).mp4')
+  const EPISODE = () => join(dir, 'TV Shows', 'Show (2020)', 'Season 01', 'Show (2020) - S01E02 - Pilot.mkv')
+  const track = (id: number, language: string): AudioTrack => ({
+    id, number: id + 1, language, codec: 'DTS', channels: 6, name: '', isDefault: id === 1, isCommentary: false, isDescribed: false,
+  })
+  const removal = (video: string): AudioEdit => ({ video, tracks: [track(1, 'cze'), track(2, 'ger')], mainId: null, removedIds: [2] })
+  const nothing = () => undefined
+
+  async function audioSession() {
+    const edits: AudioEdit[] = []
+    for (const video of [MOVIE(), MP4(), EPISODE()]) {
+      await mkdir(dirname(video), { recursive: true })
+      await writeFile(video, '')
+    }
+    const target = await session({}, {
+      editAudio: async (edit, onActivity) => {
+        edits.push(edit)
+        onActivity({ kind: 'checking' })
+        return { status: 'Written', reason: '', backupPath: null }
+      },
+    })
+    await target.scanLibrary('movies')
+    await target.scanLibrary('shows')
+    return { target, edits }
+  }
+
+  test('runs the edit of a scanned episode, logs the removed track and keeps an open plan', async () => {
+    const { target, edits } = await audioSession()
+    await target.buildInboxPlan({ refresh: false }, nothing)
+    const apply = collector<ApplyEvent>()
+    const places = new Set<string>()
+
+    await target.applyAudio({ tab: 'shows', edits: [removal(EPISODE().toUpperCase())] }, (event) => {
+      apply.emit(event)
+      if (event.type === 'row') places.add(JSON.stringify(target.status().activeRun))
+    })
+
+    expect(edits).toEqual([removal(EPISODE())])
+    expect([...places]).toEqual([JSON.stringify({ kind: 'applying', slot: 'audio', tab: 'shows' })])
+    expect(apply.events[0]).toMatchObject({
+      type: 'started',
+      items: [{ key: EPISODE(), episode: { show: 'Show (2020)', season: 1, episode: 2, episodeEnd: null }, steps: [{ action: 'EditAudio', count: 1 }] }],
+    })
+    expect(apply.events).toContainEqual({ type: 'activity', activity: { kind: 'checking' } })
+    const done = apply.events.at(-1)
+    if (done?.type !== 'done') throw new Error('expected a done event')
+    expect(await readRunLog(done.logPath)).toMatchObject([
+      { mode: 'Audio', action: 'None' },
+      { mode: 'Audio', action: 'EditAudio', status: 'Written', reason: 'Zmazať: Nemčina, DTS 5.1.' },
+    ])
+    expect(target.planItems('inbox').items).toHaveLength(MOVIES.length)
+    expect(await target.processDetail(done.logPath)).toEqual({ written: { EditAudio: 1 }, problems: [] })
+    await expect(target.previewUndo(done.logPath)).rejects.toMatchObject({ code: 'unknown-log' })
+  })
+
+  test.each<[string, () => AudioApplyRequest, string]>([
+    ['no video', () => ({ tab: 'movies', edits: [] }), 'bad-request'],
+    ['a video of the other tab', () => ({ tab: 'movies', edits: [removal(EPISODE())] }), 'unknown-source'],
+    ['a video outside the scan next to a good one', () => ({ tab: 'movies', edits: [removal(MOVIE()), removal(join(dir, 'x.mkv'))] }), 'unknown-source'],
+    ['an MP4', () => ({ tab: 'movies', edits: [removal(MP4())] }), 'bad-request'],
+    ['one video twice', () => ({ tab: 'movies', edits: [removal(MOVIE()), removal(MOVIE().toUpperCase())] }), 'bad-request'],
+    ['a removal of the main track', () => ({ tab: 'movies', edits: [{ ...removal(MOVIE()), removedIds: [1] }] }), 'bad-request'],
+  ])('refuses %s and starts nothing', async (_case, request, code) => {
+    const { target, edits } = await audioSession()
+    const apply = collector<ApplyEvent>()
+
+    await expect(target.applyAudio(request(), apply.emit)).rejects.toMatchObject({ code })
+
+    expect(apply.events).toEqual([])
+    expect(edits).toEqual([])
   })
 })
 

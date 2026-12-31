@@ -5,4 +5,5 @@ export const MODE_LABELS: Record<RunMode, string> = {
   Apply: 'Usporiadať',
   Tag: 'Doplniť metadáta',
   Assign: 'Priradiť video',
+  Audio: 'Zmeniť zvukové stopy',
 }

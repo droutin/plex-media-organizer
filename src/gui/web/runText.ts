@@ -83,6 +83,10 @@ export function currentStepView(
         announcement: `${name}: Prepisujem súbor…`,
         percent: activity.percent,
       }
+    case 'checking':
+      return plain(name, 'Kontrolujem nové video…')
+    case 'replacing':
+      return plain(name, 'Nahrádzam pôvodné video…')
     case 'waitingForFile':
       return plain(name, 'Čakám, kým iný program uvoľní súbor…')
   }
@@ -378,6 +382,8 @@ export function quitDialogText(activeRun: ActiveRun | null): { title: string; te
           return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.')
         case 'unmatched':
           return dialog('Priraďované video sa dokončí a ostane v knižnici.')
+        case 'audio':
+          return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny.')
       }
     case 'undoing':
       return dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')

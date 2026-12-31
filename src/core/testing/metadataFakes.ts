@@ -47,6 +47,7 @@ export function fakeMetadataWriter(overrides: Partial<MetadataWriter> = {}): Met
     writeMp4Properties: async () => ({ status: 'Written', reason: '', backupPath: null }),
     writeNfo: async () => ({ status: 'Written', reason: '', backupPath: null }),
     saveArtwork: async () => ({ status: 'Written', reason: '', backupPath: null }),
+    editAudio: async () => ({ status: 'Written', reason: '', backupPath: null }),
     dispose: async () => undefined,
     ...overrides,
   }

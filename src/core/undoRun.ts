@@ -23,6 +23,11 @@ export function isUndoableLog(path: string): boolean {
   return ['-apply.csv', '-tag.csv', '-assign.csv'].some((ending) => path.includes(ending))
 }
 
+/** The log of a run of any mode; one that {@link isUndoableLog} refuses is only shown. */
+export function isRunLog(path: string): boolean {
+  return isUndoableLog(path) || path.includes('-audio.csv')
+}
+
 /** Undoes rows in order; once the checkpoint says stop, that row and all later ones become Skipped. */
 export async function undoRows(rows: UndoRow[], hooks: UndoHooks): Promise<UndoResult> {
   const results: UndoRow[] = []
@@ -61,7 +66,7 @@ export async function trackedUndo(logPath: string, rows: UndoRow[], crashLog: Cr
 export function describeRunLog(path: string): string {
   const fileName = path.split(/[\\/]/).pop() ?? path
   const match =
-    /^plex-organizer-(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})-(?<time>\d{6})-(?<mode>apply|tag|assign)\.csv$/i.exec(fileName)
+    /^plex-organizer-(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})-(?<time>\d{6})-(?<mode>apply|tag|assign|audio)\.csv$/i.exec(fileName)
   const parts = match?.groups
   if (!parts) return fileName
   const time = parts.time!.replace(/(\d{2})(\d{2})(\d{2})/, '$1:$2:$3')
@@ -77,6 +82,7 @@ export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: numbe
 export function logMode(logPath: string): RunMode {
   const path = logPath.toLowerCase()
   if (path.endsWith('-tag.csv')) return 'Tag'
+  if (path.endsWith('-audio.csv')) return 'Audio'
   return path.endsWith('-assign.csv') ? 'Assign' : 'Apply'
 }
 

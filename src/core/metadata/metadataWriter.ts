@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { AudioEdit } from '../audioTracks.ts'
 import type { ResolvedConfig } from '../config.ts'
 import { errorMessage } from '../errors.ts'
 import { backupPathFor, isFileExistsError, moveFileNoClobber } from '../paths.ts'
@@ -14,6 +15,7 @@ import type {
   StepActivity,
 } from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
+import { writeAudioEdit } from './audioEdit.ts'
 import { isPlexmoNfoFile } from './kodiNfo.ts'
 import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
@@ -36,6 +38,8 @@ export interface MetadataWriter {
   writeMp4Properties(videoPath: string, payload: Mp4PropertiesPayload): Promise<WriteOutcome>
   writeNfo(nfoPath: string, payload: NfoPayload): Promise<WriteOutcome>
   saveArtwork(imagePath: string, payload: ArtworkPayload): Promise<WriteOutcome>
+  /** Sets the main audio track or removes audio tracks for good; a removal that is not `Written` left the video as it was. */
+  editAudio(edit: AudioEdit, onActivity: (activity: StepActivity) => void): Promise<WriteOutcome>
   dispose(): Promise<void>
 }
 
@@ -48,7 +52,7 @@ const FOREIGN_NFO_OUTCOME: WriteOutcome = {
 const EXISTING_TARGET_OUTCOME: WriteOutcome = { status: 'Conflict', reason: EXISTING_TARGET_REASON, backupPath: null }
 const WRITTEN_AFTER_BACKUP_REASON = 'Prepísané; pôvodný súbor je v záloze.'
 
-function written(...warnings: string[]): WriteOutcome {
+export function written(...warnings: string[]): WriteOutcome {
   return { status: 'Written', reason: warnings.filter((warning) => warning !== '').join(' '), backupPath: null }
 }
 
@@ -56,7 +60,7 @@ function usable(warning: string): SeekHeadResult {
   return { kind: 'usable', warning }
 }
 
-function failed(reason: string): WriteOutcome {
+export function failed(reason: string): WriteOutcome {
   return { status: 'Failed', reason, backupPath: null }
 }
 
@@ -71,6 +75,13 @@ function readsAsPlexmoNfo(path: string): boolean {
 
 /** Whether players can read the header after tagging; `damaged` means the video itself needs a restore. */
 type SeekHeadResult = { kind: 'usable'; warning: string } | { kind: 'damaged'; error: string }
+
+/** `notRepaired` leaves the header as it was, still without all entries; only a rewrite of the file completes it. */
+export type InPlaceRepair = SeekHeadResult | { kind: 'notRepaired'; warning: string }
+
+export function damagedHeaderReason(error: string): string {
+  return `Hlavička videa je poškodená, obnov ju alebo celý súbor z vlastnej zálohy: ${error}`
+}
 
 export function createMetadataWriter(
   config: ResolvedConfig,
@@ -131,7 +142,7 @@ export function createMetadataWriter(
   }
 
   // mkvpropedit appends what no longer fits and chains a second SeekHead, which Jellyfin's keyframe reader rejects
-  async function completeSeekHead(videoPath: string, onActivity: (activity: StepActivity) => void): Promise<SeekHeadResult> {
+  function repairSeekHead(videoPath: string): InPlaceRepair {
     try {
       const missing = readMissingSeekHeadTargets(videoPath)
       if (missing === 'unknown') return usable('SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.')
@@ -143,12 +154,20 @@ export function createMetadataWriter(
         case 'damaged':
           return rebuild
         case 'restored':
-          return usable(
-            `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}. ${await remuxWarning(videoPath, onActivity)}`.trim(),
-          )
+          return { kind: 'notRepaired', warning: `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}.` }
         case 'notPossible':
-          return usable(await remuxWarning(videoPath, onActivity))
+          return { kind: 'notRepaired', warning: '' }
       }
+    } catch (error) {
+      return usable(`SeekHead sa neopravil: ${errorMessage(error)}`)
+    }
+  }
+
+  async function completeSeekHead(videoPath: string, onActivity: (activity: StepActivity) => void): Promise<SeekHeadResult> {
+    const repair = repairSeekHead(videoPath)
+    if (repair.kind !== 'notRepaired') return repair
+    try {
+      return usable(`${repair.warning} ${await remuxWarning(videoPath, onActivity)}`.trim())
     } catch (error) {
       return usable(`SeekHead sa neopravil: ${errorMessage(error)}`)
     }
@@ -169,7 +188,7 @@ export function createMetadataWriter(
         if (!tags.ok) return failed(tags.error)
         const seekHead = await completeSeekHead(videoPath, onActivity)
         if (seekHead.kind === 'damaged') {
-          return failed(`Hlavička videa je poškodená, obnov ju alebo celý súbor z vlastnej zálohy: ${seekHead.error}`)
+          return failed(damagedHeaderReason(seekHead.error))
         }
         return written(coverWarning, tags.warning, seekHead.warning, await verifyTitle(videoPath, payload.segmentTitle))
       } catch (error) {
@@ -230,6 +249,8 @@ export function createMetadataWriter(
         return failed(errorMessage(error))
       }
     },
+
+    editAudio: (edit, onActivity) => writeAudioEdit(tools, edit, repairSeekHead, onActivity),
 
     async dispose() {
       // a failing cleanup step must not skip the next one or reject

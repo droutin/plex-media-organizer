@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Assignment, TmdbTitle } from '../core/assignPlan.ts'
+import { audioEditSchema, audioTrackSchema } from '../core/audioTracks.ts'
 import type { ConfigProblem } from '../core/configCheck.ts'
 import type { ConfigDraft } from '../core/configFields.ts'
 import { unfinishedRunSchema } from '../core/unfinishedRun.ts'
@@ -40,11 +41,12 @@ const planStatusSchema = z.enum(PLAN_STATUSES)
 
 const PLAN_ACTIONS = [
   'Move', 'MoveSidecar', 'MoveUnmatched', 'Skip', 'Review', 'None', 'RemoveDirectory', 'WriteTags', 'WriteNfo', 'SaveArtwork',
+  'EditAudio',
 ] as const satisfies readonly PlanAction[]
 const planActionsComplete: AssertComplete<PlanAction, typeof PLAN_ACTIONS> = true
 const planActionSchema = z.enum(PLAN_ACTIONS)
 
-const RUN_MODES = ['Apply', 'Tag', 'Assign'] as const satisfies readonly RunMode[]
+const RUN_MODES = ['Apply', 'Tag', 'Assign', 'Audio'] as const satisfies readonly RunMode[]
 const runModesComplete: AssertComplete<RunMode, typeof RUN_MODES> = true
 const runModeSchema = z.enum(RUN_MODES)
 
@@ -153,7 +155,7 @@ const LIBRARY_TABS = ['movies', 'shows', 'unmatched'] as const
 export const libraryTabSchema = z.enum(LIBRARY_TABS)
 export type LibraryTab = z.infer<typeof libraryTabSchema>
 
-/** The tabs a library plan can be asked from, and the ones an assigned video can go to. */
+/** The tabs of the library itself: a library plan and an audio edit start there, and an assigned video goes there. */
 const planTabSchema = libraryTabSchema.exclude(['unmatched'])
 
 /** The library tab an assigned video ends up in. */
@@ -246,6 +248,9 @@ export type AssignPreview = z.infer<typeof assignPreviewSchema>
 
 /** The preview is named, so a run never moves another video than the one on the screen. */
 export const assignApplyRequestSchema = z.object({ previewId: z.string() })
+
+export const audioApplyRequestSchema = z.object({ tab: planTabSchema, edits: z.array(audioEditSchema) })
+export type AudioApplyRequest = z.infer<typeof audioApplyRequestSchema>
 
 const nfoIdsSchema = z.object({ tmdb: z.string().optional(), tvdb: z.string().optional(), imdb: z.string().optional() })
 
@@ -398,6 +403,7 @@ export const videoTagsSchema = z.discriminatedUnion('kind', [
     fields: z.array(z.object({ label: z.string(), value: z.string() })),
     other: z.array(z.object({ name: z.string(), value: z.string() })),
     hasCover: z.boolean(),
+    audio: z.array(audioTrackSchema).nullable(),
   }),
   z.object({ kind: z.literal('toolMissing') }),
   z.object({ kind: z.literal('unsupported') }),
@@ -422,6 +428,8 @@ export type PlanItems = z.infer<typeof planItemsSchema>
 
 const stepActivitySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('rewriting'), percent: z.number() }),
+  z.object({ kind: z.literal('checking') }),
+  z.object({ kind: z.literal('replacing') }),
   z.object({ kind: z.literal('waitingForFile') }),
 ]) satisfies z.ZodType<StepActivity>
 
@@ -514,10 +522,11 @@ const preparedPlaceSchema = z.discriminatedUnion('slot', [
 ])
 export type PreparedPlace = z.infer<typeof preparedPlaceSchema>
 
-/** Which plan a run applies; the tab of an assigned video is the library it goes to. */
+/** Which plan a run applies; the tab of an assigned video is the library it goes to. An audio edit has no plan under review. */
 const planPlaceSchema = z.discriminatedUnion('slot', [
   ...preparedPlaceSchema.options,
   z.object({ slot: z.literal('unmatched'), tab: planTabSchema }),
+  z.object({ slot: z.literal('audio'), tab: planTabSchema }),
 ])
 export type PlanPlace = z.infer<typeof planPlaceSchema>
 
@@ -554,7 +563,7 @@ export const processEntrySchema = z.object({
   mode: runModeSchema,
   run: processRunSchema,
   undo: processUndoSchema.nullable(),
-  undoBlock: z.enum(['undone', 'tagsOnly', 'nothing', 'unreadable']).nullable(),
+  undoBlock: z.enum(['undone', 'tagsOnly', 'audio', 'nothing', 'unreadable']).nullable(),
 }) satisfies z.ZodType<ProcessEntry>
 
 export const processDetailSchema = z.object({
