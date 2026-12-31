@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { format } from 'node:util'
 import { loadConfig } from './core/config.ts'
 import { createCrashLog, mirrorConsole, type CrashLog } from './core/crashLog.ts'
@@ -17,6 +18,9 @@ function defaultConfigPath(): string {
 // How long the server waits for a tab after the last one was closed, or was lost without a goodbye.
 // 5 s is long enough for a page refresh; 30 min is the agreed limit for a lost tab.
 const PRESENCE_DELAYS = { closedDelayMs: 5_000, lostDelayMs: 30 * 60_000 }
+
+// a starting guess: the last responses of a local server are sent at once
+const SERVER_STOP_LIMIT_MS = 5_000
 
 function openPage(url: string): void {
   const opened = openBrowser(url, process.platform, (argv) => {
@@ -57,7 +61,10 @@ async function runGui(configPath: string): Promise<void> {
     void gui.requestQuit()
   })
   await gui.quitRequested
-  await gui.stop()
+  // stop() waits for open requests, and one reading through a stuck helper never ends
+  await Promise.race([gui.stop(), setTimeout(SERVER_STOP_LIMIT_MS)])
+  // a helper program that Windows cannot end would keep the process alive
+  process.exit(0)
 }
 
 // Errors land next to the config until a config names the logs folder (followCrashLogTo).

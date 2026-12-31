@@ -16,7 +16,7 @@ import type { MediaMetadata } from './mediaMetadata.ts'
 import { detectMetadataEnvironment } from './metadataEnvironment.ts'
 import { createMetadataWriter, type MetadataWriter } from './metadataWriter.ts'
 import {
-  attachmentNamesFromIdentify,
+  listAttachments,
   embedCover,
   isMkvToolNixAvailable,
   mkvToolNixPaths,
@@ -60,7 +60,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   }
 
   async function attachments(video: string): Promise<string[]> {
-    return attachmentNamesFromIdentify((await runProcess(tools.mkvmerge, ['-J', video])).stdout)
+    return (await listAttachments(tools, video)).map((attachment) => attachment.file_name)
   }
 
   async function trackCodecs(video: string): Promise<string[]> {

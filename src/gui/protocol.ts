@@ -328,6 +328,7 @@ export const videoTagsSchema = z.discriminatedUnion('kind', [
     hasCover: z.boolean(),
   }),
   z.object({ kind: z.literal('toolMissing') }),
+  z.object({ kind: z.literal('unsupported') }),
   z.object({ kind: z.literal('failed'), reason: z.string() }),
 ]) satisfies z.ZodType<VideoTags>
 

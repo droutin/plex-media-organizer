@@ -1,5 +1,5 @@
 import { Check, type LucideIcon } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { PlanSlot } from '../../protocol.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
@@ -27,7 +27,19 @@ export interface PlanSearch {
   filter: PlanFilter
 }
 
+/** The open groups of a plan or run, valid for the items with these keys. */
+export interface PlanGroups {
+  itemKeys: string
+  expanded: ReadonlySet<string>
+}
+
+export interface PlanViewState {
+  search: PlanSearch
+  groups: PlanGroups
+}
+
 const NO_SEARCH: PlanSearch = { query: '', filter: 'all' }
+const NO_GROUPS: PlanGroups = { itemKeys: '', expanded: new Set() }
 
 export interface PlanRunViewProps {
   slot: PlanSlot
@@ -39,9 +51,9 @@ export interface PlanRunViewProps {
   items: readonly PlanItem[]
   selected: ReadonlySet<string>
   onSelectedChange: (selected: ReadonlySet<string>) => void
-  /** From `usePlanSearch` of the parent, as this view unmounts while a plan is made anew. */
-  search: PlanSearch
-  onSearchChange: (search: PlanSearch) => void
+  /** From `usePlanViewState` of the parent, as this view unmounts while a plan is made anew. */
+  viewState: PlanViewState
+  onViewStateChange: (change: Partial<PlanViewState>) => void
   /** The run on the screen, or null while the plan is. */
   run: ApplyStart | null
   confirm: {
@@ -66,7 +78,9 @@ export interface PlanRunViewProps {
 
 /** A plan under review, then the run over it. It must stay mounted through the run, so the run is followed only once. */
 export function PlanRunView(props: PlanRunViewProps) {
-  const { slot, run, search, onSearchChange, confirm, extraAction, onRefreshPlan, onError } = props
+  const { slot, run, viewState, onViewStateChange, confirm, extraAction, onRefreshPlan, onError } = props
+  const { search } = viewState
+  const onSearchChange = (next: PlanSearch) => onViewStateChange({ search: next })
   const spec = useMemo<RunSpec | null>(() => (run === null ? null : { kind: 'apply', slot, start: run }), [run, slot])
   const controls = useRun(spec, { onFinished: props.onRunFinished, onLost: props.onRunLost, onError: props.onRunFailed })
   const runState = run === null ? null : controls.state
@@ -84,9 +98,13 @@ export function PlanRunView(props: PlanRunViewProps) {
   const [detail, setDetail] = useState<{ run: ApplyStart | null; openedKey: string | null }>({ run, openedKey: null })
   if (detail.run !== run) setDetail({ run, openedKey: null })
   const setOpenedKey = (openedKey: string | null) => setDetail({ run, openedKey })
-  const [groups, setGroups] = useState({ itemKeys: '', expanded: new Set<string>() })
   const itemKeys = items.map((item) => item.key).join('\n')
-  if (groups.itemKeys !== itemKeys) setGroups({ itemKeys, expanded: defaultExpanded(items) })
+  const groups = viewState.groups.itemKeys === itemKeys ? viewState.groups : { itemKeys, expanded: defaultExpanded(items) }
+  const setGroups = (next: PlanGroups) => onViewStateChange({ groups: next })
+  // the parent's state cannot be set while this view renders
+  useLayoutEffect(() => {
+    if (groups !== viewState.groups) setGroups(groups)
+  })
 
   const { confirming, setConfirming } = usePlanConfirmation(props.items)
   const page = useRef<HTMLDivElement>(null)
@@ -117,7 +135,8 @@ export function PlanRunView(props: PlanRunViewProps) {
   const videoKeys = new Set(items.filter(isVideoItem).map((item) => item.key))
   const shownVideos = rows.filter((row) => row.depth === 0).flatMap((row) => row.leafKeys).filter((key) => videoKeys.has(key)).length
   const isNarrowed = filter !== 'all' || search.query.trim() !== ''
-  const canStart = items.some((item) => canExclude(item) && selected.has(item.key))
+  // a library plan may hold only files shared by a show, which count as no video
+  const canStart = slot === 'inbox' ? counts.taken > 0 : items.some((item) => canExclude(item) && selected.has(item.key))
   // the server drops the plan when the run ends, and its details with it
   const opensDetails = runState === null || runState.outcome === null
   const opened = opensDetails ? items.find((item) => item.key === detail.openedKey) : undefined
@@ -262,9 +281,9 @@ export function PlanRunView(props: PlanRunViewProps) {
   )
 }
 
-/** The search and filter over a plan or run; they start anew whenever `owner` changes. */
-export function usePlanSearch(owner: unknown): [PlanSearch, (search: PlanSearch) => void] {
-  const [state, setState] = useState({ owner, search: NO_SEARCH })
-  if (state.owner !== owner) setState({ owner, search: NO_SEARCH })
-  return [state.search, (search) => setState({ owner, search })]
+/** The search, filter and open groups over a plan or run; search and filter start anew whenever `owner` changes. */
+export function usePlanViewState(owner: unknown): [PlanViewState, (change: Partial<PlanViewState>) => void] {
+  const [state, setState] = useState({ owner, search: NO_SEARCH, groups: NO_GROUPS })
+  if (state.owner !== owner) setState({ ...state, owner, search: NO_SEARCH })
+  return [state, (change) => setState((current) => ({ ...current, ...change }))]
 }

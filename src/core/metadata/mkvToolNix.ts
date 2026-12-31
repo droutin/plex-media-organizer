@@ -47,11 +47,7 @@ export function isMkvToolNixAvailable(paths: MkvToolNixPaths): boolean {
   return existsSync(paths.mkvpropedit) && existsSync(paths.mkvmerge)
 }
 
-export function attachmentNamesFromIdentify(json: string): string[] {
-  return attachmentsFromIdentify(json).map((attachment) => attachment.file_name)
-}
-
-function attachmentsFromIdentify(json: string) {
+export function attachmentsFromIdentify(json: string) {
   return IdentifySchema.parse(JSON.parse(json)).attachments
 }
 
@@ -88,7 +84,7 @@ function diagnosticLine(result: ProcessResult): string {
   return lines.find((line) => DIAGNOSTIC_LINE_PATTERN.test(line)) ?? lines[lines.length - 1] ?? ''
 }
 
-// mkvpropedit and mkvmerge share exit codes: 0 = success, 1 = success with warnings, 2 = error
+// mkvpropedit, mkvmerge and mkvextract share exit codes: 0 = success, 1 = success with warnings, 2 = error
 function toolOutcome(tool: 'mkvpropedit' | 'mkvmerge' | 'mkvextract', result: ProcessResult): MkvToolOutcome {
   if (result.exitCode === MKVTOOL_SUCCESS) return { ok: true, warning: '' }
   if (result.exitCode === MKVTOOL_WARNING) {

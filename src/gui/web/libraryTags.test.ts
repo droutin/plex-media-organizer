@@ -29,6 +29,10 @@ describe('tags of a show', () => {
     expect(view.status).toBeNull()
   })
 
+  test('counts tags only among the videos that can hold them', () => {
+    expect(groupTagsSummary([tags(['Rok', '2022']), { kind: 'unsupported' }])).toBe('1 z 1 videa')
+  })
+
   test('says how far the reading is', () => {
     expect(groupTagsSummary([tags(), { kind: 'reading' }, { kind: 'reading' }])).toBe('Číta sa, 1 z 3 videí')
   })

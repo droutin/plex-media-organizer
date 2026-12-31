@@ -28,6 +28,28 @@ export type WindowsPropertyValues = Partial<Record<WindowsPropertyName, WindowsP
 
 export const WINDOWS_RATING_BY_STARS: Record<RatingStars, number> = { 1: 1, 2: 25, 3: 50, 4: 75, 5: 99 }
 
+/** The fields an MP4 holds as Windows properties. */
+export type Mp4Field = Exclude<keyof ExplorerFields, 'releaseDate' | 'season' | 'episode'>
+
+export const MP4_PROPERTY_BY_FIELD: Record<Mp4Field, WindowsPropertyName> = {
+  title: 'System.Title',
+  subtitle: 'System.Media.SubTitle',
+  comment: 'System.Comment',
+  year: 'System.Media.Year',
+  genre: 'System.Music.Genre',
+  directors: 'System.Video.Director',
+  writers: 'System.Media.Writer',
+  producers: 'System.Media.Producer',
+  publisher: 'System.Media.Publisher',
+  artists: 'System.Music.Artist',
+  composers: 'System.Music.Composer',
+  parentalRating: 'System.ParentalRating',
+  ratingStars: 'System.Rating',
+  keywords: 'System.Keywords',
+  authorUrl: 'System.Media.AuthorUrl',
+  promotionUrl: 'System.Media.PromotionUrl',
+}
+
 const CONTENT_DISTRIBUTOR = 'TMDb'
 // the MP4 handler silently drops a multi-value artist vector; a single joined string is stored
 const ARTIST_SEPARATOR = '; '
@@ -40,22 +62,22 @@ export function mp4PropertyValues(fields: ExplorerFields): WindowsPropertyValues
   const setList = (name: WindowsPropertyName, list: string[]) => {
     if (list.length > 0) values[name] = list
   }
-  setText('System.Title', fields.title)
-  setText('System.Media.SubTitle', fields.subtitle)
-  setText('System.Comment', fields.comment)
-  if (fields.year !== null) values['System.Media.Year'] = fields.year
-  setText('System.Music.Genre', fields.genre)
-  setList('System.Video.Director', fields.directors)
-  setList('System.Media.Writer', fields.writers)
-  setList('System.Media.Producer', fields.producers)
-  setText('System.Media.Publisher', fields.publisher)
-  setText('System.Music.Artist', fields.artists.join(ARTIST_SEPARATOR))
-  setList('System.Music.Composer', fields.composers)
-  setText('System.ParentalRating', fields.parentalRating)
-  if (fields.ratingStars !== null) values['System.Rating'] = WINDOWS_RATING_BY_STARS[fields.ratingStars]
-  setList('System.Keywords', fields.keywords)
-  setText('System.Media.AuthorUrl', fields.authorUrl)
-  setText('System.Media.PromotionUrl', fields.promotionUrl)
+  setText(MP4_PROPERTY_BY_FIELD.title, fields.title)
+  setText(MP4_PROPERTY_BY_FIELD.subtitle, fields.subtitle)
+  setText(MP4_PROPERTY_BY_FIELD.comment, fields.comment)
+  if (fields.year !== null) values[MP4_PROPERTY_BY_FIELD.year] = fields.year
+  setText(MP4_PROPERTY_BY_FIELD.genre, fields.genre)
+  setList(MP4_PROPERTY_BY_FIELD.directors, fields.directors)
+  setList(MP4_PROPERTY_BY_FIELD.writers, fields.writers)
+  setList(MP4_PROPERTY_BY_FIELD.producers, fields.producers)
+  setText(MP4_PROPERTY_BY_FIELD.publisher, fields.publisher)
+  setText(MP4_PROPERTY_BY_FIELD.artists, fields.artists.join(ARTIST_SEPARATOR))
+  setList(MP4_PROPERTY_BY_FIELD.composers, fields.composers)
+  setText(MP4_PROPERTY_BY_FIELD.parentalRating, fields.parentalRating)
+  if (fields.ratingStars !== null) values[MP4_PROPERTY_BY_FIELD.ratingStars] = WINDOWS_RATING_BY_STARS[fields.ratingStars]
+  setList(MP4_PROPERTY_BY_FIELD.keywords, fields.keywords)
+  setText(MP4_PROPERTY_BY_FIELD.authorUrl, fields.authorUrl)
+  setText(MP4_PROPERTY_BY_FIELD.promotionUrl, fields.promotionUrl)
   values['System.Media.ContentDistributor'] = CONTENT_DISTRIBUTOR
   return values
 }

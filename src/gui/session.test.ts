@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test'
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
@@ -1268,6 +1268,38 @@ describe('library video reads', () => {
     await expect(target.videoTags(movie())).rejects.toMatchObject({ code: 'busy' })
     expect(await hanging).toMatchObject({ code: 'busy' })
     await running
+  })
+
+  /** A reader whose tag reads never end, like a helper program Windows cannot end. */
+  const stuckReader = (): VideoReader => ({
+    ...hangingReader(),
+    tags: () => new Promise(() => undefined),
+    close: () => new Promise(() => undefined),
+  })
+
+  test('a run fails before it writes when a read cannot be stopped, and quitting still ends', async () => {
+    const target = await scanned(stuckReader())
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+    void target.videoTags(movie())
+    await setTimeout(50)
+    const before = await readdir(join(dir, 'inbox'))
+    const events: ApplyEvent[] = []
+
+    jest.useFakeTimers()
+    try {
+      const running = target.apply('inbox', [], (event) => events.push(event))
+      jest.advanceTimersByTime(10_000)
+      await running
+      const quitting = target.requestQuit()
+      jest.advanceTimersByTime(10_000)
+      await quitting
+    } finally {
+      jest.useRealTimers()
+    }
+
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'internal', message: 'Video sa ešte číta a čítanie sa nedá zastaviť. Beh sa nezačal.' })
+    expect(await readdir(join(dir, 'inbox'))).toEqual(before)
+    expect(target.status().activeRun).toBeNull()
   })
 
   test('quitting ends a hanging read', async () => {

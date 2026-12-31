@@ -98,6 +98,9 @@ type Run =
 
 const PLAN_SLOTS: readonly PlanSlot[] = ['inbox', 'library']
 
+// a starting guess: a killed helper program ends at once, so this long means Windows cannot end it
+const STOP_READS_LIMIT_MS = 10_000
+
 /** Content type by the extensions the library image endpoint may serve. */
 const IMAGE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
   ['.jpg', 'image/jpeg'],
@@ -588,15 +591,31 @@ export class GuiSession {
     }
   }
 
+  /** Rejects when a read is still going on after {@link STOP_READS_LIMIT_MS}. */
   private async stopReads(): Promise<void> {
     const reads = [...this.reads]
     for (const { abort } of reads) abort.abort(readStopped())
-    // the reader of each one gets its own rejection
-    await Promise.allSettled(reads.map((entry) => entry.done))
+    const limit = Promise.withResolvers<never>()
+    const timer = setTimeout(
+      () => limit.reject(new Error('Video sa ešte číta a čítanie sa nedá zastaviť. Beh sa nezačal.')),
+      STOP_READS_LIMIT_MS,
+    )
+    try {
+      // the reader of each one gets its own rejection
+      await Promise.race([Promise.allSettled(reads.map((entry) => entry.done)), limit.promise])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   private async endSession(): Promise<void> {
-    const readsStopped = this.stopReads()
+    const readsStopped = this.stopReads().then(
+      () => true,
+      (error: unknown) => {
+        console.warn(error)
+        return false
+      },
+    )
     switch (this.run.kind) {
       case 'planning':
       case 'applying':
@@ -608,8 +627,8 @@ export class GuiSession {
         break
     }
     await this.whenIdle()
-    await readsStopped
-    await this.videoReader.close().catch((error: unknown) => console.warn(error))
+    // close() waits for the read in progress, so it would never end behind one that cannot be stopped
+    if (await readsStopped) await this.videoReader.close().catch((error: unknown) => console.warn(error))
     for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
   }
 

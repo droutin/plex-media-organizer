@@ -58,6 +58,15 @@ describe('tag queue', () => {
     expect(changes).toBe(3)
   })
 
+  test('tries a failed read again once someone asks anew', async () => {
+    const { queue, reads, asked } = setup()
+    const stop = queue.subscribe(['a'], () => {})
+    await reads[0]!.answer(new Error('locked'))
+    stop()
+    queue.subscribe(['a'], () => {})
+    expect(asked()).toEqual(['a', 'a'])
+  })
+
   test('reads a forgotten video again', async () => {
     const { queue, reads, asked } = setup()
     queue.subscribe(['a'], () => {})

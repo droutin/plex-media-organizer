@@ -28,6 +28,7 @@ import {
   undoHint,
   unfinishedRunText,
   failedRows,
+  leftOutSentence,
   isItemExcluded,
   unselectedKeys,
   outcomeSentence,
@@ -429,4 +430,8 @@ describe('library texts', () => {
   ])('warns about the missing images', (images, text) => {
     expect(missingImagesSentence(images)).toBe(text)
   })
+})
+
+test('a video left out of a library plan is not said to stay in the source folder', () => {
+  expect(leftOutSentence('video', 'library')).toBe('Vynechané z behu. Do videa sa nič nezapíše.')
 })

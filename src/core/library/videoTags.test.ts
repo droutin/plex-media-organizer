@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,8 +53,34 @@ describe('matroskaVideoTags', () => {
   })
 
   test('reports no tags for a file with only technical ones', () => {
-    expect(matroskaVideoTags(tags(TRACK_TAG, tag('', simple('ENCODER', 'libebml'))), false)).toEqual({ fields: [], other: [] })
+    const remuxed = tag('', simple('ENCODER', 'libebml'), simple('MAJOR_BRAND', 'isom'), simple('MINOR_VERSION', '512'), simple('COMPATIBLE_BRANDS', 'isomiso2'))
+    expect(matroskaVideoTags(tags(TRACK_TAG, remuxed), false)).toEqual({ fields: [], other: [] })
     expect(matroskaVideoTags('', false)).toEqual({ fields: [], other: [] })
+  })
+})
+
+describe('video reader without the helper programs', () => {
+  const reader = createVideoReader()
+  const signal = new AbortController().signal
+  const missing = mkvToolNixPaths('C:\\nowhere')
+  // any existing file passes the presence check; no process starts under an aborted signal
+  const present = { mkvpropedit: process.execPath, mkvmerge: process.execPath, mkvextract: process.execPath }
+
+  test('reports a container it cannot read as unsupported', async () => {
+    expect(await reader.tags(missing, 'movie.avi', false, signal)).toEqual({ kind: 'unsupported' })
+  })
+
+  test('reports missing MKVToolNix for an MKV', async () => {
+    expect(await reader.tags(missing, 'movie.mkv', false, signal)).toEqual({ kind: 'toolMissing' })
+  })
+
+  test('says that a read which ran out of time took too long', async () => {
+    const timeout = spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new DOMException('timed out', 'TimeoutError')))
+    try {
+      expect(await reader.tags(present, 'movie.mkv', false, signal)).toEqual({ kind: 'failed', reason: 'Čítanie trvalo príliš dlho.' })
+    } finally {
+      timeout.mockRestore()
+    }
   })
 })
 

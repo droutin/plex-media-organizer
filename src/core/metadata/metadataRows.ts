@@ -11,6 +11,7 @@ import {
   showArtworkTargets,
   type ArtworkTarget,
 } from './artwork.ts'
+import { MATROSKA_EXTENSIONS, MP4_EXTENSIONS } from './containers.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { buildEpisodeNfo, buildMovieNfo, buildTvShowNfo, TVSHOW_NFO_FILE } from './kodiNfo.ts'
 import { buildMatroskaTagsXml } from './matroskaTags.ts'
@@ -58,8 +59,6 @@ interface ArtworkFolder {
   seasons: number[]
 }
 
-const MATROSKA_EXTENSIONS: ReadonlySet<string> = new Set(['.mkv'])
-export const MP4_EXTENSIONS: ReadonlySet<string> = new Set(['.mp4', '.m4v'])
 const BYTES_PER_GIGABYTE = 1024 ** 3
 const OVERWRITE_ALL_REASON = 'Prepíše sa (pôvodný ide do zálohy).'
 

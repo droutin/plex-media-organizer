@@ -163,7 +163,7 @@ export const CONFIG_FIELDS: readonly ConfigField[] = [
     kind: 'text',
     key: 'mkvToolNixPath',
     label: 'Priečinok MKVToolNix',
-    hint: 'Musí obsahovať mkvpropedit.exe a mkvmerge.exe.',
+    hint: 'Musí obsahovať mkvpropedit.exe a mkvmerge.exe, na čítanie tagov a obalu aj mkvextract.exe.',
   },
   {
     section: 'TMDb a metadáta',

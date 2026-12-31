@@ -19,6 +19,7 @@ export interface TagQueue {
   forget(videos?: readonly string[]): void
 }
 
+// a starting guess: 3 fill a show faster than one by one and start only a few helper programs at once
 const MAX_READS = 3
 const READING: TagReading = { kind: 'reading' }
 const BUSY: TagReading = { kind: 'busy' }
@@ -76,7 +77,9 @@ export function createTagQueue(read: (video: string, signal: AbortSignal) => Pro
           if (subscribed === undefined || subscribed.size > 0) continue
           listeners.delete(video)
           stop(video)
-          if (readings.get(video) === BUSY) readings.delete(video)
+          // the next subscription tries what did not succeed again
+          const reading = readings.get(video)
+          if (reading === BUSY || reading?.kind === 'failed') readings.delete(video)
         }
         pump()
       }

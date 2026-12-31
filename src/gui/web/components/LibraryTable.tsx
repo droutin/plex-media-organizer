@@ -15,8 +15,6 @@ export interface LibraryRowsProps {
   /** Paths of the selected videos. */
   selected: ReadonlySet<string>
   onSelectedChange: (next: Set<string>) => void
-  /** A run is on: the boxes show the selection and cannot change it. */
-  selectionLocked: boolean
   /** Id of the row the side panel shows. */
   activeId: string | null
   onOpen: (id: string) => void
@@ -40,7 +38,7 @@ export interface LibraryRowHandlers {
 }
 
 export function LibraryTable(props: LibraryTableProps) {
-  const { rows, selected, onSelectedChange, selectionLocked, activeId, label, onReset, loadImage } = props
+  const { rows, selected, onSelectedChange, activeId, label, onReset, loadImage } = props
   const { keys, handlers } = useLibraryRows(props, rows, 1)
   // the title rows hold every shown video, those of closed rows too
   const shown = treeNode('', label, rows.filter((row) => row.depth === 0).flatMap((row) => row.leafKeys))
@@ -54,7 +52,7 @@ export function LibraryTable(props: LibraryTableProps) {
           <Checkbox
             state={nodeState(shown, selected)}
             label="Vybrať všetko"
-            disabled={selectionLocked || rows.length === 0}
+            disabled={rows.length === 0}
             onToggle={() => onSelectedChange(toggleNode(shown, selected))}
           />
         </span>
@@ -70,7 +68,6 @@ export function LibraryTable(props: LibraryTableProps) {
           isOpen={isOpenAt(rows, index)}
           hasArrows={hasArrows}
           check={nodeState(treeNode(row.id, row.label, row.leafKeys), selected)}
-          isLocked={selectionLocked}
           isActive={row.id === activeId}
           isTabbable={row.id === keys.tabbableId}
           handlers={handlers}
@@ -104,9 +101,7 @@ export function useLibraryRows(
     items,
     columns,
     onToggleExpanded: toggleExpanded,
-    onToggleSelected: (id) => {
-      if (!latest.current.selectionLocked) toggleSelected(id)
-    },
+    onToggleSelected: toggleSelected,
     onOpen: open,
   })
 
@@ -152,14 +147,13 @@ interface RowProps {
   isOpen: boolean
   hasArrows: boolean
   check: ReturnType<typeof nodeState>
-  isLocked: boolean
   isActive: boolean
   isTabbable: boolean
   handlers: LibraryRowHandlers
   loadImage: (path: string) => Promise<string>
 }
 
-const Row = memo(function Row({ row, isOpen, hasArrows, check, isLocked, isActive, isTabbable, handlers, loadImage }: RowProps) {
+const Row = memo(function Row({ row, isOpen, hasArrows, check, isActive, isTabbable, handlers, loadImage }: RowProps) {
   const isTitle = row.depth === 0
   const look = isTitle ? ' plan-row-title' : row.kind === 'season' ? ' plan-row-season' : ''
   return (
@@ -179,7 +173,7 @@ const Row = memo(function Row({ row, isOpen, hasArrows, check, isLocked, isActiv
         <Checkbox
           state={check}
           label={`Vybrať ${row.label}`}
-          disabled={isLocked}
+          disabled={row.leafKeys.length === 0}
           tabIndex={-1}
           onToggle={() => handlers.toggleSelected(row.id)}
         />
@@ -211,7 +205,7 @@ const Row = memo(function Row({ row, isOpen, hasArrows, check, isLocked, isActiv
       <span role="gridcell" className="library-count">
         {row.videosText}
       </span>
-      <span role="gridcell">
+      <span role="gridcell" className="library-nfo">
         {row.nfo !== null && <StatusBadge status={row.nfo.status} reason={row.nfo.note ?? undefined} />}
       </span>
       <span role="gridcell" className="library-count">

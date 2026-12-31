@@ -1,10 +1,15 @@
 /* Filmy a Seriály */
 
 /* Rows and cards outside the view are not rendered; the intrinsic size keeps the scrollbar steady. */
-.library-table .library-row {
-  grid-template-columns: 24px minmax(0, 1fr) 72px 120px 56px;
+.library-table .library-row,
+.library-table .plan-head {
+  /* the narrower widths keep room for the name beside the open panel */
+  grid-template-columns: 24px minmax(0, 1fr) clamp(84px, 16%, 96px) clamp(120px, 20%, 128px) 56px;
   column-gap: 8px;
   min-width: 0;
+}
+
+.library-table .library-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 32px;
 }
@@ -13,18 +18,17 @@
   contain-intrinsic-size: auto 44px;
 }
 
-.library-table .plan-head {
-  grid-template-columns: 24px minmax(0, 1fr) 72px 120px 56px;
-  column-gap: 8px;
-  min-width: 0;
-}
-
 .library-table .library-row[aria-level='2'] .plan-name {
   padding-left: 32px;
 }
 
 .library-table .library-row[aria-level='3'] .plan-name {
   padding-left: 64px;
+}
+
+/* The badge's baseline is its icon's bottom edge, which would lift it above the text of the other cells. */
+.library-nfo {
+  display: flex;
 }
 
 /* Scan warnings and the plan of the other page; many warnings scroll, so the table keeps its height. */

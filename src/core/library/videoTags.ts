@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { errorMessage } from '../errors.ts'
 import { labelledFields, ratingText, type ExplorerFieldEntry, type ExplorerFields } from '../metadata/explorerFields.ts'
-import { MP4_EXTENSIONS } from '../metadata/metadataRows.ts'
+import { MATROSKA_EXTENSIONS, MP4_EXTENSIONS } from '../metadata/containers.ts'
 import { extractAttachment, extractTagsXml, listAttachments, type MkvToolNixPaths } from '../metadata/mkvToolNix.ts'
 import {
+  MP4_PROPERTY_BY_FIELD,
   openWindowsPropertySession,
   WINDOWS_RATING_BY_STARS,
+  type Mp4Field,
   type WindowsPropertyName,
   type WindowsPropertySession,
 } from '../metadata/windowsPropertyStore.ts'
@@ -24,6 +26,7 @@ export type VideoTags =
       hasCover: boolean
     }
   | { kind: 'toolMissing' }
+  | { kind: 'unsupported' }
   | { kind: 'failed'; reason: string }
 
 /** The cover image stored inside a video. */
@@ -41,8 +44,6 @@ export interface VideoReader {
 
 type FieldValues = Partial<Record<keyof ExplorerFields, string>>
 
-type Mp4Field = Exclude<keyof ExplorerFields, 'releaseDate' | 'season' | 'episode'>
-
 interface SimpleTag {
   level: number
   name: string
@@ -57,7 +58,8 @@ const DEFAULT_TARGET_LEVEL = 50
 const SEASON_TARGET_LEVEL = 60
 const SHOW_TARGET_LEVEL = 70
 const VALUE_SEPARATOR = '; '
-const TECHNICAL_TAG_PATTERN = /^(ENCODER|DURATION|_STATISTICS_.*)$/
+// the brands are what ffmpeg copies over when it remuxes an MP4
+const TECHNICAL_TAG_PATTERN = /^(ENCODER|DURATION|MAJOR_BRAND|MINOR_VERSION|COMPATIBLE_BRANDS|_STATISTICS_.*)$/
 const COVER_NAME_PATTERN = /^cover\.(jpe?g|png)$/i
 
 // The names matroskaTags writes on the video's own level.
@@ -79,25 +81,6 @@ const MATROSKA_FIELDS: ReadonlyMap<string, keyof ExplorerFields> = new Map([
   ['URL', 'authorUrl'],
   ['PART_NUMBER', 'episode'],
 ])
-
-const MP4_PROPERTIES: Record<Mp4Field, WindowsPropertyName> = {
-  title: 'System.Title',
-  subtitle: 'System.Media.SubTitle',
-  comment: 'System.Comment',
-  year: 'System.Media.Year',
-  genre: 'System.Music.Genre',
-  directors: 'System.Video.Director',
-  writers: 'System.Media.Writer',
-  producers: 'System.Media.Producer',
-  publisher: 'System.Media.Publisher',
-  artists: 'System.Music.Artist',
-  composers: 'System.Music.Composer',
-  parentalRating: 'System.ParentalRating',
-  ratingStars: 'System.Rating',
-  keywords: 'System.Keywords',
-  authorUrl: 'System.Media.AuthorUrl',
-  promotionUrl: 'System.Media.PromotionUrl',
-}
 
 export function createVideoReader(): VideoReader {
   let session: { opened: Promise<WindowsPropertySession>; directory: string } | null = null
@@ -125,7 +108,7 @@ export function createVideoReader(): VideoReader {
       session = { directory, opened: openWindowsPropertySession(directory) }
     }
     try {
-      const values = await (await session.opened).read(videoPath, Object.values(MP4_PROPERTIES), withTimeLimit(signal))
+      const values = await (await session.opened).read(videoPath, Object.values(MP4_PROPERTY_BY_FIELD), withTimeLimit(signal))
       idleTimer = setTimeout(() => {
         queue = queue.then(closeSession).catch((error: unknown) => console.warn(error))
       }, MP4_SESSION_IDLE_MS)
@@ -154,7 +137,7 @@ export function createVideoReader(): VideoReader {
       const extension = extname(videoPath).toLowerCase()
       try {
         if (MP4_EXTENSIONS.has(extension)) return await mp4Tags(videoPath, isEpisode, signal)
-        if (extension !== '.mkv') return { kind: 'failed', reason: 'Tagy sa dajú čítať iba z MKV a MP4.' }
+        if (!MATROSKA_EXTENSIONS.has(extension)) return { kind: 'unsupported' }
         if (!canExtract(tools)) return { kind: 'toolMissing' }
         const limited = withTimeLimit(signal)
         const xml = await extractTagsXml(tools, videoPath, limited)
@@ -173,7 +156,7 @@ export function createVideoReader(): VideoReader {
     },
 
     async cover(tools, videoPath, signal) {
-      if (extname(videoPath).toLowerCase() !== '.mkv' || !canExtract(tools)) return null
+      if (!MATROSKA_EXTENSIONS.has(extname(videoPath).toLowerCase()) || !canExtract(tools)) return null
       const limited = withTimeLimit(signal)
       const attachment = (await listAttachments(tools, videoPath, limited)).find((candidate) =>
         COVER_NAME_PATTERN.test(candidate.file_name),
@@ -274,15 +257,15 @@ function addValue<Key>(map: Map<Key, Set<string>>, key: Key, value: string): voi
 
 function mp4FieldValues(properties: Partial<Record<WindowsPropertyName, string>>): FieldValues {
   const values: FieldValues = {}
-  for (const key of Object.keys(MP4_PROPERTIES).filter(isMp4Field)) {
-    const value = properties[MP4_PROPERTIES[key]]
+  for (const key of Object.keys(MP4_PROPERTY_BY_FIELD).filter(isMp4Field)) {
+    const value = properties[MP4_PROPERTY_BY_FIELD[key]]
     if (value !== undefined) values[key] = key === 'ratingStars' ? ratingText(String(starsOf(Number(value)))) : value
   }
   return values
 }
 
 function isMp4Field(key: string): key is Mp4Field {
-  return Object.hasOwn(MP4_PROPERTIES, key)
+  return Object.hasOwn(MP4_PROPERTY_BY_FIELD, key)
 }
 
 // Windows rates 1 to 99; other programs store values between the ones plexmo writes

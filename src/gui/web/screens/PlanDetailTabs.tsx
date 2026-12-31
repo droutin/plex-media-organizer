@@ -12,7 +12,7 @@ import { ImageCard, Line, Lines, NfoDiff, PanelFrame, TagTable, usePanelClose } 
 import { Poster } from '../components/PlanTable.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Tabs } from '../components/Tabs.tsx'
-import { canExclude, episodeSubtitle, fileName } from '../runText.ts'
+import { canExclude, episodeSubtitle, fileName, leftOutSentence } from '../runText.ts'
 
 export interface PlanDetailTabsProps {
   slot: PlanSlot
@@ -85,7 +85,7 @@ export function PlanDetailTabs(props: PlanDetailTabsProps) {
           className="panel-part"
           {...(hasTabs ? { role: 'tabpanel', id: `${idBase}-panel-${active}`, 'aria-labelledby': `${idBase}-tab-${active}` } : {})}
         >
-          {isConflict ? <Conflict detail={detail} /> : tabContent(active, { item, detail, isLeftOut, excludedKeys })}
+          {isConflict ? <Conflict detail={detail} /> : tabContent(active, { slot, item, detail, isLeftOut, excludedKeys })}
         </div>
       )}
     </PanelFrame>
@@ -137,17 +137,13 @@ function Conflict({ detail }: { detail: PlanItemDetail }) {
   )
 }
 
-type ContentProps = Pick<PlanDetailTabsProps, 'item' | 'isLeftOut' | 'excludedKeys'> & { detail: PlanItemDetail }
+type ContentProps = Pick<PlanDetailTabsProps, 'slot' | 'item' | 'isLeftOut' | 'excludedKeys'> & { detail: PlanItemDetail }
 
-function Overview({ item, detail, isLeftOut, excludedKeys }: ContentProps) {
+function Overview({ slot, item, detail, isLeftOut, excludedKeys }: ContentProps) {
   if (isLeftOut) {
     return (
       <>
-        <Notice tone="info">
-          {item.kind === 'video'
-            ? 'Vynechané z behu. Video ostane v zdrojovom priečinku a nič sa doň nezapíše.'
-            : 'Vynechané z behu. Kroky tejto položky sa nespravia.'}
-        </Notice>
+        <Notice tone="info">{leftOutSentence(item.kind, slot)}</Notice>
         <Lines label="Súbor">
           <Line kind="same" text={detail.name.from} />
         </Lines>

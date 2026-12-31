@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { fixturePath } from './fixtures/fixtures.ts'
 import {
   openWindowsPropertySession,
@@ -63,6 +64,21 @@ describe.skipIf(process.platform !== 'win32')('Windows Property System session',
     await copyFile(fixturePath('clip.mp4'), clip)
     await session.write(clip, { 'System.Title': 'Still alive' })
     expect(await session.read(clip, ['System.Title'])).toEqual({ 'System.Title': 'Still alive' })
+  }, POWERSHELL_TIMEOUT_MS)
+
+  test('ends the PowerShell process and rejects with the reason when a read is aborted', async () => {
+    const own = await openWindowsPropertySession(dir)
+    const abort = new AbortController()
+    const reason = new Error('stopped')
+    const read = own.read(join(dir, 'clip.mp4'), ['System.Title'], abort.signal)
+    // long enough for the read to be sent, much shorter than a PowerShell start
+    await setTimeout(100)
+
+    abort.abort(reason)
+
+    // the rejection comes only after the process has exited
+    await expect(read).rejects.toBe(reason)
+    await expect(own.read(join(dir, 'clip.mp4'), ['System.Title'])).rejects.toThrow('PowerShell session je ukončená.')
   }, POWERSHELL_TIMEOUT_MS)
 
   test('omits properties the file does not have', async () => {

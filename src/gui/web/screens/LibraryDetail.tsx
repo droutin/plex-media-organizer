@@ -41,6 +41,8 @@ const KIND_NOUNS: Record<LibraryKind, string> = {
   episode: 'Epizóda',
 }
 
+const NO_MAIN_VIDEO = 'V priečinku nie je hlavné video filmu.'
+
 /** The panel beside the library. It stays while another row is opened, and so does the chosen tab. */
 export function LibraryDetail({ id, info, tags, onClose, onError }: LibraryDetailProps) {
   const [tab, setTab] = useState<TabId>('overview')
@@ -74,8 +76,9 @@ function TabContent({ tab, info, tags, onError }: Pick<LibraryDetailProps, 'info
     case 'images':
       return <ImagesTab info={info} tags={tags} readings={readings} loadImage={loadImage} onError={onError} />
     case 'nfo':
-      // only a season has no nfo, and it has no panel
-      return info.nfo && <NfoTab kind={info.kind} nfo={info.nfo} onError={onError} />
+      // a season has no panel, so only a movie with no main video has no nfo here
+      if (info.nfo === null) return <p className="muted">{NO_MAIN_VIDEO}</p>
+      return <NfoTab kind={info.kind} nfo={info.nfo} onError={onError} />
   }
 }
 
@@ -85,6 +88,10 @@ interface ContentProps {
 }
 
 type LoadImage = (path: string) => Promise<string>
+
+function lacksMainVideo({ kind, videos }: LibraryInfo): boolean {
+  return kind === 'movie' && videos.length === 0
+}
 
 function Overview({ info, readings, loadImage }: ContentProps & { loadImage: LoadImage }) {
   const [first] = readings
@@ -122,6 +129,7 @@ function Overview({ info, readings, loadImage }: ContentProps & { loadImage: Loa
           )}
         </dl>
       </div>
+      {lacksMainVideo(info) && <p className="muted">{NO_MAIN_VIDEO}</p>}
       {info.missing.length > 0 && (
         <section>
           <h3>Čo chýba</h3>
@@ -176,7 +184,7 @@ function MissingFiles({ label, files }: { label: string; files: LibraryInfo['mis
 
 function TagsTab({ info, readings }: ContentProps) {
   const [first] = readings
-  if (first === undefined) return <p className="muted">Nie je tu žiadne video.</p>
+  if (first === undefined) return <p className="muted">{lacksMainVideo(info) ? NO_MAIN_VIDEO : 'Nie je tu žiadne video.'}</p>
   if (info.file === null) {
     const { note, fields, other, status } = groupTagsView(readings, info.kind === 'show' ? 'show' : 'movie')
     return (
@@ -261,7 +269,7 @@ function ImagesTab({
     <>
       {warning !== '' && <Notice tone="warning">{warning}</Notice>}
       {info.images.length === 0 && cover === null ? (
-        <p className="muted">Pre toto video sa neočakáva žiadny obrázok.</p>
+        <p className="muted">{lacksMainVideo(info) ? NO_MAIN_VIDEO : 'Pre toto video sa neočakáva žiadny obrázok.'}</p>
       ) : (
         <ul className="panel-images library-images">
           {info.kind === 'movie' || info.kind === 'version' ? [narrow, wide] : [wide, narrow]}
@@ -336,7 +344,7 @@ function NfoTab({ kind, nfo, onError }: { kind: LibraryKind; nfo: LibraryNfo; on
       <>
         <Notice tone="warning">{KIND_NOUNS[kind]} nemá NFO. Vytvorí ho Doplniť chýbajúce.</Notice>
         <Lines label="Súbor">
-          <Line kind="added" text={nfo.path} />
+          <Line kind="added" text={fileName(nfo.path)} />
         </Lines>
       </>
     )
@@ -347,7 +355,7 @@ function NfoTab({ kind, nfo, onError }: { kind: LibraryKind; nfo: LibraryNfo; on
         <StatusBadge status={nfo.status} /> <span className="muted small">{nfo.note}</span>
       </p>
       <Lines label="Súbor">
-        <Line kind="same" text={nfo.path} />
+        <Line kind="same" text={fileName(nfo.path)} />
       </Lines>
       <NfoText nfo={nfo} onError={onError} />
       {kind === 'show' && <p className="muted small">Epizódy majú vlastné NFO. Uvidíš ho pri epizóde.</p>}

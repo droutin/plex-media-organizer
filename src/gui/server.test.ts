@@ -8,6 +8,7 @@ import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
 import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
+import type { VideoCover, VideoReader } from '../core/library/videoTags.ts'
 import type { TmdbCache } from '../core/tmdbCache.ts'
 import type { TmdbClient } from '../core/tmdbClient.ts'
 import { TmdbMovieDetailsSchema } from '../core/tmdbSchemas.ts'
@@ -75,8 +76,9 @@ function draft(overrides: Partial<ConfigDraft> = {}): ConfigDraft {
   }
 }
 
-function newSession(client: TmdbClient = fakeTmdbClient(), cache: TmdbCache = fakeTmdbCache()): GuiSession {
+function newSession(client: TmdbClient = fakeTmdbClient(), cache: TmdbCache = fakeTmdbCache(), videoReader?: VideoReader): GuiSession {
   return new GuiSession({
+    videoReader,
     configPath: configPath(),
     planOptions: { client, cache },
     createWriter: () => fakeMetadataWriter(),
@@ -568,13 +570,13 @@ describe('library', () => {
   const stray = () => join(movieFolder(), 'stray.jpg')
   const imageUrl = (path: string) => `/api/library/image?path=${encodeURIComponent(path)}`
 
-  async function handlerWithMovie(cache?: TmdbCache): Promise<(request: Request) => Promise<Response>> {
+  async function handlerWithMovie(cache?: TmdbCache, videoReader?: VideoReader): Promise<(request: Request) => Promise<Response>> {
     await mkdir(movieFolder(), { recursive: true })
     await writeFile(video(), '')
     await writeFile(poster(), 'poster-bytes')
     await writeFile(stray(), 'stray-bytes')
     await saveConfigDraft(configPath(), draft())
-    return handlerFor(newSession(undefined, cache))
+    return handlerFor(newSession(undefined, cache, videoReader))
   }
 
   test('GET /api/library/:tab answers the scan, parsed by the tab schema', async () => {
@@ -614,19 +616,50 @@ describe('library', () => {
     expect(await response.text()).toBe('poster-bytes')
   })
 
-  test('answers the tags, nfo text and missing cover of a scanned video', async () => {
-    const handler = await handlerWithMovie()
+  const coverUrl = (path: string) => `/api/library/cover?video=${encodeURIComponent(path)}`
+  const readerWithCover = (cover: VideoCover | null): VideoReader => ({
+    tags: async () => ({ kind: 'unsupported' }),
+    cover: async () => cover,
+    close: async () => undefined,
+  })
+
+  test('answers 204 for a video without a cover', async () => {
+    const handler = await handlerWithMovie(undefined, readerWithCover(null))
+    await call(handler, '/api/library/movies')
+
+    expect((await call(handler, coverUrl(video()))).status).toBe(204)
+  })
+
+  test('serves the cover of a video with its content type', async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71])
+    const handler = await handlerWithMovie(undefined, readerWithCover({ bytes, contentType: 'image/png' }))
+    await call(handler, '/api/library/movies')
+
+    const response = await call(handler, coverUrl(video()))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('image/png')
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes)
+  })
+
+  test('refuses the cover of a path that is not a scanned video', async () => {
+    const handler = await handlerWithMovie(undefined, readerWithCover(null))
+    await call(handler, '/api/library/movies')
+
+    expect(await errorOf(await call(handler, coverUrl(poster())))).toMatchObject({ code: 'unknown-source' })
+  })
+
+  test('answers the tags and nfo text of a scanned video', async () => {
+    const handler = await handlerWithMovie(undefined, readerWithCover(null))
     await writeFile(video().replace('.mkv', '.nfo'), '<movie/>')
     await call(handler, '/api/library/movies')
 
     const tags = await call(handler, '/api/library/tags', post('/api/library/tags', { video: video() }))
     const nfo = await call(handler, '/api/library/nfo', post('/api/library/nfo', { path: video().replace('.mkv', '.nfo') }))
-    const cover = await call(handler, `/api/library/cover?video=${encodeURIComponent(poster())}`)
 
     expect(tags.status).toBe(200)
     expect(videoTagsSchema.safeParse(await tags.json()).success).toBe(true)
     expect(nfoTextSchema.parse(await nfo.json()).text).toBe('<movie/>')
-    expect(await errorOf(cover)).toMatchObject({ code: 'unknown-source' })
   })
 
   test('GET /api/library/image is not read as a tab', async () => {

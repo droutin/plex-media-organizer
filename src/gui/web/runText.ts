@@ -20,6 +20,17 @@ export function canExclude(item: PlanItem): boolean {
   return item.steps.length > 0
 }
 
+/** What leaving an item out of a run over the plan in `slot` means. */
+export function leftOutSentence(kind: PlanItem['kind'], slot: PlanSlot): string {
+  if (kind !== 'video') return 'Vynechané z behu. Kroky tejto položky sa nespravia.'
+  switch (slot) {
+    case 'inbox':
+      return 'Vynechané z behu. Video ostane v zdrojovom priečinku a nič sa doň nezapíše.'
+    case 'library':
+      return 'Vynechané z behu. Do videa sa nič nezapíše.'
+  }
+}
+
 /** Whether the item counts as a video; folders and shared files do not. */
 export function isVideoItem(item: PlanItem): boolean {
   if (item.kind === 'video' || item.steps.some((step) => step.action === 'MoveUnmatched')) return true

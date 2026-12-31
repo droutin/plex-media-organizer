@@ -11,7 +11,7 @@ export type LibraryGridProps = LibraryRowsProps
 
 /** The titles as posters; rows under a title are not drawn. */
 export function LibraryGrid(props: LibraryGridProps) {
-  const { rows, selected, selectionLocked, activeId, label, onReset, loadImage } = props
+  const { rows, selected, activeId, label, onReset, loadImage } = props
   const titles = rows.filter((row) => row.depth === 0)
   const [columns, setColumns] = useState(1)
   const { keys, handlers } = useLibraryRows(props, titles, columns)
@@ -40,7 +40,6 @@ export function LibraryGrid(props: LibraryGridProps) {
           key={row.id}
           row={row}
           check={nodeState(treeNode(row.id, row.label, row.leafKeys), selected)}
-          isLocked={selectionLocked}
           isActive={row.id === activeId}
           isTabbable={row.id === keys.tabbableId}
           handlers={handlers}
@@ -55,14 +54,13 @@ export function LibraryGrid(props: LibraryGridProps) {
 interface CardProps {
   row: LibraryTableRow
   check: ReturnType<typeof nodeState>
-  isLocked: boolean
   isActive: boolean
   isTabbable: boolean
   handlers: LibraryRowHandlers
   loadImage: (path: string) => Promise<string>
 }
 
-const Card = memo(function Card({ row, check, isLocked, isActive, isTabbable, handlers, loadImage }: CardProps) {
+const Card = memo(function Card({ row, check, isActive, isTabbable, handlers, loadImage }: CardProps) {
   return (
     <div
       className="library-card"
@@ -79,7 +77,7 @@ const Card = memo(function Card({ row, check, isLocked, isActive, isTabbable, ha
         <Checkbox
           state={check}
           label={`Vybrať ${row.label}`}
-          disabled={isLocked}
+          disabled={row.leafKeys.length === 0}
           tabIndex={-1}
           onToggle={() => handlers.toggleSelected(row.id)}
         />
@@ -88,6 +86,7 @@ const Card = memo(function Card({ row, check, isLocked, isActive, isTabbable, ha
         {row.title}
       </span>
       <span className="library-year">{row.year}</span>
+      {row.selectsPart && <span className="library-year">{row.videosText}</span>}
     </div>
   )
 }, isSameByValue)

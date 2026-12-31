@@ -23,7 +23,7 @@ import { useImageCache } from '../useImageCache.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
 import { LibraryDetail } from './LibraryDetail.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
-import { PlanRunView, usePlanSearch } from './PlanRunView.tsx'
+import { PlanRunView, usePlanViewState } from './PlanRunView.tsx'
 import type { ApplyStart } from './RunProgress.tsx'
 
 export interface LibraryScreenProps {
@@ -98,7 +98,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
   const rows = useMemo(() => (view === null ? [] : libraryTable(view, { query, filter, expanded })), [view, query, filter, expanded])
   const ownPlan = libraryPlan?.tab === tab ? libraryPlan : null
   const planItems = ownPlan?.plan.kind === 'ready' ? ownPlan.plan.items : NO_ITEMS
-  const [planSearch, setPlanSearch] = usePlanSearch(run ?? planItems.length > 0)
+  const [planViewState, changePlanViewState] = usePlanViewState(run ?? planItems.length > 0)
 
   if (run !== null || planItems.length > 0) {
     return (
@@ -110,8 +110,8 @@ export function LibraryScreen(props: LibraryScreenProps) {
         items={planItems}
         selected={ownPlan?.plan.kind === 'ready' ? ownPlan.plan.selected : NO_KEYS}
         onSelectedChange={props.onSelectedChange}
-        search={planSearch}
-        onSearchChange={setPlanSearch}
+        viewState={planViewState}
+        onViewStateChange={changePlanViewState}
         run={run}
         confirm={{
           label: (counts) => writeLabel(counts.taken),
@@ -124,7 +124,11 @@ export function LibraryScreen(props: LibraryScreenProps) {
         onRefreshPlan={null}
         onUndo={props.onUndo}
         onRunClosed={props.onRunClosed}
-        onRunFinished={props.onRunFinished}
+        onRunFinished={() => {
+          // titles a filter hides would stay selected and be written again by the next run
+          setSelected(NO_KEYS)
+          props.onRunFinished()
+        }}
         onRunLost={props.onRunLost}
         onRunFailed={props.onRunFailed}
         onError={onError}
@@ -229,7 +233,6 @@ export function LibraryScreen(props: LibraryScreenProps) {
       rows,
       selected,
       onSelectedChange: setSelected,
-      selectionLocked: false,
       activeId: openedId,
       onOpen: setOpenedId,
       label: title,

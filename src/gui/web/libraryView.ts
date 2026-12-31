@@ -1,8 +1,9 @@
 import type { ImageState, MovieNode, NfoState, ShowNode } from '../../core/library/libraryTypes.ts'
+import { MATROSKA_EXTENSIONS, MP4_EXTENSIONS } from '../../core/metadata/containers.ts'
 import type { NfoStatus } from './components/StatusBadge.tsx'
 import { parentIds, searchable } from './planView.ts'
-import { episodeSubtitle, fileName, seasonCountLabel, videoCountLabel } from './runText.ts'
-import { moviesTree, seasonId, showsTree, visibleRows, type TreeNode } from './tree.ts'
+import { episodeSubtitle, fileName, outOfLabel, seasonCountLabel, videoCountLabel } from './runText.ts'
+import { moviesTree, seasonId, seasonLabel, showsTree, SPECIALS_SEASON, visibleRows, type TreeNode } from './tree.ts'
 
 export type LibraryFilter = 'all' | 'missing'
 
@@ -73,6 +74,8 @@ export interface LibraryTableRow {
   year: number | null
   /** Empty for a single video. */
   videosText: string
+  /** A search or filter shows only some videos of the row, and a tick selects just those. */
+  selectsPart: boolean
   nfo: LibraryNfo | null
   imagesText: string
   posterPath: string | null
@@ -117,8 +120,9 @@ export function moviesView(nodes: readonly MovieNode[]): LibraryView {
       ...whole,
       kind: 'movie' as const,
       posterPath: presentPoster(movie.images),
-      images: movie.images.map(folderImage),
-      nfo: { state: main?.nfo ?? { kind: 'missing' as const }, path: main?.nfoPath ?? '' },
+      // a folder with no main video gets nothing written, so it lacks nothing
+      images: movie.images.filter((image) => main !== undefined || image.present).map(folderImage),
+      nfo: main && { state: main.nfo, path: main.nfoPath },
     }
     if (main !== undefined && more.length === 0) {
       infos.set(main.path, info({ ...own, file: fileName(main.path), videos: [main.path] }))
@@ -161,8 +165,8 @@ export function showsView(nodes: readonly ShowNode[]): LibraryView {
         infos.set(episode.videoPath, row)
         return row
       })
-      const label = season.season === 0 ? 'Špeciálne' : `Séria ${season.season}`
-      const noun = season.season === 0 ? 'plagát špeciálov' : `plagát série ${season.season}`
+      const label = seasonLabel(season.season)
+      const noun = season.season === SPECIALS_SEASON ? 'plagát špeciálov' : `plagát série ${season.season}`
       const posters = season.plexPoster === null ? [season.poster] : [season.poster, season.plexPoster]
       const images = posters.map((image) => ({ label, noun, image }))
       seasonImages.push(...images)
@@ -171,7 +175,7 @@ export function showsView(nodes: readonly ShowNode[]): LibraryView {
       return row
     })
     const showImages = show.images.map((image) =>
-      /^poster\./i.test(image.fileName) ? { label: 'Plagát seriálu', noun: 'plagát', image } : folderImage(image),
+      isPoster(image) ? { label: 'Plagát seriálu', noun: 'plagát', image } : folderImage(image),
     )
     const own = info({
       kind: 'show',
@@ -208,6 +212,8 @@ export function libraryTable(view: LibraryView, { query, filter, expanded }: Lib
   return visibleRows(shown, isNarrowed ? parentIds(shown) : expanded).map(({ node, depth }) => {
     const row = view.infos.get(node.id)!
     const isGroup = row.kind === 'season' || row.kind === 'show' || node.children.length > 0
+    const selectsPart = node.leafKeys.length < row.videos.length
+    const videosText = selectsPart ? outOfLabel(node.leafKeys.length, row.videos.length, 'video') : videoCountLabel(row.videos.length)
     return {
       id: node.id,
       kind: row.kind,
@@ -215,9 +221,10 @@ export function libraryTable(view: LibraryView, { query, filter, expanded }: Lib
       label: node.label,
       title: row.title,
       year: row.year,
-      videosText: depth === 0 || isGroup ? videoCountLabel(row.videos.length) : '',
+      videosText: depth === 0 || isGroup ? videosText : '',
+      selectsPart,
       nfo: row.nfo,
-      imagesText: row.kind === 'version' ? '' : `${row.imagesPresent}/${row.imagesExpected}`,
+      imagesText: row.kind === 'version' || row.imagesExpected === 0 ? '' : `${row.imagesPresent}/${row.imagesExpected}`,
       posterPath: depth === 0 ? row.posterPath : null,
       leafKeys: node.leafKeys,
       isExpandable: !isNarrowed && node.children.length > 0,
@@ -261,7 +268,7 @@ function info({ nfo, children = [], images = [], videos, ...draft }: InfoDraft):
     imagesPresent: images.filter(({ image }) => image.present).length,
     imagesExpected: images.length,
     missing: [...missing, ...children.flatMap((child) => child.missing)],
-    writesTags: (draft.file !== undefined && nfo?.state.kind === 'missing') || children.some((child) => child.writesTags),
+    writesTags: (hasWritableTags(draft.file ?? '') && nfo?.state.kind === 'missing') || children.some((child) => child.writesTags),
     videos: videos ?? children.flatMap((child) => child.videos),
   }
 }
@@ -285,5 +292,14 @@ function folderImage(image: ImageState): LibraryImage {
 }
 
 function presentPoster(images: readonly ImageState[]): string | null {
-  return images.find((image) => image.present && /^poster\./i.test(image.fileName))?.path ?? null
+  return images.find((image) => image.present && isPoster(image))?.path ?? null
+}
+
+function hasWritableTags(file: string): boolean {
+  const extension = file.slice(file.lastIndexOf('.')).toLowerCase()
+  return MATROSKA_EXTENSIONS.has(extension) || MP4_EXTENSIONS.has(extension)
+}
+
+function isPoster({ fileName }: ImageState): boolean {
+  return /^poster\./i.test(fileName)
 }

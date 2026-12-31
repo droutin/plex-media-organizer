@@ -10,7 +10,7 @@ import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import type { InboxState } from '../planState.ts'
 import { emptyPlanText, organizeLabel, planSubtitle } from '../runText.ts'
-import { PlanRunView, usePlanSearch } from './PlanRunView.tsx'
+import { PlanRunView, usePlanViewState } from './PlanRunView.tsx'
 import type { ApplyStart } from './RunProgress.tsx'
 
 export interface InboxScreenProps {
@@ -37,7 +37,7 @@ export function InboxScreen(props: InboxScreenProps) {
   const { state, run, onPlan, onError } = props
   const folders = useConfigFolders(state.kind === 'ready')
   const items = state.kind === 'ready' ? state.items : NO_ITEMS
-  const [search, setSearch] = usePlanSearch(run)
+  const [viewState, changeViewState] = usePlanViewState(run)
 
   if (run === null) {
     switch (state.kind) {
@@ -118,8 +118,8 @@ export function InboxScreen(props: InboxScreenProps) {
       items={items}
       selected={props.selected}
       onSelectedChange={props.onSelectedChange}
-      search={search}
-      onSearchChange={setSearch}
+      viewState={viewState}
+      onViewStateChange={changeViewState}
       run={run}
       confirm={{
         label: (counts) => organizeLabel(counts.taken),

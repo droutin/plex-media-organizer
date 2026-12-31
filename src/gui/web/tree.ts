@@ -13,7 +13,7 @@ export interface TreeNode {
 
 type SelectionState = 'all' | 'some' | 'none'
 
-const SPECIALS_SEASON = 0
+export const SPECIALS_SEASON = 0
 const SHOWS_EXPANDED_LIMIT = 3
 
 /** TV videos under show and season, a shared folder under the season or show it belongs to; movies and other items follow the shows. */
@@ -72,6 +72,10 @@ export function moviesTree(nodes: readonly MovieNode[]): TreeNode[] {
 /** The id of a season row under a show row; the library view reads season info through it. */
 export function seasonId(showId: string, season: number): string {
   return `${showId}/season:${season}`
+}
+
+export function seasonLabel(season: number): string {
+  return season === SPECIALS_SEASON ? 'Špeciálne' : `Séria ${season}`
 }
 
 /** The rows shown for the open nodes, depth first, each with its depth. */
@@ -142,8 +146,7 @@ function seasonsOf(
       .filter((entry) => entry.season === season)
       .sort((a, b) => a.episode - b.episode)
       .map((entry) => entry.leaf)
-    const label = season === SPECIALS_SEASON ? 'Špeciálne' : `Séria ${season}`
-    return parent(seasonId(showId, season), label, [...children, ...lastLeaves(season)])
+    return parent(seasonId(showId, season), seasonLabel(season), [...children, ...lastLeaves(season)])
   })
 }
 

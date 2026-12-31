@@ -45,13 +45,14 @@ const table = (input: Partial<LibraryTableInput> = {}) =>
 
 describe('libraryTable', () => {
   test.each([
-    ['an episode title', { query: 'hands' }, ['bear', seasonId('bear', 1), path(2)]],
-    ['a file name', { query: 's01e04' }, ['fargo', seasonId('fargo', 1), path(4)]],
-    ['something missing', { filter: 'missing' as const }, ['bear', seasonId('bear', 1), path(2), 'dark']],
-  ])('%s keeps only the branches it finds, open', (_case, input, ids) => {
+    ['an episode title', { query: 'hands' }, ['bear', seasonId('bear', 1), path(2)], '1 z 2 videí'],
+    ['a file name', { query: 's01e04' }, ['fargo', seasonId('fargo', 1), path(4)], '1 video'],
+    ['something missing', { filter: 'missing' as const }, ['bear', seasonId('bear', 1), path(2), 'dark'], '1 z 2 videí'],
+  ])('%s keeps only the branches it finds, open', (_case, input, ids, videosText) => {
     const rows = table(input)
     expect(rows.map((row) => row.id)).toEqual(ids)
     expect(rows.map((row) => row.isExpandable)).not.toContain(true)
+    expect(rows[0]?.videosText).toBe(videosText)
   })
 
   test('a show kept for its own missing nfo still selects its videos', () => {
@@ -96,7 +97,12 @@ describe('what is missing', () => {
     images: [image('poster.jpg'), image('fanart.jpg', false)],
   }
 
+  const avi: MovieNode = { ...movie, videos: [{ path: 'C:\\m\\a.avi', nfo: missing, nfoPath: 'C:\\m\\a.nfo' }] }
+  const extrasOnly: MovieNode = { ...movie, videos: [], extras: ['C:\\m\\sample.mkv'] }
+
   test.each([
+    ['a movie with no main video', moviesView([extrasOnly]), 'Annihilation', [], false],
+    ['a movie whose format takes no tags', moviesView([avi]), 'C:\\m\\a.avi', ['a.nfo', 'fanart.jpg'], false],
     ['a movie', moviesView([movie]), 'C:\\m\\a.mkv', ['a.nfo', 'fanart.jpg'], true],
     ['a show, with its episodes', VIEW, 'bear', ['S01E02.nfo', 'S01E02.jpg'], true],
     ['a show without only its own nfo', VIEW, 'dark', ['tvshow.nfo'], false],
