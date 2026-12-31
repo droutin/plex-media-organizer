@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlanItem } from '../../core/planItems.ts'
-import type { PlanRowView } from '../protocol.ts'
+import type { ActiveRun, PlanRowView } from '../protocol.ts'
 import {
   canExclude,
   countExcludedItems,
@@ -8,6 +8,7 @@ import {
   emptyPlanText,
   fileCountLabel,
   overwriteSentence,
+  quitDialogText,
   itemCountLabel,
   undoHint,
   unfinishedRunText,
@@ -248,5 +249,27 @@ describe('overwriteSentence', () => {
   test('is empty for a run that writes no nfo or image', () => {
     expect(overwriteSentence([{ action: 'WriteTags', count: 2 }])).toBe('')
     expect(overwriteSentence([{ action: 'SaveArtwork', count: 3 }])).toStartWith('Zapíšu sa 3 súbory')
+  })
+})
+
+describe('quitDialogText', () => {
+  const dialog = (text: string) => ({ title: 'Ukončiť program počas behu?', text, confirmLabel: 'Dokončiť a ukončiť' })
+
+  test.each<[string, ActiveRun | null, ReturnType<typeof quitDialogText>]>([
+    ['nothing runs', null, null],
+    ['a plan is being prepared', { kind: 'planning', slot: 'inbox' }, null],
+    [
+      'videos are being organized',
+      { kind: 'applying', slot: 'inbox' },
+      dialog('Rozpracované video sa dokončí. Ostatné videá ostanú na pôvodnom mieste a hotové sa nevrátia.'),
+    ],
+    [
+      'library metadata is being written',
+      { kind: 'applying', slot: 'library', tab: 'movies', overwrite: 'none' },
+      dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.'),
+    ],
+    ['a run is being undone', { kind: 'undoing' }, dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')],
+  ])('asks before quitting only when work would stop: %s', (_name, activeRun, expected) => {
+    expect(quitDialogText(activeRun)).toEqual(expected)
   })
 })

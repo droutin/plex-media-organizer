@@ -2,7 +2,7 @@ import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
-import type { PlanRowView, PlanSlot } from '../protocol.ts'
+import type { ActiveRun, PlanRowView, PlanSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS, STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { RunOutcome, RunState } from './runState.ts'
@@ -208,6 +208,25 @@ export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): st
 }
 
 /** Says where the Not Sorted plan looked; `folders` is null until the settings arrive. */
+/** The question asked before quitting cuts a run short; null when quitting stops no work on disk. */
+export function quitDialogText(activeRun: ActiveRun | null): { title: string; text: string; confirmLabel: string } | null {
+  if (activeRun === null) return null
+  const dialog = (text: string) => ({ title: 'Ukončiť program počas behu?', text, confirmLabel: 'Dokončiť a ukončiť' })
+  switch (activeRun.kind) {
+    case 'planning':
+      return null
+    case 'applying':
+      switch (activeRun.slot) {
+        case 'inbox':
+          return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú na pôvodnom mieste a hotové sa nevrátia.')
+        case 'library':
+          return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.')
+      }
+    case 'undoing':
+      return dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')
+  }
+}
+
 export function emptyPlanText(folders: Pick<ConfigDraft, 'sourcePath'> | null): string {
   const where = folders === null ? 'V zdrojovom priečinku' : `V priečinku ${folders.sourcePath}`
   return `${where} sa nenašlo žiadne video. Skontroluj zdrojový priečinok v nastaveniach.`

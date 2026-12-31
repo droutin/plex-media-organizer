@@ -4,8 +4,9 @@ import { getConfig, getStatus } from './api.ts'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { tabStatusText, type StartDecision, type Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
-import { unfinishedRunText } from './runText.ts'
+import { quitDialogText, unfinishedRunText } from './runText.ts'
 import { navigate, type Screen } from './screen.ts'
+import { ConfirmModal } from './screens/ConfirmModal.tsx'
 import { InboxTab } from './screens/InboxTab.tsx'
 import { LibraryTab } from './screens/LibraryTab.tsx'
 import { QuitProgress } from './screens/QuitProgress.tsx'
@@ -22,6 +23,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<Tab>('inbox')
   const [bannerMessage, setBannerMessage] = useState<string | null>(null)
   const [startupNotice, setStartupNotice] = useState<string | null>(null)
+  const [quitDialog, setQuitDialog] = useState<ReturnType<typeof quitDialogText>>(null)
   const showError = useCallback((error: unknown) => setBannerMessage(errorMessage(error)), [])
   const open = useCallback((next: Screen) => setScreen((current) => navigate(current, next)), [])
   const openPlace = useCallback((place: NonNullable<StartDecision['open']>) => {
@@ -38,10 +40,11 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     Promise.all([getStatus(), getConfig()]).then(
-      ([{ unfinishedRun, errorsLogPath, activeRun }, { exists }]) => {
+      ([{ unfinishedRun, errorsLogPath, activeRun, quitting }, { exists }]) => {
         if (cancelled) return
         if (unfinishedRun !== null) setStartupNotice(unfinishedRunText(unfinishedRun, errorsLogPath))
-        if (exists) start(activeRun)
+        if (quitting) requestQuit()
+        else if (exists) start(activeRun)
         else open({ kind: 'settings', firstRun: true })
       },
       (error: unknown) => {
@@ -56,6 +59,16 @@ export function App() {
   function requestQuit() {
     workspace.setQuitting(true)
     setScreen({ kind: 'quitting' })
+  }
+
+  async function askToQuit() {
+    try {
+      const dialog = quitDialogText((await getStatus()).activeRun)
+      if (dialog === null) requestQuit()
+      else setQuitDialog(dialog)
+    } catch (error) {
+      quitFailed(error)
+    }
   }
 
   function quitFailed(error: unknown) {
@@ -91,7 +104,7 @@ export function App() {
             <button type="button" onClick={() => open({ kind: 'settings', firstRun: false })}>
               Nastavenia
             </button>
-            <button type="button" onClick={requestQuit}>
+            <button type="button" onClick={() => void askToQuit()}>
               Ukončiť
             </button>
           </div>
@@ -152,6 +165,19 @@ export function App() {
           ))}
         </div>
       </main>
+      {quitDialog !== null && (
+        <ConfirmModal
+          title={quitDialog.title}
+          confirmLabel={quitDialog.confirmLabel}
+          onConfirm={() => {
+            setQuitDialog(null)
+            requestQuit()
+          }}
+          onCancel={() => setQuitDialog(null)}
+        >
+          <p>{quitDialog.text}</p>
+        </ConfirmModal>
+      )}
     </div>
   )
 

@@ -478,6 +478,7 @@ describe('status', () => {
       errorsLogPath: join(logs, 'plexmo-errors.log'),
       unfinishedRun: { kind: 'run', label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
       activeRun: null,
+      quitting: false,
     })
     const first = target.status().unfinishedRun
     expect(target.status().unfinishedRun).toEqual(first)
@@ -618,14 +619,70 @@ describe('requestQuit', () => {
     expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
   })
 
-  test('saves the plan log of a plan that was still building when quit came in', async () => {
+  test('cancels a plan that is being prepared and leaves no plan', async () => {
     const target = await session()
-    const building = target.buildInboxPlan({ refresh: false }, () => undefined)
+    const plan = collector<PlanEvent>()
+    const building = target.buildInboxPlan({ refresh: false }, plan.emit)
 
     await target.requestQuit()
     await building
 
-    expect((await logFiles()).some((name) => name.endsWith('-apply.csv'))).toBe(true)
+    expect(plan.events.at(-1)).toEqual({ type: 'cancelled' })
+    expect(() => target.planItems('inbox')).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+  })
+
+  test('refuses to start or prepare anything once quitting began', async () => {
+    const target = await session()
+    await target.previewUndo(await applyDoneLog(target))
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+    const quit = target.requestQuit()
+
+    const refused = { code: 'wrong-state', message: 'Program sa ukončuje.' }
+    await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject(refused)
+    await quit
+    await expect(target.applyUndo(() => undefined)).rejects.toMatchObject(refused)
+    await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toMatchObject(refused)
+    await expect(target.saveConfig(draft())).rejects.toMatchObject(refused)
+    await expect(target.clearTmdbCache()).rejects.toMatchObject(refused)
+  })
+
+  test('refuses a plan and a settings save that were waiting for a plan to close', async () => {
+    for (const start of [
+      (target: GuiSession) => target.buildInboxPlan({ refresh: false }, () => undefined),
+      (target: GuiSession) => target.saveConfig(draft({ minimumVideoSizeMB: 7 })),
+    ]) {
+      const target = await session()
+      await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+      const waiting = start(target)
+      const quit = target.requestQuit()
+
+      await expect(waiting).rejects.toMatchObject({ code: 'wrong-state' })
+      await quit
+      expect((await target.configState()).draft.minimumVideoSizeMB).toBe(0)
+    }
+  })
+
+  test('resolves a second concurrent quit only after the plan log is saved', async () => {
+    const target = await session()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+    const first = target.requestQuit()
+    const logsAtSecond = target.requestQuit().then(logFiles)
+    await first
+
+    expect((await logsAtSecond).filter((name) => name.endsWith('-apply.csv'))).toHaveLength(1)
+  })
+
+  test('is reported by the status as soon as it is asked for', async () => {
+    const target = await session()
+    expect(target.status().quitting).toBe(false)
+
+    const quit = target.requestQuit()
+
+    expect(target.status().quitting).toBe(true)
+    await quit
   })
 
   test('stops an undo between rows', async () => {

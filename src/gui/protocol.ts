@@ -406,6 +406,7 @@ export const statusSchema = z.object({
   errorsLogPath: z.string(),
   unfinishedRun: unfinishedRunSchema.nullable(),
   activeRun: activeRunSchema.nullable(),
+  quitting: z.boolean(),
 })
 export type Status = z.infer<typeof statusSchema>
 

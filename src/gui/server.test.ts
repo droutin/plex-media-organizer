@@ -174,7 +174,7 @@ describe('status', () => {
   test('answers the errors log path and no unfinished run', async () => {
     const response = await call(handlerFor(newSession()), '/api/status')
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexmo-errors.log', unfinishedRun: null, activeRun: null })
+    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexmo-errors.log', unfinishedRun: null, activeRun: null, quitting: false })
   })
 })
 

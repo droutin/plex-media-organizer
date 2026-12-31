@@ -111,6 +111,8 @@ export class GuiSession {
     shows: null,
   }
   private idleWaiters: Array<() => void> = []
+  /** Set from the first quit on; nothing new starts after that. */
+  private quitting: Promise<void> | null = null
   // Read when the session starts, before any run of its own can leave a marker.
   private readonly startupUnfinishedRun: UnfinishedRun | null
 
@@ -125,6 +127,7 @@ export class GuiSession {
       errorsLogPath: this.options.crashLog.path(),
       unfinishedRun: this.startupUnfinishedRun,
       activeRun: this.activeRun(),
+      quitting: this.quitting !== null,
     }
   }
 
@@ -206,8 +209,11 @@ export class GuiSession {
   }
 
   async saveConfig(draft: ConfigDraft): Promise<void> {
-    this.requireIdle()
-    for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
+    for (const slot of PLAN_SLOTS) {
+      // Checked before each close: a quit saves the other slot itself.
+      this.requireIdle()
+      await this.closeSlot(slot)
+    }
     this.requireIdle()
     await saveConfigDraft(this.options.configPath, draft)
     // A changed logs folder is where the next run's marker goes, so the next start looks there.
@@ -425,6 +431,7 @@ export class GuiSession {
     }
     if (!configFileExists(this.options.configPath)) throw configMissing()
     const { tmdbCachePath } = await loadConfig(this.options.configPath)
+    this.requireIdle()
     let cache: TmdbCache
     try {
       cache = openTmdbCache(tmdbCachePath)
@@ -456,20 +463,14 @@ export class GuiSession {
     }
   }
 
-  async requestQuit(): Promise<void> {
-    switch (this.run.kind) {
-      case 'applying':
-      case 'undoing':
-        this.cancelRun()
-        break
-      case 'idle':
-      case 'planning':
-      case 'closing':
-        break
-    }
-    await this.whenIdle()
-    // A plan that was still building when quit came in lands in its slot and still needs its log.
-    for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
+  /** Cancels a plan in preparation, stops a run after its current video and saves the plans under review; every call gets the same end. */
+  requestQuit(): Promise<void> {
+    if (this.quitting !== null) return this.quitting
+    const ended = Promise.withResolvers<void>()
+    // Set before the run is cancelled, so nothing the cancel calls back into can start anew.
+    this.quitting = ended.promise
+    this.endSession().then(ended.resolve, ended.reject)
+    return ended.promise
   }
 
   whenIdle(): Promise<void> {
@@ -534,6 +535,21 @@ export class GuiSession {
     feed.close()
   }
 
+  private async endSession(): Promise<void> {
+    switch (this.run.kind) {
+      case 'planning':
+      case 'applying':
+      case 'undoing':
+        this.cancelRun()
+        break
+      case 'idle':
+      case 'closing':
+        break
+    }
+    await this.whenIdle()
+    for (const slot of PLAN_SLOTS) await this.closeSlot(slot)
+  }
+
   /** Saves the slot's plan log and empties the slot; a failed save keeps the plan so a retry works. */
   private async closeSlot(slot: PlanSlot): Promise<'saved' | 'nothing-to-save'> {
     const plan = this.plans[slot]
@@ -567,7 +583,9 @@ export class GuiSession {
     for (const resolve of waiters) resolve()
   }
 
+  /** Guards everything that starts or prepares work. */
   private requireIdle(): void {
+    if (this.quitting !== null) throw this.wrongState('Program sa ukončuje.')
     if (this.run.kind !== 'idle') throw new SessionError('busy', 'Práve beží iná operácia.')
   }
 
