@@ -8,6 +8,7 @@ import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { MODE_LABELS } from '../labels.ts'
 import { canExclude, countPlannedSteps, emptyPlanText, itemCountLabel, stepsSentence } from '../runText.ts'
 import { excludedFromSelection } from '../tree.ts'
+import { usePlanSelection } from '../usePlanSelection.ts'
 import type { InboxState } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanTree } from './PlanTree.tsx'
@@ -21,17 +22,19 @@ export interface InboxTabProps {
   onApply: (excludedSources: string[]) => void
   onRunFinished: () => void
   onRunClosed: () => void
+  onRunLost: () => void
   onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
 }
 
-export function InboxTab({ state, run, onPlan, onApply, onRunFinished, onRunClosed, onRunFailed, onError }: InboxTabProps) {
+export function InboxTab({ state, run, onPlan, onApply, onRunFinished, onRunClosed, onRunLost, onRunFailed, onError }: InboxTabProps) {
   if (run !== null) {
     return (
       <RunProgress
         run={{ kind: 'apply', slot: 'inbox', mode: 'Apply', start: run }}
         onFinished={onRunFinished}
         onExit={onRunClosed}
+        onLost={onRunLost}
         onError={onRunFailed}
       />
     )
@@ -86,11 +89,8 @@ function InboxReview({
   onApply: (excludedSources: string[]) => void
   onError: (error: unknown) => void
 }) {
-  const [selection, setSelection] = useState(() => ({ items, selected: allKeys(items) }))
-  const [confirming, setConfirming] = useState(false)
+  const { selected, setSelected, confirming, setConfirming } = usePlanSelection(items)
   const emptyFolders = useEmptyPlanFolders(items.length === 0)
-  if (selection.items !== items) setSelection({ items, selected: allKeys(items) })
-  const { selected } = selection
 
   if (items.length === 0) {
     return (
@@ -120,7 +120,7 @@ function InboxReview({
         slot="inbox"
         items={items}
         selected={selected}
-        onSelectedChange={(next) => setSelection({ items, selected: next })}
+        onSelectedChange={setSelected}
         paused={confirming}
         onError={onError}
       />
@@ -144,10 +144,6 @@ function InboxReview({
       )}
     </section>
   )
-}
-
-function allKeys(items: readonly PlanItem[]): Set<string> {
-  return new Set(items.map((item) => item.key))
 }
 
 /** The configured folders, loaded only for an empty plan, so its message can say where it looked. */

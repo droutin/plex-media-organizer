@@ -94,6 +94,18 @@ export function excludedFromSelection(items: readonly PlanItem[], selected: Read
   return [...withItemsExcluded(new Set(), left, true)]
 }
 
+/** The plan items on the screen and the keys of the ticked ones. */
+export interface PlanSelection {
+  items: readonly PlanItem[]
+  selected: ReadonlySet<string>
+}
+
+/** The selection after the same plan was loaded again: unticked items stay unticked, new ones start ticked. */
+export function refreshSelection(shown: PlanSelection, items: readonly PlanItem[]): PlanSelection {
+  const unticked = new Set(shown.items.map((item) => item.key).filter((key) => !shown.selected.has(key)))
+  return { items, selected: new Set(items.map((item) => item.key).filter((key) => !unticked.has(key))) }
+}
+
 /** Ids of the nodes shown open at first: the shows, unless the tree has many of them; seasons stay closed. */
 export function expandedDefault(tree: readonly TreeNode[]): Set<string> {
   const shows = tree.filter((node) => node.children.length > 0)

@@ -5,20 +5,15 @@ import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { tabStatusText, type StartDecision, type Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
 import { unfinishedRunText } from './runText.ts'
+import { navigate, type Screen } from './screen.ts'
 import { InboxTab } from './screens/InboxTab.tsx'
 import { LibraryTab } from './screens/LibraryTab.tsx'
 import { QuitProgress } from './screens/QuitProgress.tsx'
+import { RunProgress } from './screens/RunProgress.tsx'
 import { SettingsForm } from './screens/SettingsForm.tsx'
 import { UndoPicker } from './screens/UndoPicker.tsx'
 import { UnmatchedTab } from './screens/UnmatchedTab.tsx'
 import { tabStatusOf, useWorkspace } from './useWorkspace.ts'
-
-type Screen =
-  | { kind: 'tabs' }
-  | { kind: 'settings'; firstRun: boolean }
-  | { kind: 'undo'; isJoining: boolean }
-  | { kind: 'quitting' }
-  | { kind: 'closed'; runError: string | null }
 
 const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 
@@ -28,13 +23,14 @@ export function App() {
   const [bannerMessage, setBannerMessage] = useState<string | null>(null)
   const [startupNotice, setStartupNotice] = useState<string | null>(null)
   const showError = useCallback((error: unknown) => setBannerMessage(errorMessage(error)), [])
+  const open = useCallback((next: Screen) => setScreen((current) => navigate(current, next)), [])
   const openPlace = useCallback((place: NonNullable<StartDecision['open']>) => {
     if (place === 'undo') {
-      setScreen({ kind: 'undo', isJoining: true })
+      open({ kind: 'undo' })
       return
     }
     setActiveTab(place)
-    setScreen({ kind: 'tabs' })
+    open({ kind: 'tabs' })
   }, [])
   const workspace = useWorkspace(showError, openPlace)
   const { start } = workspace
@@ -46,7 +42,7 @@ export function App() {
         if (cancelled) return
         if (unfinishedRun !== null) setStartupNotice(unfinishedRunText(unfinishedRun, errorsLogPath))
         if (exists) start(activeRun)
-        else setScreen({ kind: 'settings', firstRun: true })
+        else open({ kind: 'settings', firstRun: true })
       },
       (error: unknown) => {
         if (!cancelled) showError(error)
@@ -64,11 +60,23 @@ export function App() {
 
   function quitFailed(error: unknown) {
     workspace.setQuitting(false)
-    exitToTabs()
-    void workspace.runFailed(error)
+    setScreen({ kind: 'tabs' })
+    void workspace.requestFailed(error)
   }
 
-  const exitToTabs = () => setScreen({ kind: 'tabs' })
+  function openUndo() {
+    open({ kind: 'undo' })
+    if (workspace.undoRun === null) workspace.joinActiveUndo()
+  }
+
+  function closeUndo() {
+    workspace.closeUndo()
+    // the undo can end while the user is on another screen
+    setScreen((current) => (current.kind === 'undo' ? { kind: 'tabs' } : current))
+  }
+
+  const exitToTabs = () => open({ kind: 'tabs' })
+  const exitSettings = () => open({ kind: workspace.undoRun === null ? 'tabs' : 'undo' })
   const canQuit = screen.kind !== 'quitting' && screen.kind !== 'closed'
 
   return (
@@ -77,10 +85,10 @@ export function App() {
         <h1>Plex Media Organizer</h1>
         {canQuit && (
           <div className="header-actions">
-            <button type="button" onClick={() => setScreen({ kind: 'undo', isJoining: false })}>
+            <button type="button" onClick={openUndo}>
               Vrátiť beh
             </button>
-            <button type="button" onClick={() => setScreen({ kind: 'settings', firstRun: false })}>
+            <button type="button" onClick={() => open({ kind: 'settings', firstRun: false })}>
               Nastavenia
             </button>
             <button type="button" onClick={requestQuit}>
@@ -100,6 +108,20 @@ export function App() {
       )}
       <main>
         {renderScreen()}
+        {workspace.undoRun !== null && (
+          <div hidden={screen.kind !== 'undo'}>
+            <RunProgress
+              run={{ kind: 'undo', start: workspace.undoRun }}
+              onFinished={() => workspace.refreshAfter({ kind: 'undo' })}
+              onExit={closeUndo}
+              onLost={workspace.planWaitingInbox}
+              onError={(error) => {
+                closeUndo()
+                workspace.runFailed({ kind: 'undo' }, error)
+              }}
+            />
+          </div>
+        )}
         <div hidden={screen.kind !== 'tabs'}>
           <div className="tab-bar" role="tablist" aria-label="Zdroje">
             {TABS.map((tab) => {
@@ -144,9 +166,10 @@ export function App() {
             onApply={(excludedSources) => workspace.startApply('inbox', excludedSources)}
             onRunFinished={() => workspace.refreshAfter({ kind: 'inboxApply' })}
             onRunClosed={() => workspace.closeApply('inbox')}
+            onRunLost={workspace.planWaitingInbox}
             onRunFailed={(error) => {
               workspace.closeApply('inbox')
-              void workspace.runFailed(error)
+              workspace.runFailed({ kind: 'inboxApply' }, error)
             }}
             onError={showError}
           />
@@ -167,9 +190,10 @@ export function App() {
             onApply={(excludedSources) => workspace.startApply(tab, excludedSources)}
             onRunFinished={() => workspace.refreshAfter({ kind: 'libraryApply', tab })}
             onRunClosed={() => workspace.closeApply(tab)}
+            onRunLost={workspace.planWaitingInbox}
             onRunFailed={(error) => {
               workspace.closeApply(tab)
-              void workspace.runFailed(error)
+              workspace.runFailed({ kind: 'libraryApply', tab }, error)
             }}
             onError={showError}
           />
@@ -188,27 +212,16 @@ export function App() {
           <SettingsForm
             firstRun={screen.firstRun}
             onSaved={() => {
-              exitToTabs()
+              exitSettings()
               workspace.start(null)
             }}
-            onBack={exitToTabs}
+            onBack={exitSettings}
             onError={showError}
           />
         )
       case 'undo':
-        return (
-          <UndoPicker
-            key={screen.isJoining ? 'join' : 'pick'}
-            isJoining={screen.isJoining}
-            onFinished={() => workspace.refreshAfter({ kind: 'undo' })}
-            onExit={exitToTabs}
-            onRunFailed={(error) => {
-              exitToTabs()
-              void workspace.runFailed(error)
-            }}
-            onError={showError}
-          />
-        )
+        if (workspace.undoRun !== null) return null
+        return <UndoPicker onStart={workspace.startUndo} onExit={exitToTabs} onError={showError} />
       case 'quitting':
         return (
           <QuitProgress

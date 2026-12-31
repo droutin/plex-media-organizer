@@ -4,15 +4,11 @@ import { undoRowPath, undoRowText } from '../../../core/undoRowText.ts'
 import { getUndoLogs, previewUndo } from '../api.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
 import { ConfirmModal } from './ConfirmModal.tsx'
-import { RunProgress } from './RunProgress.tsx'
 
 export interface UndoPickerProps {
-  /** True shows the undo that already runs instead of the list of runs. */
-  isJoining: boolean
-  onFinished: () => void
+  /** Starts the undo of the previewed run. */
+  onStart: () => void
   onExit: () => void
-  /** Called when the undo did not start or failed as a whole. */
-  onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
 }
 
@@ -22,15 +18,13 @@ type Stage =
   | { kind: 'select-log'; logs: RunLogEntry[] }
   | { kind: 'loading-preview'; logs: RunLogEntry[] }
   | { kind: 'preview'; logs: RunLogEntry[]; preview: UndoPreview; confirming: boolean }
-  | { kind: 'running'; start: { kind: 'start' } | { kind: 'join' } }
 
 const PREVIEW_ROW_COUNT = 15
 
-export function UndoPicker({ isJoining, onFinished, onExit, onRunFailed, onError }: UndoPickerProps) {
-  const [stage, setStage] = useState<Stage>(isJoining ? { kind: 'running', start: { kind: 'join' } } : { kind: 'loading' })
+export function UndoPicker({ onStart, onExit, onError }: UndoPickerProps) {
+  const [stage, setStage] = useState<Stage>({ kind: 'loading' })
 
   useEffect(() => {
-    if (isJoining) return
     let cancelled = false
     getUndoLogs().then(
       (logs) => {
@@ -146,7 +140,7 @@ export function UndoPicker({ isJoining, onFinished, onExit, onRunFailed, onError
             <ConfirmModal
               title="Vrátiť beh?"
               confirmLabel="Vrátiť beh"
-              onConfirm={() => setStage({ kind: 'running', start: { kind: 'start' } })}
+              onConfirm={onStart}
               onCancel={() => setStage({ kind: 'preview', logs, preview, confirming: false })}
             >
               <p>Vráti sa {preview.moves} presunov, zmaže {preview.deletes} vytvorených súborov a obnoví {preview.restores} súborov zo zálohy.</p>
@@ -155,7 +149,5 @@ export function UndoPicker({ isJoining, onFinished, onExit, onRunFailed, onError
         </section>
       )
     }
-    case 'running':
-      return <RunProgress run={{ kind: 'undo', start: stage.start }} onFinished={onFinished} onExit={onExit} onError={onRunFailed} />
   }
 }

@@ -14,6 +14,7 @@ import type { LibraryRowInfo, LibraryView } from '../libraryRows.ts'
 import { canExclude, itemCountLabel } from '../runText.ts'
 import { excludedFromSelection } from '../tree.ts'
 import { useImageCache } from '../useImageCache.ts'
+import { usePlanSelection } from '../usePlanSelection.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanTree } from './PlanTree.tsx'
@@ -34,6 +35,7 @@ export interface LibraryTabProps {
   onApply: (excludedSources: string[]) => void
   onRunFinished: () => void
   onRunClosed: () => void
+  onRunLost: () => void
   onRunFailed: (error: unknown) => void
   onError: (error: unknown) => void
 }
@@ -51,6 +53,7 @@ export function LibraryTab({
   onApply,
   onRunFinished,
   onRunClosed,
+  onRunLost,
   onRunFailed,
   onError,
 }: LibraryTabProps) {
@@ -62,6 +65,7 @@ export function LibraryTab({
         run={{ kind: 'apply', slot: 'library', mode: 'Tag', start: run }}
         onFinished={onRunFinished}
         onExit={onRunClosed}
+        onLost={onRunLost}
         onError={onRunFailed}
       />
     )
@@ -266,10 +270,7 @@ function LibraryReview({
   onApply: (excludedSources: string[]) => void
   onError: (error: unknown) => void
 }) {
-  const [selection, setSelection] = useState(() => ({ items, selected: new Set(items.map((item) => item.key)) }))
-  const [confirming, setConfirming] = useState(false)
-  if (selection.items !== items) setSelection({ items, selected: new Set(items.map((item) => item.key)) })
-  const { selected } = selection
+  const { selected, setSelected, confirming, setConfirming } = usePlanSelection(items)
   const excluded = useMemo(() => excludedFromSelection(items, selected), [items, selected])
   const anyIncluded = items.some((item) => canExclude(item) && selected.has(item.key))
 
@@ -295,7 +296,7 @@ function LibraryReview({
         slot="library"
         items={items}
         selected={selected}
-        onSelectedChange={(next) => setSelection({ items, selected: next })}
+        onSelectedChange={setSelected}
         paused={confirming}
         onError={onError}
       />

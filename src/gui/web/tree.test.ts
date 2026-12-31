@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { MovieNode, ShowNode } from '../../core/library/libraryTypes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import { excludedFromSelection, expandedDefault, inboxTree, moviesTree, nodeState, seasonId, showsTree, toggleNode, visibleRows } from './tree.ts'
+import { excludedFromSelection, expandedDefault, inboxTree, moviesTree, nodeState, refreshSelection, seasonId, showsTree, toggleNode, visibleRows } from './tree.ts'
 
 function item(overrides: Partial<PlanItem>): PlanItem {
   return {
@@ -78,6 +78,15 @@ describe('selection', () => {
     ]
     expect(excludedFromSelection(items, new Set(['b'])).toSorted()).toEqual(['a', 'a.nfo'])
     expect(excludedFromSelection(items, new Set(['a', 'b']))).toEqual([])
+  })
+})
+
+describe('refreshSelection', () => {
+  test('keeps what the user unticked, ticks new items and drops the ones that are gone', () => {
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((key) => item({ key }))
+    const shown = { items: [a!, b!, c!], selected: new Set(['a', 'c']) }
+    const reloaded = [item({ key: 'a' }), item({ key: 'b' }), d!]
+    expect(refreshSelection(shown, reloaded)).toEqual({ items: reloaded, selected: new Set(['a', 'd']) })
   })
 })
 

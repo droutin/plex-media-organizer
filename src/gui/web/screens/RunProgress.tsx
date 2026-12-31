@@ -12,25 +12,29 @@ import { MODE_LABELS } from '../labels.ts'
 import { initialRunState } from '../runState.ts'
 import { controlText, fileName, runPhase, runResult, stepText, type RunPhase } from '../runText.ts'
 
-/** How a plan's run gets on the screen: started by this page, or joined because it already runs. */
+/** How a run gets on the screen: started by this page, or joined because it already runs. */
 export type ApplyStart = { kind: 'start'; excludedSources: string[] } | { kind: 'join' }
+
+export type UndoStart = { kind: 'start' } | { kind: 'join' }
 
 export type RunSpec =
   | { kind: 'apply'; slot: PlanSlot; mode: RunMode; start: ApplyStart }
-  | { kind: 'undo'; start: { kind: 'start' } | { kind: 'join' } }
+  | { kind: 'undo'; start: UndoStart }
 
 export interface RunProgressProps {
   run: RunSpec
   /** Called when the run has ended, before the user closes the result. */
   onFinished: () => void
   onExit: () => void
+  /** Called when the connection broke for good; the run may have ended or still go on. */
+  onLost: () => void
   /** Called when the run did not start or failed as a whole. */
   onError: (error: unknown) => void
 }
 
-export function RunProgress({ run, onFinished, onExit, onError }: RunProgressProps) {
-  const latest = useRef({ onFinished, onExit, onError })
-  latest.current = { onFinished, onExit, onError }
+export function RunProgress({ run, onFinished, onExit, onLost, onError }: RunProgressProps) {
+  const latest = useRef({ onFinished, onExit, onLost, onError })
+  latest.current = { onFinished, onExit, onLost, onError }
   const [state, setState] = useState(() => initialRunState(run.kind))
   const [attempt, setAttempt] = useState(0)
   const [lostMessage, setLostMessage] = useState<string | null>(null)
@@ -53,7 +57,9 @@ export function RunProgress({ run, onFinished, onExit, onError }: RunProgressPro
             if (!ignore) latest.current.onError(end.error)
             break
           case 'lost':
-            if (!ignore) setLostMessage(end.error.message)
+            if (ignore) return
+            setLostMessage(end.error.message)
+            latest.current.onLost()
             break
         }
       },

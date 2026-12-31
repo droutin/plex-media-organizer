@@ -8,7 +8,7 @@ import { LIBRARY_TABS, startDecision, tabsTouchedBy, type StartDecision, type Ta
 import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
 import { moviesView, showsView, type LibraryView } from './libraryRows.ts'
 import { planStateAfter, type PlanProgress, type PlanState } from './planState.ts'
-import type { ApplyStart } from './screens/RunProgress.tsx'
+import type { ApplyStart, UndoStart } from './screens/RunProgress.tsx'
 import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PlanSlot } from '../protocol.ts'
 
 /** `waiting`: another operation runs, the plan is made after it. */
@@ -53,6 +53,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
   const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null })
+  // kept here, not on the undo screen, so leaving that screen does not lose the run
+  const [undoRun, setUndoRun] = useState<UndoStart | null>(null)
   const latest = useRef({ inbox, libraryPlan, onOpen })
   latest.current = { inbox, libraryPlan, onOpen }
   // Following a plan again replaces the earlier follower, whose late events are dropped.
@@ -65,7 +67,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     [movies.rescan, shows.rescan, unmatched.rescan],
   )
 
-  const { start, runFailed, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox } = useMemo(() => {
+  const { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox } = useMemo(() => {
     async function followInboxPlan(connect: Connect<PlanEvent>) {
       const id = ++newestInboxPlan.current
       const update = (state: InboxState) => {
@@ -137,7 +139,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
     function planLibrary(tab: LibraryPlanState['tab'], request: LibraryPlanRequest) {
       setLastOutputs(request.outputs)
-      followLibraryPlan({ tab, overwrite: request.overwrite }, (onEvent) => startLibraryPlan(request, onEvent)).catch(runFailed)
+      followLibraryPlan({ tab, overwrite: request.overwrite }, (onEvent) => startLibraryPlan(request, onEvent)).catch(requestFailed)
     }
 
     function retryLibraryPlan() {
@@ -166,6 +168,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       }
       if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
       if (library?.kind === 'applying') setApplyRuns((runs) => ({ ...runs, [library.tab]: runs[library.tab] ?? { kind: 'join' } }))
+      if (open === 'undo') joinUndo()
       if (open !== null) latest.current.onOpen(open)
     }
 
@@ -188,45 +191,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       applyDecision(startDecision(activeRun))
     }
 
-    /** Handles a run that did not start or failed: one that another run blocked shows that run instead. */
-    async function runFailed(error: unknown) {
-      try {
-        if (hasApiCode(error, 'busy') && (await joinActiveRun())) return
-        onError(error)
-      } catch (statusError) {
-        onError(statusError)
-      }
-      planWaitingInbox()
-    }
-
-    return { start, runFailed, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox }
-  }, [rescan, onError])
-
-  const startApply = useCallback((tab: ApplyTab, excludedSources: string[]) => {
-    setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedSources } }))
-  }, [])
-
-  const closeApply = useCallback((tab: ApplyTab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
-
-  const setQuitting = useCallback((next: boolean) => {
-    isQuitting.current = next
-  }, [])
-
-  const cancelLibraryPlan = useCallback(async () => {
-    const open = latest.current.libraryPlan
-    if (open === null) return
-    setLibraryPlan({ ...open, plan: { kind: 'closing' } })
-    try {
-      await closePlan('library')
-      setLibraryPlan(null)
-    } catch (error) {
-      setLibraryPlan(open)
-      onError(error)
-    }
-  }, [onError])
-
-  const refreshAfter = useCallback(
-    (run: Run) => {
+    /** Loads again what `run` may have changed. */
+    function refreshAfter(run: Run) {
       if (isQuitting.current) return
       for (const tab of tabsTouchedBy(run)) {
         if (tab === 'inbox') planInbox(false)
@@ -249,9 +215,69 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
           onError(hasApiCode(error, 'wrong-state') ? new Error('Plán knižnice sa zrušil, lebo sa súbory zmenili.') : error)
         },
       )
-    },
-    [planInbox, planWaitingInbox, rescan, onError],
-  )
+    }
+
+    /** Handles a request the server refused: one that another run blocked shows that run instead. */
+    async function requestFailed(error: unknown) {
+      try {
+        if (hasApiCode(error, 'busy') && (await joinActiveRun())) return
+        onError(error)
+      } catch (statusError) {
+        onError(statusError)
+      }
+      planWaitingInbox()
+    }
+
+    /** Handles a run that did not start or failed; a failed run used up its plan and may have changed files. */
+    function runFailed(run: Run, error: unknown) {
+      if (hasApiCode(error, 'busy')) {
+        void requestFailed(error)
+        return
+      }
+      onError(error)
+      refreshAfter(run)
+    }
+
+    /** Joins an undo that runs without this page following it. */
+    function joinActiveUndo() {
+      getStatus().then(({ activeRun }) => {
+        if (activeRun?.kind === 'undoing') joinUndo()
+      }, onError)
+    }
+
+    function joinUndo() {
+      setUndoRun((run) => run ?? { kind: 'join' })
+    }
+
+    return { start, refreshAfter, requestFailed, runFailed, joinActiveUndo, planInbox, planLibrary, retryLibraryPlan, planWaitingInbox }
+  }, [rescan, onError])
+
+  const startApply = useCallback((tab: ApplyTab, excludedSources: string[]) => {
+    setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedSources } }))
+  }, [])
+
+  const closeApply = useCallback((tab: ApplyTab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
+
+  const startUndo = useCallback(() => setUndoRun({ kind: 'start' }), [])
+
+  const closeUndo = useCallback(() => setUndoRun(null), [])
+
+  const setQuitting = useCallback((next: boolean) => {
+    isQuitting.current = next
+  }, [])
+
+  const cancelLibraryPlan = useCallback(async () => {
+    const open = latest.current.libraryPlan
+    if (open === null) return
+    setLibraryPlan({ ...open, plan: { kind: 'closing' } })
+    try {
+      await closePlan('library')
+      setLibraryPlan(null)
+    } catch (error) {
+      setLibraryPlan(open)
+      onError(error)
+    }
+  }, [onError])
 
   return {
     inbox,
@@ -269,8 +295,14 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     cancelLibraryPlan,
     startApply,
     closeApply,
+    undoRun,
+    startUndo,
+    closeUndo,
+    joinActiveUndo,
+    requestFailed,
     runFailed,
     refreshAfter,
+    planWaitingInbox,
     setQuitting,
   }
 }
