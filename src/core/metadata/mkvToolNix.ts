@@ -1,7 +1,11 @@
 import { existsSync } from 'node:fs'
 import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
+import { errorMessage } from '../errors.ts'
+import { hasErrorCode } from '../paths.ts'
+import type { StepActivity } from '../types.ts'
 import { readMissingSeekHeadTargets } from './matroskaLayout.ts'
 import { runProcess, type ProcessResult } from './runProcess.ts'
 
@@ -19,6 +23,11 @@ const MKVTOOL_WARNING = 1
 const REMUX_SUFFIX = '.remux.tmp'
 // mkvmerge -J: 0 = identified, 1 = identified with warnings
 const MKVMERGE_IDENTIFIED_CODES = new Set([0, 1])
+// a whole line that is a label and a percentage; '%' in a file name on another line does not match
+const PROGRESS_LINE_PATTERN = /^\D*(\d{1,3})%$/
+const FILE_IN_USE_CODES = ['EPERM', 'EACCES', 'EBUSY']
+// 60 s in total: Plex background analysis of one file took 30-32 s in its log
+const RENAME_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
 const DIAGNOSTIC_LINE_PATTERN = /^(Error|Warning):/
 
 const IdentifySchema = z.object({
@@ -106,21 +115,77 @@ export async function embedCover(paths: MkvToolNixPaths, videoPath: string, cove
 }
 
 // rewrites the file so its first SeekHead lists Info, Tracks and Cues; the original stays on any failure
-export async function remuxMatroska(paths: MkvToolNixPaths, videoPath: string): Promise<MkvToolOutcome> {
+export async function remuxMatroska(
+  paths: MkvToolNixPaths,
+  videoPath: string,
+  onActivity: (activity: StepActivity) => void,
+): Promise<MkvToolOutcome> {
   const outputPath = remuxOutputPath(videoPath)
   try {
-    const outcome = mkvMergeOutcome(await runProcess(paths.mkvmerge, remuxArgs(videoPath, outputPath)))
+    const outcome = mkvMergeOutcome(
+      await runProcess(
+        paths.mkvmerge,
+        remuxArgs(videoPath, outputPath),
+        progressReader((percent) => onActivity({ kind: 'rewriting', percent })),
+      ),
+    )
     if (!outcome.ok) return outcome
     const missing = readMissingSeekHeadTargets(outputPath)
     if (missing === 'unknown') return { ok: false, error: 'SeekHead výstupu mkvmerge sa nedal prečítať.' }
     if (missing.length > 0) {
       return { ok: false, error: `mkvmerge nevytvoril úplný SeekHead (chýba: ${missing.join(', ')}).` }
     }
-    await rename(outputPath, videoPath)
+    await renameWhenFree(outputPath, videoPath, () => onActivity({ kind: 'waitingForFile' }), sleep)
     return outcome
   } finally {
     await rm(outputPath, { force: true })
   }
+}
+
+/** Turns pieces of mkvmerge output into percentages; each change is reported once. */
+export function progressReader(onPercent: (percent: number) => void): (text: string) => void {
+  let pending = ''
+  let last: number | null = null
+  return (text) => {
+    const lines = (pending + text).split(/[\r\n]/)
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
+      const match = PROGRESS_LINE_PATTERN.exec(line)
+      if (!match) continue
+      const percent = Number(match[1])
+      if (percent === last) continue
+      last = percent
+      onPercent(percent)
+    }
+  }
+}
+
+/** Renames over `to`; while another program holds the file it waits and tries again. `onWaiting` is called once. */
+export async function renameWhenFree(
+  from: string,
+  to: string,
+  onWaiting: () => void,
+  wait: (ms: number) => Promise<void>,
+): Promise<void> {
+  for (const [attempt, delay] of RENAME_RETRY_DELAYS_MS.entries()) {
+    try {
+      return await rename(from, to)
+    } catch (error) {
+      if (!isFileInUse(error)) throw error
+    }
+    if (attempt === 0) onWaiting()
+    await wait(delay)
+  }
+  try {
+    await rename(from, to)
+  } catch (error) {
+    if (!isFileInUse(error)) throw error
+    throw new Error(`Súbor drží iný program: ${errorMessage(error)}`, { cause: error })
+  }
+}
+
+function isFileInUse(error: unknown): boolean {
+  return FILE_IN_USE_CODES.some((code) => hasErrorCode(error, code))
 }
 
 export async function writeTags(

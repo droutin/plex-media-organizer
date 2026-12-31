@@ -212,6 +212,8 @@ export class GuiSession {
       crashLog.setDir(config.logsPath)
       crashLog.runStarted({ kind: 'run', label: MODE_LABELS[mode], runId, total: rows.length, logPath: journal.path })
       const results = await applyRows(rows, writer, {
+        onStart: () => undefined,
+        onActivity: () => undefined,
         onRow: (row, index) => {
           crashLog.runStep(index + 1)
           send({ type: 'row', index, total: rows.length, row: toPlanRowView(row) })

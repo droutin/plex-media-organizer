@@ -195,7 +195,7 @@ describe('writeMatroskaTags', () => {
       tagsXml: '<Tags></Tags>',
       coverUrl: null,
       fields: matrixFields(),
-    })
+    }, () => undefined)
     expect(outcome.status).toBe('Failed')
     expect(outcome.reason).not.toBe('')
   })
@@ -210,7 +210,7 @@ describe('writeMatroskaTags', () => {
       tagsXml: '<Tags></Tags>',
       coverUrl,
       fields: matrixFields(),
-    })
+    }, () => undefined)
     expect(fetchedUrls).toEqual([coverUrl])
     expect(outcome.status).toBe('Failed')
     expect(outcome.reason).toContain('Zápis MKV tagov zlyhal')

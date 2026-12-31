@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { baseConfig } from '../testing/baseConfig.ts'
 import { CLUSTER } from '../testing/matroskaBytes.ts'
 import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes.ts'
-import type { MatroskaTagsPayload } from '../types.ts'
+import type { MatroskaTagsPayload, StepActivity } from '../types.ts'
 import { buildExplorerFields } from './explorerFields.ts'
 import { fixturePath } from './fixtures/fixtures.ts'
 import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
@@ -38,6 +38,7 @@ const COVER_URL = 'https://image.tmdb.org/t/p/w500/cover.jpg'
 const BROKEN_COVER_URL = 'https://image.tmdb.org/t/p/w500/broken.jpg'
 // PowerShell compiles the C# helper on start; mkvpropedit adds a few hundred ms per call
 const REAL_MEDIA_TIMEOUT_MS = 60_000
+const ignoreActivity = () => undefined
 const originalFetch = globalThis.fetch
 
 function matroskaPayload(metadata: MediaMetadata, coverUrl: string | null): MatroskaTagsPayload {
@@ -115,7 +116,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   test('writes MKV tags and a cover, and Explorer reads the title back', async () => {
     const video = await copyFixture('clip.mkv')
     const tracksBefore = await trackCodecs(video)
-    expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))).toEqual({
+    expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), ignoreActivity)).toEqual({
       status: 'Written',
       reason: '',
       backupPath: null,
@@ -130,8 +131,8 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   test('rewrites an MKV that already has plexorg tags and a cover', async () => {
     const video = await copyFixture('clip.mkv')
-    await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))
-    const second = await writer.writeMatroskaTags(video, matroskaPayload({ ...matrixMetadata(), title: 'Second Pass' }, COVER_URL))
+    await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), ignoreActivity)
+    const second = await writer.writeMatroskaTags(video, matroskaPayload({ ...matrixMetadata(), title: 'Second Pass' }, COVER_URL), ignoreActivity)
     expect(second).toEqual({ status: 'Written', reason: '', backupPath: null })
     expect(await attachments(video)).toEqual(['cover.jpg'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'Second Pass' })
@@ -171,7 +172,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     const video = await copyFixture('clip.mkv')
     // a remux could not write its output here and would surface as a warning
     await mkdir(`${video}.remux.tmp`)
-    expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))).toEqual({
+    expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), ignoreActivity)).toEqual({
       status: 'Written',
       reason: '',
       backupPath: null,
@@ -179,11 +180,13 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(readMissingSeekHeadTargets(video)).toEqual([])
   }, REAL_MEDIA_TIMEOUT_MS)
 
-  test('remuxes when the header does not fit before the first Cluster', async () => {
+  test('remuxes and reports the percentage when the header does not fit before the first Cluster', async () => {
     const video = await copyWithFullHeader()
     const clusterOffset = await firstClusterOffset(video)
-    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
+    const activities: StepActivity[] = []
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null), (activity) => activities.push(activity))
     expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
+    expect(activities.at(-1)).toEqual({ kind: 'rewriting', percent: 100 })
     expect(readMissingSeekHeadTargets(video)).toEqual([])
     expect(await firstClusterOffset(video)).not.toBe(clusterOffset)
   }, REAL_MEDIA_TIMEOUT_MS)
@@ -191,7 +194,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   test('keeps the edited MKV and warns when the remux cannot write its output', async () => {
     const video = await copyWithFullHeader()
     await mkdir(`${video}.remux.tmp`)
-    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null), ignoreActivity)
     expect(outcome.status).toBe('Written')
     expect(outcome.reason).toContain('SeekHead sa neopravil')
     expect(await attachments(video)).toEqual(['filler.bin'])
@@ -206,7 +209,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     await copyFile(tools.mkvpropedit, join(propeditOnly, 'mkvpropedit.exe'))
     const propeditWriter = createMetadataWriter(baseConfig({ mkvToolNixPath: propeditOnly }), { backupDir: join(dir, 'backup') })
     try {
-      const outcome = await propeditWriter.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null))
+      const outcome = await propeditWriter.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null), ignoreActivity)
       expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
       expect(readMissingSeekHeadTargets(video)).toEqual([])
     } finally {
@@ -217,7 +220,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   test('remux keeps the original and removes its output when mkvmerge fails', async () => {
     const video = join(dir, 'not-matroska.mkv')
     await writeFile(video, 'not a matroska file')
-    const outcome = await remuxMatroska(tools, video)
+    const outcome = await remuxMatroska(tools, video, ignoreActivity)
     expect(outcome.ok).toBe(false)
     expect(outcome.ok ? '' : outcome.error).toContain('mkvmerge zlyhal')
     expect(existsSync(`${video}.remux.tmp`)).toBe(false)
@@ -226,7 +229,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   test('writes MKV tags when the cover download fails', async () => {
     const video = await copyFixture('clip.mkv')
-    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), BROKEN_COVER_URL))
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), BROKEN_COVER_URL), ignoreActivity)
     expect(outcome.status).toBe('Written')
     expect(outcome.reason).toContain('cover sa nevložil')
     expect(await attachments(video)).toEqual([])
@@ -235,7 +238,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   test.skipIf(!icarosActive)('Icaros shows the movie Details fields', async () => {
     const video = await copyFixture('clip.mkv')
-    await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL))
+    await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), ignoreActivity)
     expect(
       await reader.read(video, [
         'System.Title',
@@ -261,7 +264,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   test.skipIf(!icarosActive)('Icaros shows the episode title with the show name as subtitle', async () => {
     const video = await copyFixture('clip.mkv')
-    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(thronesEpisodeMetadata(1), null))
+    const outcome = await writer.writeMatroskaTags(video, matroskaPayload(thronesEpisodeMetadata(1), null), ignoreActivity)
     expect(outcome.status).toBe('Written')
     expect(await reader.read(video, ['System.Title', 'System.Media.SubTitle', 'System.Media.Year'])).toEqual({
       'System.Title': 'Winter Is Coming',

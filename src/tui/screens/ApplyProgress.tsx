@@ -1,10 +1,11 @@
+import { basename } from 'node:path'
 import { useEffect, useState } from 'react'
 import { Box, Text } from 'ink'
 import { applyRows } from '../../core/applyRun.ts'
 import type { RunJournal } from '../../core/csvLog.ts'
 import type { MetadataWriter } from '../../core/metadata/metadataWriter.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import type { PlanRow } from '../../core/types.ts'
+import type { PlanRow, StepActivity } from '../../core/types.ts'
 
 export interface ApplyProgressProps {
   rows: PlanRow[]
@@ -14,9 +15,15 @@ export interface ApplyProgressProps {
   onFinished: (finishedRows: PlanRow[]) => void
 }
 
+interface CurrentStep {
+  fileName: string
+  activity: StepActivity | null
+}
+
 export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: ApplyProgressProps) {
   const [results, setResults] = useState<PlanRow[]>(rows)
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [step, setStep] = useState<CurrentStep | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -24,6 +31,8 @@ export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: App
     async function run() {
       const next = [...rows]
       const finished = await applyRows(rows, writer, {
+        onStart: (row) => setStep({ fileName: basename(row.destination || row.source), activity: null }),
+        onActivity: (activity) => setStep((current) => current && { ...current, activity }),
         onRow: (row, index) => {
           next[index] = row
           setResults([...next])
@@ -57,7 +66,22 @@ export function ApplyProgress({ rows, writer, journal, onStep, onFinished }: App
           <StatusBadge status={row.status} /> {row.source}
         </Text>
       ))}
+      {!finished && step && (
+        <Text>
+          {step.fileName}: {activityText(step.activity)}
+        </Text>
+      )}
       {finished && <Text color="green">Hotovo.</Text>}
     </Box>
   )
+}
+
+function activityText(activity: StepActivity | null): string {
+  if (activity === null) return 'Pracujem…'
+  switch (activity.kind) {
+    case 'rewriting':
+      return `Prepisujem súbor: ${activity.percent} %`
+    case 'waitingForFile':
+      return 'Čakám, kým iný program uvoľní súbor…'
+  }
 }

@@ -5,7 +5,7 @@ import { saveRunLog, type RunJournal } from './csvLog.ts'
 import { errorMessage } from './errors.ts'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { buildPlan, buildTagPlan, type BuildPlanOptions } from './planBuilder.ts'
-import type { PlanRow, RunMode } from './types.ts'
+import type { PlanRow, RunMode, StepActivity } from './types.ts'
 
 /** Reason set on rows a stopped run never processed. */
 export const RUN_STOPPED_REASON = 'Nespracované: beh bol ukončený.'
@@ -22,6 +22,10 @@ export class TagNotConfiguredError extends Error {
 }
 
 interface ApplyHooks {
+  /** Called before a row is processed; not for rows a stopped run leaves out. */
+  onStart: (row: PlanRow, index: number) => void
+  /** Belongs to the row of the last `onStart`. */
+  onActivity: (activity: StepActivity) => void
   onRow: (row: PlanRow, index: number) => void
   shouldStop: () => boolean
   /** Gets every finished row before `onRow`, so the run log on disk is never behind the screen. */
@@ -80,9 +84,10 @@ export async function applyRows(rows: PlanRow[], writer: MetadataWriter, hooks: 
   let journalFailed = false
   for (const [index, row] of rows.entries()) {
     stopped ||= hooks.shouldStop()
+    if (!stopped) hooks.onStart(row, index)
     const result: PlanRow = stopped
       ? { ...row, status: 'Skipped', reason: RUN_STOPPED_REASON }
-      : await applyRow(row, writer)
+      : await applyRow(row, writer, hooks.onActivity)
     results.push(result)
     journalFailed = recordRow(hooks.journal, result, journalFailed)
     hooks.onRow(result, index)
@@ -138,9 +143,9 @@ export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
   return logPath
 }
 
-async function applyRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
+async function applyRow(row: PlanRow, writer: MetadataWriter, onActivity: ApplyHooks['onActivity']): Promise<PlanRow> {
   try {
-    return await applyPlanRow(row, writer)
+    return await applyPlanRow(row, writer, onActivity)
   } catch (error) {
     return { ...row, status: 'Failed', reason: errorMessage(error) }
   }

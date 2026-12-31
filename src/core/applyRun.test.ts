@@ -16,7 +16,7 @@ import {
   WriterDisposeError,
 } from './applyRun.ts'
 import { baseConfig } from './testing/baseConfig.ts'
-import { fakeMetadataWriter } from './testing/metadataFakes.ts'
+import { fakeMetadataWriter, matrixFields } from './testing/metadataFakes.ts'
 import type { PlanRow } from './types.ts'
 
 let dir: string
@@ -82,6 +82,7 @@ describe('tag guard', () => {
   })
 })
 
+const noSteps = { onStart: () => undefined, onActivity: () => undefined }
 const noJournal = { record: () => undefined }
 
 describe('applyRows', () => {
@@ -90,6 +91,7 @@ describe('applyRows', () => {
     const recorded: string[] = []
     const reported: string[] = []
     await applyRows([skipRow, { ...skipRow, reason: 'second' }], fakeMetadataWriter(), {
+      ...noSteps,
       onRow: (reportedRow) => reported.push(`${reportedRow.reason} after ${recorded.length}`),
       shouldStop: () => false,
       journal: { record: (recordedRow) => recorded.push(recordedRow.reason) },
@@ -102,6 +104,7 @@ describe('applyRows', () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const reported = spyOn(console, 'error').mockImplementation(() => undefined)
     const results = await applyRows([skipRow, skipRow, skipRow], fakeMetadataWriter(), {
+      ...noSteps,
       onRow: () => undefined,
       shouldStop: () => false,
       journal: {
@@ -124,7 +127,7 @@ describe('applyRows', () => {
     const skipRow = row({ status: 'Skipped', reason: 'kept' })
     const writer = fakeMetadataWriter({ writeNfo: async () => { throw new Error('disk gone') } })
 
-    const results = await applyRows([nfoRow, skipRow], writer, { onRow: () => undefined, shouldStop: () => false, journal: noJournal })
+    const results = await applyRows([nfoRow, skipRow], writer, { ...noSteps, onRow: () => undefined, shouldStop: () => false, journal: noJournal })
 
     expect(results[0]).toEqual({ ...nfoRow, status: 'Failed', reason: 'disk gone' })
     expect(results[1]).toEqual(skipRow)
@@ -137,9 +140,12 @@ describe('applyRows', () => {
     const second = row({ source: join(dir, 'b.mkv'), destination: join(dir, 'out', 'b.mkv') })
     const third = row({ source: join(dir, 'c.mkv'), destination: join(dir, 'out', 'c.mkv') })
     const reported: Array<[number, string]> = []
+    const started: number[] = []
     let stop = false
 
     const results = await applyRows([first, second, third], fakeMetadataWriter(), {
+      ...noSteps,
+      onStart: (_row, index) => started.push(index),
       onRow: (reportedRow, index) => {
         reported.push([index, reportedRow.status])
         stop = true
@@ -151,7 +157,34 @@ describe('applyRows', () => {
     expect(results.map((result) => result.status)).toEqual(['Moved', 'Skipped', 'Skipped'])
     expect(results[1]?.reason).toBe(RUN_STOPPED_REASON)
     expect(results[2]?.reason).toBe(RUN_STOPPED_REASON)
+    expect(started).toEqual([0])
     expect(reported).toEqual([[0, 'Moved'], [1, 'Skipped'], [2, 'Skipped']])
+  })
+})
+
+describe('applyRows steps', () => {
+  test('announces a row before its activity and its result', async () => {
+    const video = join(dir, 'movie.mkv')
+    await writeFile(video, 'x')
+    const tagsRow = row({
+      action: 'WriteTags', source: video, destination: video,
+      payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null, fields: matrixFields() },
+    })
+    const writer = fakeMetadataWriter({
+      writeMatroskaTags: async (_path, _payload, onActivity) => {
+        onActivity({ kind: 'rewriting', percent: 43 })
+        return { status: 'Written', reason: '', backupPath: null }
+      },
+    })
+    const events: string[] = []
+    await applyRows([tagsRow], writer, {
+      onStart: (startedRow, index) => events.push(`start ${index} ${startedRow.status}`),
+      onActivity: (activity) => events.push(`${activity.kind} ${activity.kind === 'rewriting' ? activity.percent : ''}`),
+      onRow: (finishedRow, index) => events.push(`row ${index} ${finishedRow.status}`),
+      shouldStop: () => false,
+      journal: noJournal,
+    })
+    expect(events).toEqual(['start 0 Planned', 'rewriting 43', 'row 0 Written'])
   })
 })
 

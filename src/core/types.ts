@@ -119,6 +119,9 @@ export interface PlanRow {
   episode?: EpisodeRef
 }
 
+/** What a running metadata write is doing right now, when the plain "working" is not enough. */
+export type StepActivity = { kind: 'rewriting'; percent: number } | { kind: 'waitingForFile' }
+
 /** The show folder name, season and episode numbers of a TV video. */
 export interface EpisodeRef {
   show: string

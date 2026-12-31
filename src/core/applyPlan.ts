@@ -2,7 +2,7 @@ import { mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { MetadataWriter } from './metadata/metadataWriter.ts'
 import { pathExists, samePath } from './paths.ts'
-import type { MetadataPayload, PlanAction, PlanRow, RunMode } from './types.ts'
+import type { MetadataPayload, PlanAction, PlanRow, RunMode, StepActivity } from './types.ts'
 
 const METADATA_ACTIONS: ReadonlySet<PlanAction> = new Set(['WriteTags', 'WriteNfo', 'SaveArtwork'])
 
@@ -36,7 +36,11 @@ function requiredPathFor(row: PlanRow, payload: MetadataPayload): string {
   }
 }
 
-async function applyMetadataRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
+async function applyMetadataRow(
+  row: PlanRow,
+  writer: MetadataWriter,
+  onActivity: (activity: StepActivity) => void,
+): Promise<PlanRow> {
   const payload = row.payload
   if (!payload) return { ...row, status: 'Failed', reason: 'Chýbajú metadáta pre zápis.' }
   if ((await videoMoveMissed(row, payload)) || !(await pathExists(requiredPathFor(row, payload)))) {
@@ -45,7 +49,7 @@ async function applyMetadataRow(row: PlanRow, writer: MetadataWriter): Promise<P
   const outcome = await (() => {
     switch (payload.kind) {
       case 'matroskaTags':
-        return writer.writeMatroskaTags(row.destination, payload)
+        return writer.writeMatroskaTags(row.destination, payload, onActivity)
       case 'mp4Properties':
         return writer.writeMp4Properties(row.destination, payload)
       case 'nfo':
@@ -58,9 +62,13 @@ async function applyMetadataRow(row: PlanRow, writer: MetadataWriter): Promise<P
   return outcome.backupPath === null ? result : { ...result, backupPath: outcome.backupPath }
 }
 
-export async function applyPlanRow(row: PlanRow, writer: MetadataWriter): Promise<PlanRow> {
+export async function applyPlanRow(
+  row: PlanRow,
+  writer: MetadataWriter,
+  onActivity: (activity: StepActivity) => void,
+): Promise<PlanRow> {
   if (row.status !== 'Planned') return row
-  if (METADATA_ACTIONS.has(row.action)) return applyMetadataRow(row, writer)
+  if (METADATA_ACTIONS.has(row.action)) return applyMetadataRow(row, writer, onActivity)
   if (!(await pathExists(row.source))) {
     return { ...row, status: 'Failed', reason: 'Zdroj už neexistuje.' }
   }
@@ -79,7 +87,7 @@ export async function applyPlanRow(row: PlanRow, writer: MetadataWriter): Promis
 export async function applyPlan(plan: PlanRow[], writer: MetadataWriter): Promise<PlanRow[]> {
   const result: PlanRow[] = []
   for (const row of plan) {
-    result.push(await applyPlanRow(row, writer))
+    result.push(await applyPlanRow(row, writer, () => undefined))
   }
   return result
 }

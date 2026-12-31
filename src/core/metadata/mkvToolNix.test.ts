@@ -1,4 +1,7 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   attachmentNamesFromIdentify,
   coverAttachmentArgs,
@@ -6,8 +9,10 @@ import {
   mkvMergeOutcome,
   mkvPropeditOutcome,
   mkvToolNixPaths,
+  progressReader,
   remuxArgs,
   remuxOutputPath,
+  renameWhenFree,
   tagsArgs,
 } from './mkvToolNix.ts'
 import { runProcess } from './runProcess.ts'
@@ -120,7 +125,89 @@ describe('mkvMergeOutcome', () => {
   })
 })
 
+describe('progressReader', () => {
+  test.each<[string, string[], number[]]>([
+    ['one line per chunk', ['Progress: 0%\r', 'Progress: 11%\r'], [0, 11]],
+    ['a line split across chunks', ['Progress: 1', '1%', '\r'], [11]],
+    ['several lines in one chunk', ['Progress: 99%\rProgress: 100%\rThe cue entries are being written.\r\n'], [99, 100]],
+    ['a repeated percentage', ['Progress: 11%\rProgress: 11%\r'], [11]],
+    ['another language', ['Fortschritt: 42%\r'], [42]],
+    ['a percentage in a file name', ["'C:\\100% Wolf.mkv': Using the demultiplexer.\r\n"], []],
+  ])('reports each new percentage from %s', (_case, chunks, expected) => {
+    const percents: number[] = []
+    const read = progressReader((percent) => percents.push(percent))
+    for (const chunk of chunks) read(chunk)
+    expect(percents).toEqual(expected)
+  })
+})
+
+// renaming over a directory fails with EPERM on Windows, the same code as a file held by another program
+describe.skipIf(process.platform !== 'win32')('renameWhenFree', () => {
+  let dir: string
+  let from: string
+  let to: string
+  let waits: number[]
+  let waitingReports: number
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'plexorg-rename-'))
+    from = join(dir, 'new.mkv')
+    to = join(dir, 'video.mkv')
+    waits = []
+    waitingReports = 0
+    await writeFile(from, 'new')
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  function renameWith(afterWait: () => Promise<void>): Promise<void> {
+    return renameWhenFree(
+      from,
+      to,
+      () => {
+        waitingReports += 1
+      },
+      async (ms) => {
+        waits.push(ms)
+        await afterWait()
+      },
+    )
+  }
+
+  test('waits until the target is free and then replaces it', async () => {
+    await mkdir(to)
+    await renameWith(async () => {
+      if (waits.length === 2) await rmdir(to)
+    })
+    expect(await readFile(to, 'utf8')).toBe('new')
+    expect(waits).toEqual([1_000, 2_000])
+    expect(waitingReports).toBe(1)
+  })
+
+  test('gives up after 60 s and says another program holds the file', async () => {
+    await mkdir(to)
+    await expect(renameWith(async () => undefined)).rejects.toThrow(/Súbor drží iný program: .*EPERM/)
+    expect(waits.reduce((total, ms) => total + ms, 0)).toBe(60_000)
+  })
+
+  test('fails at once on any other error', async () => {
+    await rm(from)
+    await expect(renameWith(async () => undefined)).rejects.toThrow('ENOENT')
+    expect(waits).toEqual([])
+    expect(waitingReports).toBe(0)
+  })
+})
+
 describe.skipIf(process.platform !== 'win32')('runProcess', () => {
+  test('passes output on while it still returns all of it', async () => {
+    const parts: string[] = []
+    const result = await runProcess('cmd.exe', ['/c', 'echo one& echo two'], (text) => parts.push(text))
+    expect(result.stdout).toBe('one\r\ntwo\r\n')
+    expect(parts.join('')).toBe(result.stdout)
+  })
+
   test('captures output and exit code', async () => {
     const result = await runProcess('cmd.exe', ['/c', 'echo hello& exit 3'])
     expect(result.exitCode).toBe(3)

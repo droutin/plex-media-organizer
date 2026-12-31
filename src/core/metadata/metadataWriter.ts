@@ -5,7 +5,14 @@ import { dirname, join } from 'node:path'
 import type { ResolvedConfig } from '../config.ts'
 import { errorMessage } from '../errors.ts'
 import { backupPathFor, isFileExistsError, moveFileNoClobber } from '../paths.ts'
-import type { ArtworkPayload, MatroskaTagsPayload, Mp4PropertiesPayload, NfoPayload, PlanStatus } from '../types.ts'
+import type {
+  ArtworkPayload,
+  MatroskaTagsPayload,
+  Mp4PropertiesPayload,
+  NfoPayload,
+  PlanStatus,
+  StepActivity,
+} from '../types.ts'
 import { ArtworkExistsError, downloadImage, hideFile, saveNewFile } from './artwork.ts'
 import { isPlexorgNfoFile } from './kodiNfo.ts'
 import { rebuildSeekHeadInPlace } from './matroskaHeader.ts'
@@ -21,7 +28,11 @@ export interface WriteOutcome {
 }
 
 export interface MetadataWriter {
-  writeMatroskaTags(videoPath: string, payload: MatroskaTagsPayload): Promise<WriteOutcome>
+  writeMatroskaTags(
+    videoPath: string,
+    payload: MatroskaTagsPayload,
+    onActivity: (activity: StepActivity) => void,
+  ): Promise<WriteOutcome>
   writeMp4Properties(videoPath: string, payload: Mp4PropertiesPayload): Promise<WriteOutcome>
   writeNfo(nfoPath: string, payload: NfoPayload): Promise<WriteOutcome>
   saveArtwork(imagePath: string, payload: ArtworkPayload): Promise<WriteOutcome>
@@ -109,7 +120,7 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
   }
 
   // mkvpropedit appends what no longer fits and chains a second SeekHead, which Jellyfin's keyframe reader rejects
-  async function rebuildSeekHeadWarning(videoPath: string): Promise<string> {
+  async function rebuildSeekHeadWarning(videoPath: string, onActivity: (activity: StepActivity) => void): Promise<string> {
     try {
       const missing = readMissingSeekHeadTargets(videoPath)
       if (missing === 'unknown') return 'SeekHead sa nedal prečítať; Jellyfin nemusí vedieť pretáčať.'
@@ -121,29 +132,29 @@ export function createMetadataWriter(config: ResolvedConfig, run: { backupDir: s
         case 'damaged':
           return `Hlavička videa je poškodená, obnov súbor z vlastnej zálohy: ${rebuild.error}`
         case 'restored':
-          return `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}. ${await remuxWarning(videoPath)}`.trim()
+          return `Oprava hlavičky na mieste zlyhala, pôvodná sa vrátila: ${rebuild.error}. ${await remuxWarning(videoPath, onActivity)}`.trim()
         case 'notPossible':
-          return await remuxWarning(videoPath)
+          return await remuxWarning(videoPath, onActivity)
       }
     } catch (error) {
       return `SeekHead sa neopravil: ${errorMessage(error)}`
     }
   }
 
-  async function remuxWarning(videoPath: string): Promise<string> {
-    const remux = await remuxMatroska(tools, videoPath)
+  async function remuxWarning(videoPath: string, onActivity: (activity: StepActivity) => void): Promise<string> {
+    const remux = await remuxMatroska(tools, videoPath, onActivity)
     return remux.ok ? remux.warning : `SeekHead sa neopravil: ${remux.error}`
   }
 
   return {
-    async writeMatroskaTags(videoPath, payload) {
+    async writeMatroskaTags(videoPath, payload, onActivity) {
       const coverWarning = payload.coverUrl === null ? '' : await embedCoverWarning(videoPath, payload.coverUrl)
       try {
         const tagsPath = await nextWorkFile('.xml')
         await writeFile(tagsPath, payload.tagsXml, 'utf8')
         const tags = await writeTags(tools, videoPath, payload.segmentTitle, tagsPath)
         if (!tags.ok) return failed(tags.error)
-        const seekHeadWarning = await rebuildSeekHeadWarning(videoPath)
+        const seekHeadWarning = await rebuildSeekHeadWarning(videoPath, onActivity)
         return written(coverWarning, tags.warning, seekHeadWarning, await verifyTitle(videoPath, payload.segmentTitle))
       } catch (error) {
         return failed(`Zápis MKV tagov zlyhal: ${errorMessage(error)}`)
