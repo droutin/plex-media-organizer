@@ -342,14 +342,19 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
   return plan
 }
 
-/** The longest name of a video next to the subtitle that its own name equals or continues after a separator. */
+/** The longest name of a video next to the subtitle that the subtitle's name equals or continues. */
 function closestVideoName(subtitle: SourceFile, siblings: readonly SourceFile[]): string | null {
   const baseName = subtitle.baseName.toLowerCase()
   const names = siblings
     .filter((file) => VIDEO_EXTENSIONS.has(file.extension))
     .map((file) => file.baseName.toLowerCase())
-    .filter((name) => baseName.startsWith(name) && !/^[\p{L}\p{N}]/u.test(baseName.slice(name.length)))
+    .filter((name) => baseName.startsWith(name) && isNameBoundary(name, baseName.slice(name.length)))
   return names.toSorted((a, b) => b.length - a.length)[0] ?? null
+}
+
+// a letter right after a digit starts a language mark (S01E02CZ); a digit after a digit makes another number
+function isNameBoundary(name: string, rest: string): boolean {
+  return !/^[\p{L}\p{N}]/u.test(rest) || (/\p{N}$/u.test(name) && /^\p{L}/u.test(rest))
 }
 
 export interface BuildPlanOptions {
