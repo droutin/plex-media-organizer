@@ -211,7 +211,7 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
   function assignAgain(node: UnmatchedNode) {
     onRunClosed()
     setOpened(node)
-    setAssign((state) => state ?? initialAssign(node.titleGuess))
+    setAssign((state) => (state !== null && opened?.id === node.id ? state : initialAssign(node.titleGuess)))
   }
 
   function closePanel() {

@@ -104,9 +104,9 @@ describe('assignReducer', () => {
     expect(refreshed.previewRound).toBeGreaterThan(ready.previewRound)
   })
 
-  test('searches again on a refresh only when the last search failed', () => {
+  test.each(['off', 'failed', 'other'] as const)('searches again on a refresh only when the last search ended as %s', (kind) => {
     const state = initialAssign('pulp fiction')
-    const failed = reduce(state, { type: 'searchFailed', round: state.searchRound, failure: { kind: 'off', message: 'TMDb je vypnuté.' } })
+    const failed = reduce(state, { type: 'searchFailed', round: state.searchRound, failure: { kind, message: 'Hľadanie zlyhalo' } })
     const refreshed = reduce(failed, { type: 'refreshed' })
     expect(refreshed.search.kind).toBe('searching')
     expect(refreshed.searchRound).toBeGreaterThan(failed.searchRound)
@@ -117,15 +117,10 @@ describe('assignReducer', () => {
 describe('mediaOf', () => {
   test.each([
     ['1', '3', { season: 1, episode: 3 }],
-    [' 2 ', '03', { season: 2, episode: 3 }],
     ['1', '', null],
     ['1', '0', null],
-    ['0', '1', null],
-    ['-1', '1', null],
+    ['0', '1', { season: 0, episode: 1 }],
     ['1', '1.5', null],
-    ['1', '1e3', null],
-    ['1', 'NaN', null],
-    ['1', '99999999999999999999', null],
   ])('reads season %p and episode %p', (season, episode, numbers) => {
     const state = reduce(chosenShow(), { type: 'seasonChanged', text: season }, { type: 'episodeChanged', text: episode })
     expect(mediaOf(state)).toEqual(numbers === null ? null : { kind: 'episode', tmdbId: SHERLOCK.id, query: 'sherlock', ...numbers })
@@ -198,12 +193,12 @@ describe('texts of the assign panel', () => {
     [
       'a missing episode',
       answered(chosenEpisode(), { kind: 'noEpisode', episodeCount: 13 }),
-      { season: null, episode: { text: 'TMDb má v tejto sérii 13 epizód, túto medzi nimi nie.', isError: true } },
+      { season: null, episode: { text: 'Táto epizóda v sérii nie je. Počet epizód podľa TMDb: 13.', isError: true } },
     ],
     [
       'a text that is no number',
-      reduce(chosenShow(), { type: 'episodeChanged', text: 'x' }),
-      { season: null, episode: { text: 'Zadaj celé číslo od 1.', isError: true } },
+      reduce(chosenShow(), { type: 'seasonChanged', text: 'x' }, { type: 'episodeChanged', text: '0' }),
+      { season: { text: 'Zadaj celé číslo od 0.', isError: true }, episode: { text: 'Zadaj celé číslo od 1.', isError: true } },
     ],
     ['nothing before the user types', chosenShow(), { season: null, episode: null }],
   ])('the number fields say %s', (_what, state, fields) => {

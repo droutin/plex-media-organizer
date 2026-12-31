@@ -18,6 +18,7 @@ import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
 import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import { TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../core/tmdbSchemas.ts'
+import type { NfoPayload } from '../core/types.ts'
 import type { ApplyEvent, LibraryPlanRequest, PlanEvent, RunEvent, UndoEvent } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 
@@ -1032,11 +1033,12 @@ describe('config', () => {
 describe('assign', () => {
   const VIDEO = 'pulp_cz_final'
   const MOVIE = { kind: 'movie', tmdbId: 603 } as const
+  const EPISODE = { kind: 'episode', tmdbId: 1399, season: 1, episode: 2, query: 'thrones' } as const
   const MATRIX = () => join(dir, 'Movies', 'The Matrix (1999)', 'The Matrix (1999)')
   const review = (name: string) => join(dir, 'Review', name)
   const nothing = () => undefined
 
-  async function assignSession(overrides: Partial<TmdbClient> = {}, config: Partial<ConfigDraft> = {}) {
+  async function assignSession(overrides: Partial<TmdbClient> = {}, config: Partial<ConfigDraft> = {}, writer: Partial<MetadataWriter> = {}) {
     await mkdir(join(dir, 'Review'), { recursive: true })
     await writeFile(review(`${VIDEO}.mkv`), 'video')
     await writeFile(review(`${VIDEO}.srt`), 'subtitle')
@@ -1047,7 +1049,7 @@ describe('assign', () => {
       getSeason: async () => TmdbSeasonSchema.parse(loadJsonFixture('tmdb-season-1399-1.json')),
       ...overrides,
     })
-    const target = new GuiSession({ configPath: configPath(), planOptions: { client, cache: fakeTmdbCache() }, createWriter: () => fakeMetadataWriter(), crashLog })
+    const target = new GuiSession({ configPath: configPath(), planOptions: { client, cache: fakeTmdbCache() }, createWriter: () => fakeMetadataWriter(writer), crashLog })
     await target.scanLibrary('unmatched')
     return target
   }
@@ -1120,12 +1122,108 @@ describe('assign', () => {
     await writeFile(join(show, 'tvshow.nfo'), '<tvshow><title>Hra o tróny</title><uniqueid type="tmdb" default="true">1399</uniqueid></tvshow>')
     const target = await assignSession()
 
-    const media = { kind: 'episode', tmdbId: 1399, season: 1, episode: 2, query: 'thrones' } as const
-    expect(await target.previewAssign({ video: review(`${VIDEO}.mkv`), media })).toMatchObject({
+    expect(await target.previewAssign({ video: review(`${VIDEO}.mkv`), media: EPISODE })).toMatchObject({
       destination: join(show, 'Season 01', 'Hra o tróny - S01E02 - The Kingsroad.mkv'),
       episodeCount: 3,
       episodeName: 'The Kingsroad',
     })
+  })
+
+  test.each<[string, (show: string) => Promise<string>]>([
+    [
+      'renamed after the scan',
+      async (show) => {
+        const renamed = join(dirname(show), 'Hra o tróny CZ')
+        await rename(show, renamed)
+        return renamed
+      },
+    ],
+    [
+      'in a library the settings name since the scan',
+      async (show) => {
+        const library = join(dir, 'Seriály')
+        await rename(dirname(show), library)
+        await saveConfigDraft(configPath(), draft({ unmatchedPath: join(dir, 'Review'), tvShowsPath: library }))
+        return join(library, basename(show))
+      },
+    ],
+  ])('finds the folder of the show %s', async (_case, change) => {
+    const show = join(dir, 'TV Shows', 'Hra o tróny')
+    await mkdir(join(show, 'Season 01'), { recursive: true })
+    await writeFile(join(show, 'Season 01', 'Hra o tróny - S01E01.mkv'), '')
+    await writeFile(join(show, 'tvshow.nfo'), '<tvshow><uniqueid type="tmdb">1399</uniqueid></tvshow>')
+    const target = await assignSession()
+    await target.scanLibrary('shows')
+
+    const expected = await change(show)
+
+    const preview = await target.previewAssign({ video: review(`${VIDEO}.mkv`), media: EPISODE })
+    if (preview.kind !== 'ready') throw new Error(`expected a ready preview, got ${preview.kind}`)
+    expect(dirname(dirname(preview.destination))).toBe(expected)
+  })
+
+  test('refuses a preview made before a run', async () => {
+    const target = await assignSession()
+    const { previewId } = await readyPreview(target)
+
+    await planAndApply(target)
+
+    await expect(target.applyAssign(previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    expect(await exists(review(`${VIDEO}.mkv`))).toBe(true)
+  })
+
+  test('a preview made during an assign run is refused after it, one asked for again is not', async () => {
+    await mkdir(join(dir, 'Review'))
+    await writeFile(review('other.mkv'), 'other')
+    const target = await assignSession()
+    const first = await readyPreview(target)
+    const previewOther = () => target.previewAssign({ video: review('other.mkv'), media: EPISODE })
+    let during: ReturnType<typeof previewOther> | null = null
+    await target.applyAssign(first.previewId, (event) => {
+      if (event.type !== 'row' || event.index !== 0) return
+      target.pauseRun()
+      during = previewOther()
+      void during.finally(() => target.resumeRun())
+    })
+    const early = await during!
+    if (early.kind !== 'ready') throw new Error(`expected a ready preview, got ${early.kind}`)
+
+    await expect(target.applyAssign(early.previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    const again = await previewOther()
+    if (again.kind !== 'ready') throw new Error(`expected a ready preview, got ${again.kind}`)
+    await target.applyAssign(again.previewId, nothing)
+
+    expect(readFileSync(again.destination, 'utf8')).toBe('other')
+  })
+
+  test('undo keeps the files of a show folder while another video is in it, and the run is still undone', async () => {
+    const other = join(dir, 'TV Shows', 'Game of Thrones (2011)', 'Season 01', 'other.mkv')
+    const writer = {
+      writeNfo: async (path: string, { content }: NfoPayload) => {
+        await writeFile(path, content)
+        return { status: 'Written', reason: '', backupPath: null } as const
+      },
+    }
+    const target = await assignSession({}, { writeNfo: true }, writer)
+    const preview = await target.previewAssign({ video: review(`${VIDEO}.mkv`), media: EPISODE })
+    if (preview.kind !== 'ready') throw new Error(`expected a ready preview, got ${preview.kind}`)
+    const apply = collector<ApplyEvent>()
+    await target.applyAssign(preview.previewId, apply.emit)
+    const done = apply.events.at(-1)
+    if (done?.type !== 'done') throw new Error('expected a done event')
+    await writeFile(other, '')
+
+    const undoPreview = await target.previewUndo(done.logPath)
+    const undo = collector<UndoEvent>()
+    await target.applyUndo(done.logPath, undo.emit)
+
+    const showNfo = join(dirname(dirname(other)), 'tvshow.nfo')
+    const episodeNfo = preview.destination.replace('.mkv', '.nfo')
+    expect(undoPreview.counts.deletes).toBe(1)
+    expect(undoPreview.rows.flatMap((row) => (row.kind === 'delete' ? [row.path] : []))).toEqual([episodeNfo])
+    expect(undoRowsOf(undo.events).at(-1)?.row).toMatchObject({ path: showNfo, status: 'Skipped', reason: 'Ostáva, v priečinku je ďalšie video.' })
+    expect([await exists(showNfo), await exists(episodeNfo)]).toEqual([true, false])
+    expect((await target.processes())[0]?.undoBlock).toBe('undone')
   })
 
   test('runs only the newest preview', async () => {

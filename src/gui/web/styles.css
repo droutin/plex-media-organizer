@@ -593,7 +593,6 @@ progress:indeterminate::-webkit-progress-bar {
 }
 
 .detail-fields th {
-  position: static;
   width: 35%;
   background: none;
 }
@@ -747,13 +746,6 @@ input[type='checkbox']:disabled::after {
   height: 24px;
 }
 
-.table-wrap {
-  max-height: calc(100vh - 176px);
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
 table {
   width: 100%;
   border-collapse: collapse;
@@ -768,10 +760,7 @@ td {
 }
 
 th {
-  position: sticky;
-  top: 0;
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--border);
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
@@ -781,10 +770,6 @@ th {
 
 tbody tr:hover td {
   background: var(--hover);
-}
-
-.count {
-  font-variant-numeric: tabular-nums;
 }
 
 .thumb,

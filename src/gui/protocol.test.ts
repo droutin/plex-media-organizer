@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   applyRequestSchema,
+  assignPreviewRequestSchema,
   configDraftSchema,
   encodeEvent,
   libraryPlanRequestSchema,
@@ -16,6 +17,15 @@ import { matrixFields } from '../core/testing/metadataFakes.ts'
 import { buildPlanItemDetail } from '../core/planDetail.ts'
 import type { PlanRow } from '../core/types.ts'
 import type { UndoRow } from '../core/undoPlan.ts'
+
+test.each<[string, number, number, boolean]>([
+  ['an episode of the specials', 0, 1, true],
+  ['the episode zero', 1, 0, false],
+  ['a negative season', -1, 1, false],
+])('assigning %s: season %d, episode %d, accepted %p', (_case, season, episode, isAccepted) => {
+  const media = { kind: 'episode', tmdbId: 1399, season, episode, query: 'thrones' }
+  expect(assignPreviewRequestSchema.safeParse({ assignment: { video: 'C:\\x.mkv', media } }).success).toBe(isAccepted)
+})
 
 function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream({

@@ -85,12 +85,15 @@ export function getQualityTag(text: string, enabled: boolean): string {
   return tags.length === 0 ? '' : ` [${tags.join(' ')}]`
 }
 
-const PLEX_TAG_PATTERN = /\{(?:tmdb-\d+|tvdb-\d+|imdb-tt\d+|edition-[^{}]+)\}/gi
+const PLEX_TAG_PATTERNS = {
+  all: /\{(?:tmdb-\d+|tvdb-\d+|imdb-tt\d+|edition-[^{}]+)\}/gi,
+  edition: /\{edition-[^{}]+\}/gi,
+}
 
-export function getPlexTags(text: string): string {
+export function getPlexTags(text: string, kept: keyof typeof PLEX_TAG_PATTERNS = 'all'): string {
   if (!text || text.trim() === '') return ''
   const found: string[] = []
-  for (const match of text.matchAll(PLEX_TAG_PATTERN)) {
+  for (const match of text.matchAll(PLEX_TAG_PATTERNS[kept])) {
     if (!found.includes(match[0])) found.push(match[0])
   }
   return found.length === 0 ? '' : ' ' + found.join(' ')

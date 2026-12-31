@@ -151,7 +151,7 @@ describe('applyRows', () => {
     expect(reported).toEqual([[0, 'Moved'], [1, 'Skipped'], [2, 'Skipped']])
   })
 
-  test('a subtitle stays with a video whose target appeared before the run', async () => {
+  test('a video whose target appeared before the run keeps its subtitle and gets no tags', async () => {
     const source = join(dir, 'film.mkv')
     const subtitle = join(dir, 'film.srt')
     const taken = join(dir, 'out', 'Film (2000).mkv')
@@ -160,6 +160,10 @@ describe('applyRows', () => {
     const plan = [
       row({ source, destination: taken }),
       row({ action: 'MoveSidecar', mediaType: 'Sidecar', source: subtitle, destination: join(dir, 'out', 'Film (2000).srt'), videoSources: [source] }),
+      row({
+        action: 'WriteTags', source, destination: taken, videoSources: [source],
+        payload: { kind: 'matroskaTags', segmentTitle: 'X', tagsXml: '', coverUrl: null, fields: matrixFields() },
+      }),
     ]
 
     const { rows: results } = await applyRows(groupRowsByVideo(plan), fakeMetadataWriter(), {
@@ -169,7 +173,7 @@ describe('applyRows', () => {
       journal: noJournal,
     })
 
-    expect(results.map((result) => result.status)).toEqual(['Conflict', 'Skipped'])
+    expect(results.map((result) => result.status)).toEqual(['Conflict', 'Skipped', 'Skipped'])
     expect(await readFile(subtitle, 'utf8')).toBe(subtitle)
     expect(await readFile(taken, 'utf8')).toBe(taken)
   })

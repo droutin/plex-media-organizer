@@ -3,7 +3,7 @@ import { useEffect, useId, useRef } from 'react'
 import { errorMessage } from '../../../core/errors.ts'
 import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { UnmatchedNode } from '../../../core/library/libraryTypes.ts'
-import type { AssignPreview } from '../../protocol.ts'
+import { ASSIGN_TABS, type AssignPreview } from '../../protocol.ts'
 import { previewAssign, searchTmdb } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
 import {
@@ -45,15 +45,13 @@ export interface AssignPanelProps {
   onClose: () => void
 }
 
-/** How long the user pauses before what was typed is sent. */
+/** How long the user pauses before what was typed is sent; a starting guess, not measured. */
 const TYPING_PAUSE_MS = 400
 
 const KINDS: ReadonlyArray<{ id: AssignKind; label: string }> = [
   { id: 'movie', label: 'Film' },
   { id: 'episode', label: 'Epizóda' },
 ]
-
-const TARGET_TABS: Record<AssignKind, AssignStart['tab']> = { movie: 'movies', episode: 'shows' }
 
 /** Finds the movie or the episode a video is on TMDb and shows where the video would go. */
 export function AssignPanel(props: AssignPanelProps) {
@@ -113,7 +111,7 @@ export function AssignPanel(props: AssignPanelProps) {
             disabled={decision.kind === 'blocked'}
             aria-describedby={reasonId}
             onClick={() => {
-              if (decision.kind === 'allowed') props.onMove(TARGET_TABS[state.kind], decision.previewId)
+              if (decision.kind === 'allowed') props.onMove(ASSIGN_TABS[state.kind], decision.previewId)
             }}
           >
             {MOVE_LABELS[state.kind]}
@@ -150,7 +148,7 @@ export function AssignPanel(props: AssignPanelProps) {
           <kbd aria-hidden="true">/</kbd>
         </div>
       </div>
-      {(search.kind === 'off' || search.kind === 'failed') && <Failure failure={search} onRetry={retry} onOpenSettings={onOpenSettings} />}
+      {'message' in search && <Failure failure={search} onRetry={retry} onOpenSettings={onOpenSettings} />}
       {search.kind === 'found' && titles.length === 0 && (
         <Notice tone="warning" role="status">
           TMDb nič nenašlo. Skús pôvodný alebo anglický názov.
@@ -186,7 +184,7 @@ export function AssignPanel(props: AssignPanelProps) {
           <NumberField label="Epizóda" value={state.episode} note={notes.episode} onChange={(text) => onChange({ type: 'episodeChanged', text })} />
         </div>
       )}
-      {(preview.kind === 'off' || preview.kind === 'failed') && <Failure failure={preview} onRetry={retry} onOpenSettings={onOpenSettings} />}
+      {'message' in preview && <Failure failure={preview} onRetry={retry} onOpenSettings={onOpenSettings} />}
       {refusal !== null && (
         <Notice tone="warning" role="status">
           {refusal}
@@ -215,10 +213,11 @@ function Failure({ failure, onRetry, onOpenSettings }: { failure: AssignFailure;
         </div>
       )
     case 'failed':
+    case 'other':
       return (
         <div className="assign-failure">
           <Notice tone="danger" role="alert">
-            {failure.message}. Skontroluj pripojenie a TMDb API kľúč.
+            {failure.kind === 'failed' ? `${failure.message}. Skontroluj pripojenie a TMDb API kľúč.` : failure.message}
           </Notice>
           <Button icon={RefreshCw} onClick={onRetry}>
             Skúsiť znova
@@ -289,7 +288,9 @@ function requestAfterPause<Answer>(
         if (!signal.aborted) onAnswer(answer)
       },
       (error: unknown) => {
-        if (!signal.aborted) onFailure({ kind: hasApiCode(error, 'tmdb-off') ? 'off' : 'failed', message: errorMessage(error) })
+        if (signal.aborted) return
+        const kind = hasApiCode(error, 'tmdb-off') ? 'off' : hasApiCode(error, 'tmdb-failed') ? 'failed' : 'other'
+        onFailure({ kind, message: errorMessage(error) })
       },
     )
   }, TYPING_PAUSE_MS)

@@ -236,6 +236,13 @@ describe('scanSourceFiles', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
+  test('splits off an extension in capital letters', async () => {
+    const video = join(dir, 'Film.MKV')
+    await writeFile(video, '')
+    const { files } = await scanSourceFiles(dir)
+    expect(files.find((file) => file.fullPath === video)).toMatchObject({ baseName: 'Film', extension: '.mkv' })
+  })
+
   test('recursively lists every file with size and split name/extension', async () => {
     const { files, warnings } = await scanSourceFiles(dir)
     expect(files).toHaveLength(2)

@@ -16,7 +16,7 @@ test.each<[string, Parameters<typeof settingsSubtitle>[0]]>([
   ['1 neuložená zmena', { firstRun: false, isRunning: false, changes: 1 }],
   ['2 neuložené zmeny', { firstRun: false, isRunning: false, changes: 2 }],
   ['5 neuložených zmien', { firstRun: false, isRunning: false, changes: 5 }],
-  ['Beží usporiadanie', { firstRun: false, isRunning: true, changes: 2 }],
+  ['Beží operácia', { firstRun: false, isRunning: true, changes: 2 }],
   ['Prvé spustenie', { firstRun: true, isRunning: false, changes: 2 }],
 ])('says "%s" under the title', (subtitle, state) => {
   expect(settingsSubtitle(state)).toBe(subtitle)

@@ -105,7 +105,8 @@ export function parseTvEpisode(
   }
 
   const yearText = year === null ? '' : ` (${year})`
-  const folderTitle = override?.folderName ?? `${showTitle}${yearText}${getPlexTags(`${file.directoryName} ${stem}`)}`
+  const plexTags = getPlexTags(`${file.directoryName} ${stem}`, override?.isAssigned ? 'edition' : 'all')
+  const folderTitle = override?.folderName ?? `${showTitle}${yearText}${plexTags}`
 
   let episodeCode = `S${pad2(season)}E${pad2(episodeStart)}`
   if (episodeEnd !== null) episodeCode += `-E${pad2(episodeEnd)}`

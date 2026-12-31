@@ -9,7 +9,7 @@ export function changeCount(saved: ConfigDraft, draft: ConfigDraft): number {
 
 export function settingsSubtitle({ firstRun, isRunning, changes }: { firstRun: boolean; isRunning: boolean; changes: number }): string {
   if (firstRun) return 'Prvé spustenie'
-  if (isRunning) return 'Beží usporiadanie'
+  if (isRunning) return 'Beží operácia'
   if (changes === 0) return 'Všetko je uložené'
   if (changes === 1) return '1 neuložená zmena'
   return `${changes} ${isFew(changes) ? 'neuložené zmeny' : 'neuložených zmien'}`

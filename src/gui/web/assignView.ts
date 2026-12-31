@@ -9,9 +9,9 @@ import type { RunControls } from './useRun.ts'
 
 export type AssignKind = Assignment['media']['kind']
 
-/** Why TMDb gave no answer; `off` is mended in the settings, `failed` by trying again. */
+/** Why there is no answer; `off` is mended in the settings, `failed` is TMDb not answering, `other` is any other failure. */
 export interface AssignFailure {
-  kind: 'off' | 'failed'
+  kind: 'off' | 'failed' | 'other'
   message: string
 }
 
@@ -90,7 +90,7 @@ export function assignReducer(state: AssignState, action: AssignAction): AssignS
     case 'previewFailed':
       return action.round === state.previewRound ? { ...state, preview: action.failure } : state
     case 'refreshed':
-      return state.search.kind === 'off' || state.search.kind === 'failed' ? searchedAgain(state) : previewedAgain(state)
+      return 'message' in state.search ? searchedAgain(state) : previewedAgain(state)
   }
 }
 
@@ -101,7 +101,7 @@ export function mediaOf({ kind, query, chosen, season, episode }: AssignState): 
     case 'movie':
       return { kind, tmdbId: chosen.id }
     case 'episode': {
-      const numbers = { season: positiveNumber(season), episode: positiveNumber(episode) }
+      const numbers = { season: seasonNumber(season), episode: episodeNumber(episode) }
       if (numbers.season === null || numbers.episode === null) return null
       return { kind, tmdbId: chosen.id, season: numbers.season, episode: numbers.episode, query: query.trim() }
     }
@@ -132,6 +132,7 @@ export function nextStepHint(state: AssignState): string | null {
       return 'Hľadám na TMDb…'
     case 'off':
     case 'failed':
+    case 'other':
       return null
     case 'found':
       break
@@ -173,15 +174,18 @@ export function numberFields({ season, episode, preview }: AssignState): Record<
   const answer = preview.kind === 'answered' ? preview.answer : null
   const error = (text: string): NumberFieldNote => ({ text, isError: true })
   const known = (text: string | null): NumberFieldNote | null => (text === null ? null : { text, isError: false })
-  const isWrong = (text: string) => text.trim() !== '' && positiveNumber(text) === null
-  const notes = { season: isWrong(season) ? error('Zadaj celé číslo od 1.') : null, episode: isWrong(episode) ? error('Zadaj celé číslo od 1.') : null }
+  const isWrong = (text: string, read: (text: string) => number | null) => text.trim() !== '' && read(text) === null
+  const notes = {
+    season: isWrong(season, seasonNumber) ? error('Zadaj celé číslo od 0.') : null,
+    episode: isWrong(episode, episodeNumber) ? error('Zadaj celé číslo od 1.') : null,
+  }
   switch (answer?.kind) {
     case 'ready':
       return { season: known(answer.episodeCount === null ? null : episodeCountLabel(answer.episodeCount)), episode: known(answer.episodeName) }
     case 'noSeason':
       return { ...notes, season: error('Túto sériu TMDb nemá.') }
     case 'noEpisode':
-      return { ...notes, episode: error(`TMDb má v tejto sérii ${episodeCountLabel(answer.episodeCount)}, túto medzi nimi nie.`) }
+      return { ...notes, episode: error(`Táto epizóda v sérii nie je. Počet epizód podľa TMDb: ${answer.episodeCount}.`) }
     case 'notFound':
     case 'noYear':
     case undefined:
@@ -302,9 +306,18 @@ function isUsable(kind: AssignKind, title: TmdbTitle): boolean {
   return kind === 'episode' || title.year !== null
 }
 
-function positiveNumber(text: string): number | null {
-  const value = /^\d+$/.test(text.trim()) ? Number(text) : 0
-  return value > 0 && Number.isSafeInteger(value) ? value : null
+// season 0 holds the specials
+function seasonNumber(text: string): number | null {
+  return wholeNumber(text, 0)
+}
+
+function episodeNumber(text: string): number | null {
+  return wholeNumber(text, 1)
+}
+
+function wholeNumber(text: string, min: number): number | null {
+  const value = /^\d+$/.test(text.trim()) ? Number(text) : NaN
+  return value >= min && Number.isSafeInteger(value) ? value : null
 }
 
 function episodeCountLabel(count: number): string {

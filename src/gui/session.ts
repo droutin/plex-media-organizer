@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
+import { dirname, extname, join } from 'node:path'
 import {
   applyRows,
   assertTagConfigured,
@@ -22,12 +22,14 @@ import { takeUnfinishedRun, type CrashLog, type UnfinishedRun } from '../core/cr
 import { listRunLogs, readRunLog, saveRunLog, startRunLog } from '../core/csvLog.ts'
 import { scanMovies, scanShows, scanUnmatched } from '../core/library/libraryScan.ts'
 import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode, UnmatchedNode } from '../core/library/libraryTypes.ts'
+import { readNfo } from '../core/library/nfoReader.ts'
 import { createVideoReader, type VideoCover, type VideoReader, type VideoTags } from '../core/library/videoTags.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
+import { TVSHOW_NFO_FILE } from '../core/metadata/kodiNfo.ts'
 import type { WholeNodes } from '../core/metadata/metadataRows.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { mkvToolNixPaths, type MkvToolNixPaths } from '../core/metadata/mkvToolNix.ts'
-import { isUnderPath, samePath } from '../core/paths.ts'
+import { hasErrorCode, isUnderPath, samePath } from '../core/paths.ts'
 import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
 import { buildTagPlan, metadataEnvironmentFor, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
 import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
@@ -49,7 +51,7 @@ import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmd
 import { createTmdbClient, TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import type { PlanRow, RunMode } from '../core/types.ts'
 import { readUndoneSteps, withUndoJournal } from '../core/undoJournal.ts'
-import { buildUndoPlan, countRetainedTagWrites } from '../core/undoPlan.ts'
+import { buildUndoPlan, countRetainedTagWrites, withoutKeptFiles, type UndoRow } from '../core/undoPlan.ts'
 import {
   countMovedBack,
   countUndoKinds,
@@ -63,6 +65,7 @@ import {
 import { groupRowsByVideo } from '../core/videoOrder.ts'
 import { RunFeed } from './runFeed.ts'
 import {
+  ASSIGN_TABS,
   PLAN_SLOTS,
   toPlanRowView,
   type ActiveRun,
@@ -145,7 +148,8 @@ export class GuiSession {
   private previewRound = 0
   /** Set while settings are saved, from the cancel of a plan in preparation on; nothing starts meanwhile. */
   private isSaving = false
-  private undoReview: UndoPreview | null = null
+  /** The previewed undo; `steps` also holds the files the preview leaves out because they stay. */
+  private undoReview: { preview: UndoPreview; steps: UndoRow[] } | null = null
   private run: Run = { kind: 'idle' }
   private lastScans: {
     movies: LibraryScanResult<MovieNode> | null
@@ -374,8 +378,7 @@ export class GuiSession {
     const [videoRow] = rows
     if (videoRow === undefined) throw new SessionError('unknown-source', `Video už v priečinku nerozpoznaných nie je: ${source}`)
     const previewId = crypto.randomUUID()
-    const tab = media.kind === 'movie' ? 'movies' : 'shows'
-    this.plans.unmatched = { previewId, place: { slot: 'unmatched', tab }, mode: 'Assign', runId, timestamp, rows, config }
+    this.plans.unmatched = { previewId, place: { slot: 'unmatched', tab: ASSIGN_TABS[media.kind] }, mode: 'Assign', runId, timestamp, rows, config }
     const companions = rows.filter((row) => row.action === 'MoveSidecar')
     return {
       kind: 'ready',
@@ -488,9 +491,7 @@ export class GuiSession {
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
-      const { slot } = plan.place
-      // another preview may have taken the slot while the run went on
-      if (this.plans[slot] === plan) this.plans[slot] = null
+      this.plans[plan.place.slot] = null
       this.finishRun()
       feed.close()
     }
@@ -510,12 +511,14 @@ export class GuiSession {
     await this.requireUndoableLog(logPath)
     const logRows = await readRunLog(logPath)
     const undone = await readUndoneSteps(logPath)
+    const steps = buildUndoPlan(logRows, undone)
+    const rows = await withoutKeptFiles(steps)
     this.requireIdle()
-    const rows = buildUndoPlan(logRows, undone)
-    if (rows.length === 0 && undone.size > 0) throw this.wrongState('Beh je už vrátený.')
+    if (steps.length === 0 && undone.size > 0) throw this.wrongState('Beh je už vrátený.')
     const counts = { ...countUndoKinds(rows), ...countMovedBack(logRows, rows), retainedTagWrites: countRetainedTagWrites(logRows) }
-    this.undoReview = { logPath, mode: logMode(logPath), rows, counts }
-    return this.undoReview
+    const preview = { logPath, mode: logMode(logPath), rows, counts }
+    this.undoReview = { preview, steps }
+    return preview
   }
 
   async applyUndo(logPath: string, emit: (event: UndoEvent) => void, gone?: AbortSignal): Promise<void> {
@@ -523,23 +526,24 @@ export class GuiSession {
     const review = this.undoReview
     if (review === null) throw this.wrongState('Nie je pripravený náhľad vrátenia.')
     // of two previews asked for at once, the last one to finish is kept
-    if (review.logPath !== logPath) throw this.wrongState('Pripravený je náhľad iného behu. Vyber beh znova.')
+    const { preview, steps } = review
+    if (preview.logPath !== logPath) throw this.wrongState('Pripravený je náhľad iného behu. Vyber beh znova.')
     const control = new RunControl()
     const feed = new RunFeed<UndoEvent>()
     void feed.follow(emit, gone)
     this.setRun({ kind: 'undoing', logPath, control, feed })
     const startedAt = new Date().toISOString()
-    feed.publish({ type: 'started', startedAt, mode: review.mode, logPath, counts: review.counts })
+    feed.publish({ type: 'started', startedAt, mode: preview.mode, logPath, counts: preview.counts })
     let isRecorded = false
     const { crashLog } = this.options
-    const total = review.rows.length
+    const total = steps.length
     try {
       await this.stopReads()
       const before = await readUndoInfo(logPath)
       await writeUndoInfo(logPath, { kind: 'running', startedAt })
       isRecorded = true
       const { rows: results, stopped } = await withUndoJournal(logPath, (record) =>
-        trackedUndo(review.logPath, review.rows, crashLog, {
+        trackedUndo(logPath, steps, crashLog, {
           onRow: (row, index, isLeftOut) => {
             record(row)
             feed.publish({ type: 'row', index, total, row, isLeftOut })
@@ -747,9 +751,17 @@ export class GuiSession {
 
   /** The folder the show already has right in the shows library, so its episodes do not end up in two folders. */
   private async knownShowFolder(tmdbId: number, tvShowsPath: string): Promise<string | null> {
-    if (this.lastScans.shows === null) await this.scanLibrary('shows')
-    const show = okNodes(this.lastScans.shows).find((node) => tmdbIdOf(node.nfo) === tmdbId && samePath(dirname(node.directory), tvShowsPath))
-    return show === undefined ? null : basename(show.directory)
+    let names: string[]
+    try {
+      names = await readdir(tvShowsPath)
+    } catch (error) {
+      if (hasErrorCode(error, 'ENOENT')) return null
+      throw error
+    }
+    for (const name of names) {
+      if (tmdbIdOf(await readNfo(join(tvShowsPath, name, TVSHOW_NFO_FILE))) === tmdbId) return name
+    }
+    return null
   }
 
   private async readVideo<T>(read: (tools: MkvToolNixPaths, signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -833,14 +845,17 @@ export class GuiSession {
 
   /** Ends a run; what the run did to the disk is checked against the plans that are still open first. */
   private finishRun(): void {
-    const { inbox, library, unmatched } = this.plans
-    this.plans = { inbox: revalidated(inbox), library: revalidated(library), unmatched: revalidated(unmatched) }
+    const { inbox, library } = this.plans
+    this.plans = { ...this.plans, inbox: revalidated(inbox), library: revalidated(library) }
     this.setRun({ kind: 'idle' })
   }
 
   private setRun(next: Run): void {
     // what a preview read before a write may no longer be on the disk after it
-    if (isWriting(this.run) || isWriting(next)) this.previewRound += 1
+    if (isWriting(this.run) || isWriting(next)) {
+      this.previewRound += 1
+      this.plans.unmatched = null
+    }
     this.run = next
     this.releaseIdleWaiters()
   }
@@ -1006,7 +1021,7 @@ function planItemsOf(plan: Plan): PlanItems {
   return { mode: plan.mode, items: buildPlanItems(plan.rows, [config.moviesPath, config.tvShowsPath, config.unmatchedPath]) }
 }
 
-function revalidated<P extends Plan>(plan: P | null): P | null {
+function revalidated(plan: Plan | null): Plan | null {
   return plan === null ? null : { ...plan, rows: revalidatePlanRows(plan.rows, existsSync) }
 }
 

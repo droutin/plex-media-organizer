@@ -8,14 +8,11 @@ import {
   removeReleaseNoise,
 } from './naming.ts'
 import type { SourceFile } from './parseTvEpisode.ts'
-import type { ParsedMovie } from './types.ts'
+import type { ParsedMovie, TmdbMatch } from './types.ts'
 
 const EXTRA_SUFFIX_PATTERN = /-(behindthescenes|deleted|featurette|interview|scene|short|trailer|other)$/i
 
-export interface MovieTitleOverride {
-  title: string
-  year: number
-}
+export type MovieTitleOverride = Omit<Extract<TmdbMatch, { kind: 'movie' }>, 'kind' | 'metadata'>
 
 export function guessMovieTitle(file: SourceFile): string {
   return normalizeTitle(removeReleaseNoise(file.baseName))
@@ -63,10 +60,10 @@ export function parseMovie(
     year = localYear
   }
 
-  const plexTags = getPlexTags(`${file.directoryName} ${stem}`)
+  const plexTags = getPlexTags(`${file.directoryName} ${stem}`, override?.isAssigned ? 'edition' : 'all')
   const folderName = `${title} (${year})${plexTags}`
 
-  const extraMatch = EXTRA_SUFFIX_PATTERN.exec(stem)
+  const extraMatch = override?.isAssigned ? null : EXTRA_SUFFIX_PATTERN.exec(stem)
   const extraType = extraMatch ? `-${extraMatch[1]!.toLowerCase()}` : ''
 
   let targetBase: string

@@ -130,9 +130,14 @@ export interface EpisodeRef {
   episodeEnd: number | null
 }
 
+/** Set when the user chose the title: an extra suffix and the ids in the old name then do not count. */
+interface TitleChoice {
+  isAssigned?: true
+}
+
 export type TmdbMatch =
-  | { kind: 'movie'; title: string; year: number; metadata: MovieMetadata | null }
-  | {
+  | (TitleChoice & { kind: 'movie'; title: string; year: number; metadata: MovieMetadata | null })
+  | (TitleChoice & {
       kind: 'tv'
       title: string
       year: number | null
@@ -142,7 +147,7 @@ export type TmdbMatch =
       /** The show's folder that is already on disk, used as it is. */
       folderName?: string
       metadata: EpisodeMetadata | null
-    }
+    })
 
 export interface EnrichmentProgress {
   done: number

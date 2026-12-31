@@ -47,12 +47,12 @@ export async function scanSourceFiles(
       continue
     }
     if (!fileStat.isFile()) continue
-    const ext = extname(fullPath).toLowerCase()
+    const ext = extname(fullPath)
     files.push({
       fullPath,
       directoryName: dirname(fullPath),
       baseName: basename(fullPath, ext),
-      extension: ext,
+      extension: ext.toLowerCase(),
       sizeBytes: fileStat.size,
     })
   }
@@ -148,8 +148,7 @@ export function computePlan(input: ComputePlanInput): PlanRow[] {
       parsed = parseTvEpisode(file, config.sourcePath, config.keepQualityTags, match?.kind === 'tv' ? match : undefined)
     }
     if (!parsed && (config.contentType === 'Movies' || config.contentType === 'Auto')) {
-      const movieOverride = match?.kind === 'movie' ? { title: match.title, year: match.year } : undefined
-      parsed = parseMovie(file, config.keepQualityTags, movieOverride)
+      parsed = parseMovie(file, config.keepQualityTags, match?.kind === 'movie' ? match : undefined)
     }
 
     if (!parsed) {

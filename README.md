@@ -202,6 +202,9 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   potvrdení.
 - Prepísaný súbor sa najprv presunie do `<logsPath>\backup\<runId>\` a
   vrátenie behu ho vráti späť.
+- Na stránke Nerozpoznané priradíš video k filmu alebo epizóde cez TMDb. Po
+  výbere titulu (pri seriáli aj série a epizódy) panel ukáže, kam sa súbor
+  presunie, a presun spustíš tlačidlom. Špeciály sú v sérii 0.
 - Počas behu vidno hotové kroky, aktuálny súbor a pri prepisovaní MKV aj
   percentá. `Pozastaviť` dokončí aktuálny krok a počká na `Pokračovať`.
 - `Zastaviť` dokončí
@@ -211,6 +214,7 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 - Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
   priebeh od začiatku, aj keď je pozastavený.
 - V nastaveniach sa dá vymazať celá TMDb cache.
+- Nastavenia sa neuložia, ak zdrojový priečinok neexistuje.
 
 - Program beží bez okna terminálu. Vypne sa pár sekúnd po zatvorení poslednej
   karty alebo tlačidlom `Ukončiť`. Ak práve beží operácia, najprv dokončí
@@ -288,8 +292,9 @@ titulky, ku ktorým sa nehodí žiadne video.
 ## Undo
 
 Stránka `Procesy` ukáže bežiaci a skončené behy z priečinka `logs`, z
-usporiadania aj z doplnenia metadát. `Vrátiť` pri behu otvorí potvrdenie s
-počtami a zoznamom dotknutých súborov a po potvrdení presuny reálne vráti.
+usporiadania, z doplnenia metadát aj z priradenia nerozpoznaného videa.
+`Vrátiť` pri behu otvorí potvrdenie s počtami a zoznamom dotknutých súborov a po
+potvrdení presuny reálne vráti.
 `Vrátiť` pri výsledku v Nových videách alebo v knižnici otvorí to isté
 potvrdenie.
 

@@ -136,7 +136,7 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onError }: Settings
         {(firstRun || isRunning) && (
           <div className="settings-notice">
             <Notice tone="info">
-              {isRunning ? 'Kým beží usporiadanie, nastavenia sa nedajú uložiť.' : 'Pred prvým behom skontroluj priečinky a ulož nastavenia.'}
+              {isRunning ? 'Kým beží operácia, nastavenia sa nedajú uložiť.' : 'Pred prvým behom skontroluj priečinky a ulož nastavenia.'}
             </Notice>
           </div>
         )}

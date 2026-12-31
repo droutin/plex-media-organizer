@@ -156,6 +156,9 @@ export type LibraryTab = z.infer<typeof libraryTabSchema>
 /** The tabs a library plan can be asked from, and the ones an assigned video can go to. */
 const planTabSchema = libraryTabSchema.exclude(['unmatched'])
 
+/** The library tab an assigned video ends up in. */
+export const ASSIGN_TABS = { movie: 'movies', episode: 'shows' } as const satisfies Record<Assignment['media']['kind'], LibraryTab>
+
 /** The overwrite modes the GUI can ask for; `own` is what an organize plan uses. */
 const GUI_OVERWRITE_MODES = ['none', 'all'] as const satisfies readonly OverwriteMode[]
 const guiOverwriteSchema = z.enum(GUI_OVERWRITE_MODES)
@@ -202,8 +205,9 @@ const assignmentSchema = z.object({
     z.object({
       kind: z.literal('episode'),
       tmdbId: tmdbIdSchema,
+      // season 0 holds the specials
       season: z.int().nonnegative(),
-      episode: z.int().nonnegative(),
+      episode: z.int().positive(),
       query: querySchema,
     }),
   ]),

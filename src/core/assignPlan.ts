@@ -6,10 +6,11 @@ import { episodeMetadataFromTmdb, movieMetadataFromTmdb, showMetadataFromTmdb, y
 import type { MetadataEnvironment } from './metadata/metadataEnvironment.ts'
 import { getYearMatch } from './naming.ts'
 import { samePath } from './paths.ts'
-import { closestVideoName, computePlan, scanSourceFiles, selectedFiles, SUBTITLE_EXTENSIONS, type SourceFile } from './planBuilder.ts'
+import { closestVideoName, computePlan, scanSourceFiles, SUBTITLE_EXTENSIONS, type SourceFile } from './planBuilder.ts'
 import type { TmdbClient } from './tmdbClient.ts'
 import { realEpisodeName } from './tmdbSchemas.ts'
 import type { PlanRow, TmdbMatch } from './types.ts'
+import { VIDEO_EXTENSIONS } from './videoFiles.ts'
 
 /** An unrecognized video and the TMDb movie or episode the user says it is; `query` is the text that found the show. */
 export interface Assignment {
@@ -78,7 +79,7 @@ export async function buildAssignPlan(
   const neighbours = files.filter((file) => samePath(file.directoryName, dirname(video)))
   const videos = neighbours.filter((file) => samePath(file.fullPath, video))
   const rows = computePlan({
-    allFiles: selectedFiles(withoutSubtitlesOfOthers(neighbours, videos), [video]),
+    allFiles: [...videos, ...videos.flatMap((file) => companionsOf(file, neighbours))],
     config: {
       ...config,
       sourcePath: config.unmatchedPath,
@@ -107,7 +108,7 @@ async function findMatch(media: Assignment['media'], { client, showFolder }: Ass
       if (details === null) return { kind: 'notFound' }
       const year = yearFromDate(details.release_date)
       if (year === null) return { kind: 'noYear' }
-      const match: TmdbMatch = { kind: 'movie', title: details.title, year, metadata: movieMetadataFromTmdb(details) }
+      const match: TmdbMatch = { kind: 'movie', isAssigned: true, title: details.title, year, metadata: movieMetadataFromTmdb(details) }
       return { kind: 'found', match, episodeCount: null, episodeName: null }
     }
     case 'episode': {
@@ -123,6 +124,7 @@ async function findMatch(media: Assignment['media'], { client, showFolder }: Ass
       const episodeTitle = realEpisodeName(episode.name)
       const match: TmdbMatch = {
         kind: 'tv',
+        isAssigned: true,
         title,
         year: yearFromDate(details.first_air_date),
         episodeTitle,
@@ -140,10 +142,11 @@ function withoutYear(folderName: string): string {
 }
 
 // `Film-2.srt` continues the name of `Film.mkv` too, but it belongs to the `Film-2.mkv` next to it
-function withoutSubtitlesOfOthers(neighbours: SourceFile[], videos: readonly SourceFile[]): SourceFile[] {
-  const names = new Set(videos.map((file) => file.baseName.toLowerCase()))
+function companionsOf(video: SourceFile, neighbours: SourceFile[]): SourceFile[] {
+  const videoName = video.baseName.toLowerCase()
   return neighbours.filter((file) => {
-    const owner = SUBTITLE_EXTENSIONS.has(file.extension) ? closestVideoName(file, neighbours) : null
-    return owner === null || names.has(owner)
+    if (VIDEO_EXTENSIONS.has(file.extension)) return false
+    const owner = SUBTITLE_EXTENSIONS.has(file.extension) ? closestVideoName(file, neighbours) : file.baseName.toLowerCase()
+    return owner === videoName
   })
 }

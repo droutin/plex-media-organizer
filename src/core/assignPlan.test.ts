@@ -149,13 +149,38 @@ describe('buildAssignPlan', () => {
     expect(moves(await planOf(assign(video, MOVIE)))).toEqual([[video, taken, 'Conflict']])
   })
 
-  test('leaves the subtitle of another video in the folder alone', async () => {
+  test('takes along every subtitle closest to the video and its exact sidecars, not those of another video', async () => {
     const video = await touch('Review', 'Film.mkv')
     await touch('Review', 'Film-2.mkv')
     await touch('Review', 'Film-2.srt')
-    const own = await touch('Review', 'Film.srt')
+    await touch('Review', 'Film-2.jpg')
+    const own = await Promise.all(['Film.srt', 'Film_cz.srt', 'Film cz.srt', 'Film.jpg'].map((name) => touch('Review', name)))
 
-    expect((await planOf(assign(video, MOVIE))).rows.map((row) => row.source)).toEqual([video, own])
+    const { rows } = await planOf(assign(video, MOVIE, {}, { includeExactArtworkSidecars: true }))
+
+    expect(rows.map((row) => row.source).toSorted()).toEqual([video, ...own].toSorted())
+  })
+
+  test('takes a name that ends like an extra for the movie itself, with its metadata', async () => {
+    const video = await touch('Review', 'The.Big-Short.mkv')
+    const client = tmdb({ getMovieDetails: async () => ({ ...MATRIX, title: 'The Big Short', release_date: '2015-12-11' }) })
+
+    const { rows } = await planOf(assign(video, MOVIE, { client, metadataEnvironment: fakeMetadataEnvironment() }, { writeNfo: true }))
+
+    const target = join(root, 'Movies', 'The Big Short (2015)', 'The Big Short (2015)')
+    expect(rows.map((row) => [row.action, row.destination])).toEqual([['Move', `${target}.mkv`], ['WriteNfo', `${target}.nfo`]])
+  })
+
+  test.each<[string, Assignment['media'], string]>([
+    ['a movie', MOVIE, join('Movies', 'The Matrix (1999) {edition-Uncut}', 'The Matrix (1999) {edition-Uncut}.mkv')],
+    [
+      'an episode',
+      EPISODE,
+      join('TV', 'Game of Thrones (2011) {edition-Uncut}', 'Season 01', 'Game of Thrones (2011) {edition-Uncut} - S01E02 - The Kingsroad.mkv'),
+    ],
+  ])('drops the ids of the old name and folder of %s and keeps the edition', async (_case, media, target) => {
+    const video = await touch('Review', 'Old {tvdb-7}', 'x {tmdb-1} {imdb-tt12} {edition-Uncut}.mkv')
+    expect((await planOf(assign(video, media))).rows[0]?.destination).toBe(join(root, target))
   })
 
   test('plans a video whose unmatched folder lies inside the library', async () => {
