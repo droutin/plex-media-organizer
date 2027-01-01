@@ -1313,8 +1313,29 @@ function assignMoves({ rows }: AssignedPlan): Array<Pick<PlanRow, 'source' | 'de
 }
 
 /** All a plan would do, without what differs every time it is built. */
-function plannedSteps({ rows }: AssignedPlan): PlanRow[] {
-  return rows.map((row) => ({ ...row, runId: '', timestamp: '' }))
+function plannedSteps(plan: AssignedPlan): Array<Partial<PlanRow>> {
+  return plan.rows.map((row) => (isShowFile(row, plan) ? showFileStep(row) : { ...row, runId: '', timestamp: '' }))
+}
+
+/** Whether the file belongs to the whole show or season of an assigned episode; the episode's own files carry the name of its video. */
+function isShowFile({ destination }: PlanRow, { rows: [video] }: AssignedPlan): boolean {
+  if (video?.episode === undefined) return false
+  return !basename(destination).startsWith(basename(video.destination, extname(video.destination)))
+}
+
+/** An earlier run of another episode may have written the file, which changes only whether it is written again. */
+function showFileStep({ action, destination, payload }: PlanRow): Partial<PlanRow> {
+  switch (payload?.kind) {
+    case 'nfo':
+      return { action, destination, payload: { ...payload, overwrite: 'no' } }
+    case 'artwork':
+      return { action, destination, payload: { ...payload, overwrite: false } }
+    case 'matroskaTags':
+    case 'mp4Properties':
+    case 'audio':
+    case undefined:
+      return { action, destination, payload }
+  }
 }
 
 function pathsOfRows(rows: readonly PlanRow[]): ReadonlySet<string> {

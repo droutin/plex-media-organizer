@@ -142,16 +142,19 @@ export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onResc
           )
         }
         return (
-          <EmptyState
-            icon={CircleAlert}
-            title="Priečinok sa nedá prejsť"
-            text={scan.reason}
-            action={
-              <Button icon={RefreshCw} onClick={onRescan}>
-                Skúsiť znova
-              </Button>
-            }
-          />
+          <>
+            <div className="library-notices">{resultNotice()}</div>
+            <EmptyState
+              icon={CircleAlert}
+              title="Priečinok sa nedá prejsť"
+              text={scan.reason}
+              action={
+                <Button icon={RefreshCw} onClick={onRescan}>
+                  Skúsiť znova
+                </Button>
+              }
+            />
+          </>
         )
       case 'ready':
         return (
@@ -184,7 +187,18 @@ export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onResc
     if (run === null || result === null || runView !== 'notice') return null
     const { tone, text } = assignNotice(result, run.tab, runSource)
     return (
-      <Notice tone={tone} role={tone === 'danger' ? 'alert' : 'status'} action={<Button onClick={showResult}>Zobraziť výsledok</Button>}>
+      <Notice
+        tone={tone}
+        role={tone === 'danger' ? 'alert' : 'status'}
+        action={
+          <>
+            <Button onClick={showResult}>Zobraziť výsledok</Button>
+            <Button kind="quiet" onClick={onRunClosed}>
+              Zavrieť
+            </Button>
+          </>
+        }
+      >
         {text}
       </Notice>
     )
