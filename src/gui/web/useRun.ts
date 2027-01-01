@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { AudioEdit } from '../../core/audioTracks.ts'
 import { errorMessage } from '../../core/errors.ts'
-import type { LibraryPlanRequest, PreparedSlot } from '../protocol.ts'
-import { cancelRun, pauseRun, resumeRun, startApply, startAssign, startUndo } from './api.ts'
+import type { AudioApplyRequest, LibraryPlanRequest, PreparedSlot } from '../protocol.ts'
+import { cancelRun, pauseRun, resumeRun, startApply, startAssign, startAudio, startUndo } from './api.ts'
 import { hasApiCode } from './apiError.ts'
 import type { FollowedRun } from './flow.ts'
 import { followRunState, joinConnection, type RunConnection } from './followRunState.ts'
@@ -13,11 +14,15 @@ export type ApplyStart = { kind: 'start'; excludedKeys: string[] } | { kind: 'jo
 /** The run that puts an unrecognised video in the library of `tab`. */
 export type AssignStart = ({ kind: 'start'; previewId: string } | { kind: 'join' }) & { tab: LibraryPlanRequest['tab'] }
 
+/** The run that changes audio tracks of videos in the library of `tab`. */
+export type AudioStart = ({ kind: 'start'; edits: AudioEdit[] } | { kind: 'join' }) & { tab: AudioApplyRequest['tab'] }
+
 export type UndoStart = { kind: 'start'; logPath: string } | { kind: 'join' }
 
 export type RunSpec =
   | { kind: 'apply'; slot: PreparedSlot; start: ApplyStart }
   | { kind: 'assign'; start: AssignStart }
+  | { kind: 'audio'; start: AudioStart }
   | { kind: 'undo'; start: UndoStart }
 
 export interface RunCallbacks {
@@ -142,7 +147,7 @@ export function useRun(spec: RunSpec | null, callbacks: RunCallbacks): RunContro
   }
 }
 
-/** An assign run sends the events of an apply. */
+/** Assign and audio runs send the events of an apply. */
 function eventsOf(spec: RunSpec | null): 'apply' | 'undo' {
   return spec?.kind === 'undo' ? 'undo' : 'apply'
 }
@@ -158,6 +163,11 @@ function startConnection(run: RunSpec): RunConnection {
       const { start } = run
       if (start.kind === 'join') return joinConnection('apply')
       return { kind: 'apply', connect: (onEvent) => startAssign(start.previewId, onEvent) }
+    }
+    case 'audio': {
+      const { start } = run
+      if (start.kind === 'join') return joinConnection('apply')
+      return { kind: 'apply', connect: (onEvent) => startAudio({ tab: start.tab, edits: start.edits }, onEvent) }
     }
     case 'apply': {
       const { slot, start } = run

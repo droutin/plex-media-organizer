@@ -20,7 +20,8 @@ import {
   type PlanState,
 } from './planState.ts'
 import type { PlanSelection } from './tree.ts'
-import type { ApplyStart, AssignStart, UndoStart } from './useRun.ts'
+import type { AudioEdit } from '../../core/audioTracks.ts'
+import type { ApplyStart, AssignStart, AudioStart, UndoStart } from './useRun.ts'
 import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PreparedSlot } from '../protocol.ts'
 
 export type ScanState<View> =
@@ -39,6 +40,8 @@ type ApplyTab = 'inbox' | LibraryPlanState['tab']
 
 /** The apply run each tab shows, kept until the user closes its result or it is undone. */
 type ApplyRuns = Record<ApplyTab, ApplyStart | null> & { unmatched: AssignStart | null }
+
+type RunStart = ApplyStart | AssignStart | AudioStart | UndoStart
 
 export type Workspace = ReturnType<typeof useWorkspace>
 
@@ -60,15 +63,18 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const shows = useScan(loadShows, showsView)
   const unmatched = useScan(loadUnmatched, unmatchedView)
   const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null, unmatched: null })
+  // apart from applyRuns, as it never takes the place of the titles
+  const [audioRun, setAudioRun] = useState<AudioStart | null>(null)
   // kept here, not on the process page, so leaving that page does not lose the run
   const [undoRun, setUndoRun] = useState<UndoStart | null>(null)
   // an apply run stays on the screen after its end, until the user closes the result
-  const [endedRuns, setEndedRuns] = useState<ReadonlySet<ApplyStart | AssignStart | UndoStart>>(new Set())
+  const [endedRuns, setEndedRuns] = useState<ReadonlySet<RunStart>>(new Set())
   // counts the ends of runs, so a list of runs knows when to load again
   const [runEnds, setRunEnds] = useState(0)
-  const isRunning = [...Object.values(applyRuns), undoRun].some((run) => run !== null && !endedRuns.has(run))
-  const latest = useRef({ inbox, libraryPlan, applyRuns, undoRun, onOpen, endedRuns, isRunning })
-  latest.current = { inbox, libraryPlan, applyRuns, undoRun, onOpen, endedRuns, isRunning }
+  const isGoing = (run: RunStart | null) => run !== null && !endedRuns.has(run)
+  const isRunning = [...Object.values(applyRuns), audioRun, undoRun].some(isGoing)
+  const latest = useRef({ inbox, libraryPlan, applyRuns, audioRun, undoRun, onOpen, endedRuns, isRunning })
+  latest.current = { inbox, libraryPlan, applyRuns, audioRun, undoRun, onOpen, endedRuns, isRunning }
   // Following a plan again replaces the earlier follower, whose late events are dropped.
   const newestInboxPlan = useRef(0)
   const newestLibraryPlan = useRef(0)
@@ -175,7 +181,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       }, onError)
     }
 
-    function applyDecision({ inbox: inboxStep, library, assign, open }: StartDecision) {
+    function applyDecision({ inbox: inboxStep, library, assign, audio, open }: StartDecision) {
       switch (inboxStep) {
         case 'plan':
           planInbox(false)
@@ -194,6 +200,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
       if (library?.kind === 'applying') joinApplyRun(library.tab)
       if (assign !== null) joinAssignRun(assign.tab)
+      if (audio !== null) joinAudioRun(audio.tab)
       if (open === 'processes') joinUndo()
     }
 
@@ -212,6 +219,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
         const run = runs.unmatched
         return { ...runs, unmatched: run === null || endedRuns.has(run) ? { kind: 'join', tab } : run }
       })
+    }
+
+    function joinAudioRun(tab: AudioStart['tab']) {
+      const { endedRuns } = latest.current
+      setAudioRun((run) => (run === null || endedRuns.has(run) ? { kind: 'join', tab } : run))
     }
 
     /** Follows the run or plan of `activeRun` and shows the page it is on. */
@@ -327,6 +339,10 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     setApplyRuns((runs) => ({ ...runs, unmatched: { kind: 'start', previewId, tab } }))
   }, [])
 
+  const startAudio = useCallback((tab: AudioStart['tab'], edits: AudioEdit[]) => setAudioRun({ kind: 'start', edits, tab }), [])
+
+  const closeAudio = useCallback(() => setAudioRun(null), [])
+
   const startApply = useCallback((tab: ApplyTab, excludedKeys: string[]) => {
     setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedKeys } }))
   }, [])
@@ -382,6 +398,10 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     startApply,
     startAssign,
     closeApply,
+    audioRun,
+    isAudioGoing: isGoing(audioRun),
+    startAudio,
+    closeAudio,
     undoRun,
     startUndo,
     closeUndo,
@@ -407,7 +427,7 @@ export function processCount({ isRunning, inbox, libraryPlan }: Pick<Workspace, 
   return isRunning || inbox.kind === 'planning' || libraryPlan?.plan.kind === 'planning' ? 1 : null
 }
 
-function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: UndoStart | null }): ApplyStart | AssignStart | UndoStart | null {
+function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; audioRun: AudioStart | null; undoRun: UndoStart | null }): RunStart | null {
   switch (run.kind) {
     case 'inboxApply':
       return runs.applyRuns.inbox
@@ -415,6 +435,8 @@ function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; undoRun: 
       return runs.applyRuns[run.tab]
     case 'assignApply':
       return runs.applyRuns.unmatched
+    case 'audioApply':
+      return runs.audioRun
     case 'undo':
       return runs.undoRun
   }

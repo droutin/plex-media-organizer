@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
 export type ButtonProps = Omit<ComponentProps<'button'>, 'className'> & {
-  kind?: 'primary' | 'normal' | 'quiet'
+  kind?: 'primary' | 'normal' | 'quiet' | 'danger'
   icon?: LucideIcon
 }
 

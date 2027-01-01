@@ -119,7 +119,7 @@ describe.skipIf(process.platform !== 'win32' || !isMkvToolNixAvailable(tools))('
     expect(read).toMatchObject({ kind: 'ok', container: 'MKV', hasCover: true })
     expect(read.kind === 'ok' ? read.fields : []).toContainEqual({ label: 'Seriál', value: 'Game of Thrones' })
     expect(read.kind === 'ok' ? read.audio : null).toEqual([
-      { id: 1, number: 2, language: 'und', codec: 'AAC', channels: 1, name: '', isDefault: true, isCommentary: false, isDescribed: false },
+      { id: 1, number: 2, language: 'und', codec: 'AAC', channels: 1, name: '', isDefault: true, isCommentary: false, isDescribed: false, isEnabled: true },
     ])
     expect(cover?.contentType).toBe('image/jpeg')
     expect(Buffer.from(cover?.bytes ?? [])).toEqual(await readFile(fixturePath('cover.jpg')))
@@ -147,7 +147,7 @@ describe.skipIf(process.platform !== 'win32' || !isMkvToolNixAvailable(tools))('
 
     const read = await reader.tags(tools, video, false, signal)
 
-    expect(read).toMatchObject({ kind: 'ok', container: 'MP4', other: [], hasCover: false, audio: [{ codec: 'AAC', isDefault: false }] })
+    expect(read).toMatchObject({ kind: 'ok', container: 'MP4', other: [], hasCover: false, audio: [{ codec: 'AAC', isDefault: true, isEnabled: true }] })
     const fields = read.kind === 'ok' ? read.fields : []
     expect(fields).toContainEqual({ label: 'Názov', value: 'The Matrix' })
     expect(fields).toContainEqual({ label: 'Hodnotenie', value: '4/5' })

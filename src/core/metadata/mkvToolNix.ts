@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { rename, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 import type { AudioTrack } from '../audioTracks.ts'
@@ -24,6 +25,8 @@ export type MkvToolOutcome = { ok: true; warning: string } | { ok: false; error:
 const MKVTOOL_SUCCESS = 0
 const MKVTOOL_WARNING = 1
 const REMUX_SUFFIX = '.remux.tmp'
+// a character is at most 2 of the 255 units Windows allows in a name, so the hash and the suffix always fit
+const REMUX_NAME_CHARACTERS = 60
 // mkvmerge -J: 0 = identified, 1 = identified with warnings
 const MKVMERGE_IDENTIFIED_CODES = new Set([0, 1])
 // a whole line that is a label and a percentage; '%' in a file name on another line does not match
@@ -47,13 +50,27 @@ export interface MediaInfo {
   chapterEntries: number
   /** Null when the header of the video names none. */
   durationNs: number | null
+  /** Tells this video from others; the next two name the videos it continues and is continued by. */
+  segmentUid: string | null
+  previousSegmentUid: string | null
+  nextSegmentUid: string | null
 }
 
 const IdentifySchema = z.object({
   attachments: z.array(z.object({ id: z.number(), file_name: z.string() })).nullish(),
   chapters: z.array(z.object({ num_entries: z.number() })).nullish(),
   container: z
-    .object({ recognized: z.boolean().nullish(), properties: z.object({ duration: z.number().nullish() }).nullish() })
+    .object({
+      recognized: z.boolean().nullish(),
+      properties: z
+        .object({
+          duration: z.number().nullish(),
+          segment_uid: z.string().nullish(),
+          previous_segment_uid: z.string().nullish(),
+          next_segment_uid: z.string().nullish(),
+        })
+        .nullish(),
+    })
     .nullish(),
   tracks: z
     .array(
@@ -68,6 +85,7 @@ const IdentifySchema = z.object({
           track_name: z.string().nullish(),
           audio_channels: z.number().nullish(),
           default_track: z.boolean().nullish(),
+          enabled_track: z.boolean().nullish(),
           flag_commentary: z.boolean().nullish(),
           flag_visual_impaired: z.boolean().nullish(),
         }),
@@ -93,17 +111,20 @@ export function mediaInfoFromIdentify(json: string): MediaInfo {
       type,
       id,
       number: properties.number,
-      // the IETF code only for a region, like es-419: a rewrite adds it to every track that has none
-      language: (properties.language_ietf?.includes('-') ? properties.language_ietf : properties.language) ?? '',
+      language: (properties.language_ietf === 'und' ? null : properties.language_ietf) ?? properties.language ?? '',
       codec,
       channels: properties.audio_channels ?? null,
       name: properties.track_name ?? '',
       isDefault: properties.default_track ?? false,
+      isEnabled: properties.enabled_track ?? true,
       isCommentary: properties.flag_commentary ?? false,
       isDescribed: properties.flag_visual_impaired ?? false,
     })),
     chapterEntries: (chapters ?? []).reduce((sum, chapter) => sum + chapter.num_entries, 0),
     durationNs: container?.properties?.duration ?? null,
+    segmentUid: container?.properties?.segment_uid ?? null,
+    previousSegmentUid: container?.properties?.previous_segment_uid ?? null,
+    nextSegmentUid: container?.properties?.next_segment_uid ?? null,
   }
 }
 
@@ -124,12 +145,27 @@ export function coverAttachmentArgs(videoPath: string, coverPath: string, replac
   ]
 }
 
+/** The same for every edit of a video, so the next one replaces what a killed program left behind. */
 export function remuxOutputPath(videoPath: string): string {
-  return `${videoPath}${REMUX_SUFFIX}`
+  const name = basename(videoPath)
+  const start = [...name].slice(0, REMUX_NAME_CHARACTERS).join('')
+  const hash = createHash('sha256').update(name).digest('hex').slice(0, 8)
+  return join(dirname(videoPath), `${start}.${hash}${REMUX_SUFFIX}`)
 }
 
-export function remuxArgs(videoPath: string, outputPath: string): string[] {
-  return ['-o', outputPath, videoPath]
+export function remuxArgs(videoPath: string, outputPath: string, media: SegmentIdentity): string[] {
+  return ['-o', outputPath, ...segmentArgs(media), videoPath]
+}
+
+type SegmentIdentity = Pick<MediaInfo, 'segmentUid' | 'previousSegmentUid' | 'nextSegmentUid'>
+
+// mkvmerge gives its output a new identifier and drops the links unless it is told them
+function segmentArgs({ segmentUid, previousSegmentUid, nextSegmentUid }: SegmentIdentity): string[] {
+  return [
+    ...(segmentUid === null ? [] : ['--segment-uid', segmentUid]),
+    ...(previousSegmentUid === null ? [] : ['--link-to-previous', previousSegmentUid]),
+    ...(nextSegmentUid === null ? [] : ['--link-to-next', nextSegmentUid]),
+  ]
 }
 
 export function tagsArgs(videoPath: string, segmentTitle: string, tagsXmlPath: string): string[] {
@@ -202,16 +238,23 @@ export async function embedCover(paths: MkvToolNixPaths, videoPath: string, cove
   )
 }
 
-/** Sets the default flag of every track in `tracks` to its `isDefault`, in place. */
+/** Gives every track in `tracks` the default and enabled flag it carries, in place. */
 export async function editAudioFlags(paths: MkvToolNixPaths, videoPath: string, tracks: readonly AudioTrack[]): Promise<MkvToolOutcome> {
-  const flags = tracks.flatMap(({ number, isDefault }) => ['--edit', `track:@${number}`, '--set', `flag-default=${isDefault ? 1 : 0}`])
+  const flags = tracks.flatMap(({ number, isDefault, isEnabled }) => [
+    '--edit',
+    `track:@${number}`,
+    '--set',
+    `flag-default=${isDefault ? 1 : 0}`,
+    '--set',
+    `flag-enabled=${isEnabled ? 1 : 0}`,
+  ])
   return mkvPropeditOutcome(await runProcess(paths.mkvpropedit, [videoPath, ...flags]))
 }
 
-/** Copies the video without the audio tracks `removedIds`; the audio tracks `kept` get the default flag they carry. */
+/** Copies the video without the audio tracks `removedIds`; the audio tracks `kept` get the default and enabled flag they carry. */
 export async function removeAudioTracks(
   paths: MkvToolNixPaths,
-  files: { videoPath: string; outputPath: string },
+  files: { videoPath: string; outputPath: string; media: MediaInfo },
   tracks: { removedIds: readonly number[]; kept: readonly AudioTrack[] },
   onPercent: (percent: number) => void,
 ): Promise<MkvToolOutcome> {
@@ -219,9 +262,15 @@ export async function removeAudioTracks(
     '--flush-on-close',
     '-o',
     files.outputPath,
+    ...segmentArgs(files.media),
     '--audio-tracks',
     `!${tracks.removedIds.join(',')}`,
-    ...tracks.kept.flatMap(({ id, isDefault }) => ['--default-track-flag', `${id}:${isDefault ? 'yes' : 'no'}`]),
+    ...tracks.kept.flatMap(({ id, isDefault, isEnabled }) => [
+      '--default-track-flag',
+      `${id}:${isDefault ? 'yes' : 'no'}`,
+      '--track-enabled-flag',
+      `${id}:${isEnabled ? 'yes' : 'no'}`,
+    ]),
     files.videoPath,
   ]
   return mkvMergeOutcome(await runProcess(paths.mkvmerge, args, progressReader(onPercent)))
@@ -235,10 +284,11 @@ export async function remuxMatroska(
 ): Promise<MkvToolOutcome> {
   const outputPath = remuxOutputPath(videoPath)
   try {
+    const media = await identify(paths, videoPath)
     const outcome = mkvMergeOutcome(
       await runProcess(
         paths.mkvmerge,
-        remuxArgs(videoPath, outputPath),
+        remuxArgs(videoPath, outputPath, media),
         progressReader((percent) => onActivity({ kind: 'rewriting', percent })),
       ),
     )

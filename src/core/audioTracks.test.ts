@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { audioEditProblem, languageName, mainTrackOf, trackLabel, type AudioEditProblem, type AudioTrack } from './audioTracks.ts'
+import { audioEditProblem, canonicalLanguage, languageName, mainTrackOf, trackKey, trackLabel, type AudioEditProblem, type AudioTrack } from './audioTracks.ts'
 
 function track(id: number, overrides: Partial<AudioTrack> = {}): AudioTrack {
   return {
     id, number: id + 1, language: 'en', codec: 'AC-3', channels: 6, name: '',
-    isDefault: false, isCommentary: false, isDescribed: false,
+    isDefault: false, isEnabled: true, isCommentary: false, isDescribed: false,
     ...overrides,
   }
 }
@@ -13,6 +13,13 @@ test('the main track is the first default one, else the first', () => {
   expect(mainTrackOf([track(1), track(2, { isDefault: true }), track(3, { isDefault: true })])?.id).toBe(2)
   expect(mainTrackOf([track(1), track(2)])?.id).toBe(1)
   expect(mainTrackOf([])).toBeNull()
+})
+
+test('a disabled track is the main one only when every track is disabled', () => {
+  const off = { isEnabled: false }
+  expect(mainTrackOf([track(1, { ...off, isDefault: true }), track(2), track(3, { isDefault: true })])?.id).toBe(3)
+  expect(mainTrackOf([track(1, { ...off, isDefault: true }), track(2)])?.id).toBe(2)
+  expect(mainTrackOf([track(1, off), track(2, { ...off, isDefault: true })])?.id).toBe(1)
 })
 
 describe('audioEditProblem', () => {
@@ -43,7 +50,20 @@ test.each([
   expect(languageName(code)).toBe(name)
 })
 
+test.each([
+  ['cze', 'cs'], ['ces', 'cs'], ['cs', 'cs'], ['ger', 'de'], ['slo', 'sk'], ['fre', 'fr'], ['dut', 'nl'], ['rum', 'ro'],
+  ['eng', 'en'], ['pt-br', 'pt-BR'], ['constructor', 'constructor'], ['', ''],
+])('writes the language %p as %p', (code, canonical) => {
+  expect(canonicalLanguage(code)).toBe(canonical)
+})
+
+test('one key stands for every spelling of a language, but not for a disabled track', () => {
+  expect(trackKey(track(1, { language: 'cze' }))).toBe(trackKey(track(1, { language: 'cs' })))
+  expect(trackKey(track(1, { isEnabled: false }))).not.toBe(trackKey(track(1)))
+})
+
 test('a label tells a commentary from the dub', () => {
   expect(trackLabel(track(1, { language: 'de', codec: 'DTS', name: 'Kino' }))).toBe('Nemčina, DTS 5.1, Kino')
   expect(trackLabel(track(1, { channels: 2, isCommentary: true }))).toBe('Angličtina, AC-3 2.0, komentár')
+  expect(trackLabel(track(1, { isEnabled: false }))).toBe('Angličtina, AC-3 5.1, vypnutá')
 })

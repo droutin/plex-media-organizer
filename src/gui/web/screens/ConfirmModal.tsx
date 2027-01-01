@@ -7,6 +7,8 @@ export interface ConfirmModalProps {
   confirmLabel: string
   confirmIcon?: LucideIcon
   confirmDisabled?: boolean
+  /** Marks an action that cannot be undone; its button has no icon. */
+  isDanger?: boolean
   children: ReactNode
   /** Null while there is nothing to confirm; only Zrušiť shows then. */
   onConfirm: (() => void) | null
@@ -14,7 +16,7 @@ export interface ConfirmModalProps {
 }
 
 /** Zrušiť leads and the named action trails, as in a macOS alert; focus starts on Zrušiť so a stray Enter never confirms. */
-export function ConfirmModal({ title, confirmLabel, confirmIcon = Check, confirmDisabled = false, children, onConfirm, onCancel }: ConfirmModalProps) {
+export function ConfirmModal({ title, confirmLabel, confirmIcon = Check, confirmDisabled = false, isDanger = false, children, onConfirm, onCancel }: ConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   // read while rendering, before Zrušiť takes the focus
   const [opener] = useState(() => document.activeElement)
@@ -62,7 +64,7 @@ export function ConfirmModal({ title, confirmLabel, confirmIcon = Check, confirm
             Zrušiť
           </Button>
           {onConfirm !== null && (
-            <Button kind="primary" icon={confirmIcon} disabled={confirmDisabled} onClick={onConfirm}>
+            <Button kind={isDanger ? 'danger' : 'primary'} icon={isDanger ? undefined : confirmIcon} disabled={confirmDisabled} onClick={onConfirm}>
               {confirmLabel}
             </Button>
           )}

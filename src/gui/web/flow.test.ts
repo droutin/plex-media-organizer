@@ -6,14 +6,16 @@ describe('flow', () => {
   const libraryPlanning: ActiveRun = { kind: 'planning', slot: 'library', tab: 'movies', overwrite: 'all' }
   const libraryApplying: ActiveRun = { kind: 'applying', slot: 'library', tab: 'shows', overwrite: 'none' }
   const assigning: Extract<ActiveRun, { slot: 'unmatched' }> = { kind: 'applying', slot: 'unmatched', tab: 'movies' }
+  const editingAudio: Extract<ActiveRun, { slot: 'audio' }> = { kind: 'applying', slot: 'audio', tab: 'shows' }
   const decisions: Array<[string, ActiveRun | null, StartDecision]> = [
-    ['plans the inbox when nothing runs', null, { inbox: 'plan', library: null, assign: null, open: null }],
-    ['joins an inbox plan', { kind: 'planning', slot: 'inbox' }, { inbox: 'joinPlanning', library: null, assign: null, open: 'inbox' }],
-    ['joins an inbox run', { kind: 'applying', slot: 'inbox' }, { inbox: 'joinApply', library: null, assign: null, open: 'inbox' }],
-    ['joins a library plan, the inbox waits', libraryPlanning, { inbox: 'wait', library: libraryPlanning, assign: null, open: 'movies' }],
-    ['joins a library run, the inbox waits', libraryApplying, { inbox: 'wait', library: libraryApplying, assign: null, open: 'shows' }],
-    ['joins the run of an assigned video, the inbox waits', assigning, { inbox: 'wait', library: null, assign: assigning, open: 'unmatched' }],
-    ['opens the undo, the inbox waits', { kind: 'undoing' }, { inbox: 'wait', library: null, assign: null, open: 'processes' }],
+    ['plans the inbox when nothing runs', null, { inbox: 'plan', library: null, assign: null, audio: null, open: null }],
+    ['joins an inbox plan', { kind: 'planning', slot: 'inbox' }, { inbox: 'joinPlanning', library: null, assign: null, audio: null, open: 'inbox' }],
+    ['joins an inbox run', { kind: 'applying', slot: 'inbox' }, { inbox: 'joinApply', library: null, assign: null, audio: null, open: 'inbox' }],
+    ['joins a library plan, the inbox waits', libraryPlanning, { inbox: 'wait', library: libraryPlanning, assign: null, audio: null, open: 'movies' }],
+    ['joins a library run, the inbox waits', libraryApplying, { inbox: 'wait', library: libraryApplying, assign: null, audio: null, open: 'shows' }],
+    ['joins the run of an assigned video, the inbox waits', assigning, { inbox: 'wait', library: null, assign: assigning, audio: null, open: 'unmatched' }],
+    ['joins a change of audio tracks, the inbox waits', editingAudio, { inbox: 'wait', library: null, assign: null, audio: editingAudio, open: 'shows' }],
+    ['opens the undo, the inbox waits', { kind: 'undoing' }, { inbox: 'wait', library: null, assign: null, audio: null, open: 'processes' }],
   ]
   test.each(decisions)('start %s', (_case, activeRun, decision) => {
     expect(startDecision(activeRun)).toEqual(decision)
@@ -38,6 +40,7 @@ describe('refreshDecision', () => {
     ['a library run that ends reloads an inbox plan under review', [library, 'finished', 'ready'], { rescan: ['shows'], inbox: 'reload', libraryPlan: 'drop' }],
     ['a library run that ends leaves a cancelled inbox plan alone', [library, 'finished', 'cancelled'], { rescan: ['shows'], inbox: 'keep', libraryPlan: 'drop' }],
     ['a library run that fails reloads like one that ends', [library, 'failed', 'ready'], { rescan: ['shows'], inbox: 'reload', libraryPlan: 'drop' }],
+    ['a change of audio tracks scans nothing again', [{ kind: 'audioApply' }, 'finished', 'cancelled'], { rescan: [], inbox: 'keep', libraryPlan: 'reload' }],
     ['an undo that ends reloads everything', [undo, 'finished', 'waiting'], everything],
     ['an undo that fails reloads everything', [undo, 'failed', 'waiting'], everything],
     ['an inbox run that fails reloads everything', [{ kind: 'inboxApply' }, 'failed', 'ready'], everything],

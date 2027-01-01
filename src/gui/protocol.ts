@@ -70,7 +70,7 @@ const undoStatusSchema = z.enum(UNDO_STATUSES)
 const CONTENT_TYPES = ['Auto', 'Movies', 'TV'] as const satisfies readonly ConfigDraft['contentType'][]
 const contentTypesComplete: AssertComplete<ConfigDraft['contentType'], typeof CONTENT_TYPES> = true
 
-/** Display fields of a plan row; the browser never sees the metadata payload. */
+/** Display fields of a plan row; of the payloads the browser sees only an audio edit, which it made itself. */
 export const planRowViewSchema = z.object({
   action: planActionSchema,
   mediaType: z.enum(MEDIA_TYPES),
@@ -79,6 +79,8 @@ export const planRowViewSchema = z.object({
   status: planStatusSchema,
   confidence: z.enum(CONFIDENCES),
   reason: z.string(),
+  /** What an `EditAudio` row changes; a page that joins the run knows it only from here. */
+  audioEdit: audioEditSchema.optional(),
 })
 export type PlanRowView = z.infer<typeof planRowViewSchema>
 
@@ -602,6 +604,7 @@ export function toPlanRowView(row: PlanRow): PlanRowView {
     status: row.status,
     confidence: row.confidence,
     reason: row.reason,
+    ...(row.payload?.kind === 'audio' ? { audioEdit: row.payload.edit } : {}),
   }
 }
 

@@ -7,7 +7,6 @@ import { countVideos } from '../../../core/planSummary.ts'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
-import type { PlanSlot } from '../../protocol.ts'
 import { STEP_LABELS } from '../labels.ts'
 import type { CellState } from '../planView.ts'
 import type { ItemRow, RunState } from '../runState.ts'
@@ -27,6 +26,7 @@ import {
   startedText,
   stoppedText,
   stoppingText,
+  type RunSlot,
   type RunStatus,
 } from '../runText.ts'
 import { UNDO_BUSY_REASON } from '../processView.ts'
@@ -34,8 +34,8 @@ import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } fr
 import type { RunControls } from '../useRun.ts'
 
 export type RunPanelProps = {
-  /** The plan the run applies; its texts say where the other videos stay. */
-  slot: PlanSlot
+  /** What the run works on; its texts say where the other videos stay. */
+  slot: RunSlot
   run: RunControls
   now: Date
 } & (
@@ -90,7 +90,6 @@ export function RunPanel(props: RunPanelProps) {
   const view = runView(state)
   const status = runStatus(state)
   const { label } = RUN_STATUS_TEXTS[status]
-  const StatusIcon = STATUS_ICONS[status]
   const isPaused = state.control === 'paused'
   const step = currentStepView(state)
   const isSteeredElsewhere = !('onUndo' in props)
@@ -100,18 +99,7 @@ export function RunPanel(props: RunPanelProps) {
   const announcement = outcome?.kind === 'apply' ? runResult(outcome, slot).text : (step?.announcement ?? '')
   return (
     <PanelFrame title={RUN_TITLES[slot]} subtitle={subtitle} footer={footer()} onClose={onClose}>
-      <div className={`panel-run panel-run-${status}`}>
-        <p>
-          <StatusIcon size={20} className={status === 'running' ? 'spin' : undefined} />
-          <strong>{label}</strong>
-          {view.videosTotal > 0 && <span>{outOfLabel(view.videosDone, view.videosTotal, 'video')}</span>}
-        </p>
-        {view.videosTotal > 0 ? (
-          <progress value={view.videosDone} max={view.videosTotal} aria-label="Priebeh behu" />
-        ) : (
-          <progress aria-label="Priebeh behu" />
-        )}
-      </div>
+      <RunProgress status={status} view={view} barValue={view.videosDone} />
       <p role="status" className="visually-hidden">
         {label}. {announcement}
       </p>
@@ -238,7 +226,26 @@ function DoneButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function CurrentVideo({ current, isNamed }: { current: NonNullable<RunView['current']>; isNamed: boolean }) {
+/** The state of a run with its bar; `barValue` is in videos and may count a part of the one in work. */
+export function RunProgress({ status, view, barValue }: { status: RunStatus; view: RunView; barValue: number }) {
+  const StatusIcon = STATUS_ICONS[status]
+  return (
+    <div className={`panel-run panel-run-${status}`}>
+      <p>
+        <StatusIcon size={20} className={status === 'running' ? 'spin' : undefined} />
+        <strong>{RUN_STATUS_TEXTS[status].label}</strong>
+        {view.videosTotal > 0 && <span>{outOfLabel(view.videosDone, view.videosTotal, 'video')}</span>}
+      </p>
+      {view.videosTotal > 0 ? (
+        <progress value={barValue} max={view.videosTotal} aria-label="Priebeh behu" />
+      ) : (
+        <progress aria-label="Priebeh behu" />
+      )}
+    </div>
+  )
+}
+
+export function CurrentVideo({ current, isNamed }: { current: NonNullable<RunView['current']>; isNamed: boolean }) {
   return (
     <section>
       {isNamed && <h3>{current.label}</h3>}
@@ -246,7 +253,7 @@ function CurrentVideo({ current, isNamed }: { current: NonNullable<RunView['curr
         {current.steps.map((step) => {
           const Icon = STEP_ICONS[step.state]
           return (
-            <li key={step.column} className={`panel-step-${step.state}`}>
+            <li key={step.label} className={`panel-step-${step.state}`}>
               <Icon size={16} className={step.state === 'running' ? 'spin' : undefined} />
               <span>{step.label}</span>
               <small>{step.text}</small>
@@ -258,7 +265,7 @@ function CurrentVideo({ current, isNamed }: { current: NonNullable<RunView['curr
   )
 }
 
-function hintOf(state: RunState, view: RunView, slot: PlanSlot): string {
+function hintOf(state: RunState, view: RunView, slot: RunSlot): string {
   if (state.isFinishing) return currentStepView(state)?.label ?? ''
   switch (state.control) {
     case 'running':
@@ -321,7 +328,7 @@ function Problems({ state, view }: { state: RunState; view: RunView }) {
   )
 }
 
-function leftBehind(state: RunState, slot: PlanSlot): string {
+function leftBehind(state: RunState, slot: RunSlot): string {
   const excluded = new Set(state.excludedKeys)
   const taken = state.items.filter((item) => !isItemExcluded(item, excluded))
   const { leftOut, review } = countVideos(state.items, new Set(taken.map((item) => item.key)))

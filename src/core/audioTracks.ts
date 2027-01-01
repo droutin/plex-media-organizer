@@ -13,6 +13,8 @@ export const audioTrackSchema = z.object({
   channels: z.number().nullable(),
   name: z.string(),
   isDefault: z.boolean(),
+  /** Players skip a track that is not. */
+  isEnabled: z.boolean(),
   isCommentary: z.boolean(),
   /** Describes the picture for viewers who cannot see it. */
   isDescribed: z.boolean(),
@@ -37,12 +39,18 @@ const CHANNEL_NAMES: ReadonlyMap<number, string> = new Map([
   [6, '5.1'],
   [8, '7.1'],
 ])
+// ISO 639-2/B, which old videos use and Intl does not translate
+const BIBLIOGRAPHIC_LANGUAGES: ReadonlyMap<string, string> = new Map([
+  ['alb', 'sq'], ['arm', 'hy'], ['baq', 'eu'], ['bur', 'my'], ['chi', 'zh'], ['cze', 'cs'], ['dut', 'nl'], ['fre', 'fr'], ['geo', 'ka'], ['ger', 'de'],
+  ['gre', 'el'], ['ice', 'is'], ['mac', 'mk'], ['mao', 'mi'], ['may', 'ms'], ['per', 'fa'], ['rum', 'ro'], ['slo', 'sk'], ['tib', 'bo'], ['wel', 'cy'],
+])
 const UNKNOWN_LANGUAGE = 'Neznámy jazyk'
 const languageNames = new Intl.DisplayNames(['sk'], { type: 'language', fallback: 'none' })
 
-/** The track a player starts with: the first one marked as default, else the first one; null without tracks. */
+/** The track a player starts with: the first enabled one marked as default, else the first enabled one, else the first; null without tracks. */
 export function mainTrackOf(tracks: readonly AudioTrack[]): AudioTrack | null {
-  return tracks.find((track) => track.isDefault) ?? tracks[0] ?? null
+  const enabled = tracks.filter((track) => track.isEnabled)
+  return enabled.find((track) => track.isDefault) ?? enabled[0] ?? tracks[0] ?? null
 }
 
 /** The main track once `edit` is written. */
@@ -61,8 +69,18 @@ export function audioEditProblem({ tracks, mainId, removedIds }: Omit<AudioEdit,
 }
 
 /** Equal for tracks of several videos that a viewer cannot tell apart. */
-export function trackKey({ language, codec, channels, name, isCommentary, isDescribed }: AudioTrack): string {
-  return JSON.stringify([language, codec, channels, name, isCommentary, isDescribed])
+export function trackKey({ language, codec, channels, name, isCommentary, isDescribed, isEnabled }: AudioTrack): string {
+  return JSON.stringify([canonicalLanguage(language), codec, channels, name, isCommentary, isDescribed, isEnabled])
+}
+
+/** One spelling for all codes of a language: `cs` for `cze`, `ces` and `cs`. */
+export function canonicalLanguage(code: string): string {
+  try {
+    return Intl.getCanonicalLocales(BIBLIOGRAPHIC_LANGUAGES.get(code.toLowerCase()) ?? code)[0] ?? code
+  } catch {
+    // an empty or malformed code
+    return code
+  }
 }
 
 export function languageName(code: string): string {
@@ -87,5 +105,6 @@ export function trackLabel(track: AudioTrack): string {
   const parts = [languageName(track.language), trackFormat(track), track.name]
   if (track.isCommentary) parts.push('komentár')
   if (track.isDescribed) parts.push('opis obrazu')
+  if (!track.isEnabled) parts.push('vypnutá')
   return parts.filter((part) => part !== '').join(', ')
 }

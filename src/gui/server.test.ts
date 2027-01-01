@@ -731,7 +731,7 @@ describe('library', () => {
   test('two audio edits sent at once start one run', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
-    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false }
+    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
     const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
     const send = () => call(handler, '/api/audio/apply', post('', { tab: 'movies', edits: [{ video: video(), tracks, mainId: 2, removedIds: [] }] }))
 

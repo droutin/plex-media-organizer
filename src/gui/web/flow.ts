@@ -15,18 +15,19 @@ export const LIBRARY_TABS: readonly LibraryTab[] = ['movies', 'shows', 'unmatche
 
 /**
  * What the page does when it opens: `inbox` says how the source folder gets its plan, `library` which library
- * plan or run to join, `assign` the run of an assigned video, `open` where the run is shown. Only one operation runs at a time, so the inbox
- * waits for a run that is not its own.
+ * plan or run to join, `assign` the run of an assigned video, `audio` the one that changes audio tracks, `open` where the run is
+ * shown. Only one operation runs at a time, so the inbox waits for a run that is not its own.
  */
 export interface StartDecision {
   inbox: 'plan' | 'joinPlanning' | 'joinApply' | 'wait'
   library: Extract<ActiveRun, { slot: 'library' }> | null
   assign: Extract<ActiveRun, { slot: 'unmatched' }> | null
+  audio: Extract<ActiveRun, { slot: 'audio' }> | null
   open: Tab | 'processes' | null
 }
 
 export function startDecision(run: ActiveRun | null): StartDecision {
-  const nothing = { library: null, assign: null }
+  const nothing = { library: null, assign: null, audio: null }
   if (run === null) return { ...nothing, inbox: 'plan', open: null }
   if (run.kind === 'undoing') return { ...nothing, inbox: 'wait', open: 'processes' }
   switch (run.slot) {
@@ -37,7 +38,7 @@ export function startDecision(run: ActiveRun | null): StartDecision {
     case 'unmatched':
       return { ...nothing, inbox: 'wait', assign: run, open: 'unmatched' }
     case 'audio':
-      return { ...nothing, inbox: 'wait', open: run.tab }
+      return { ...nothing, inbox: 'wait', audio: run, open: run.tab }
   }
 }
 
@@ -45,6 +46,7 @@ export function startDecision(run: ActiveRun | null): StartDecision {
 export type FollowedRun =
   | { kind: 'inboxApply' }
   | { kind: 'libraryApply' | 'assignApply'; tab: 'movies' | 'shows' }
+  | { kind: 'audioApply' }
   | { kind: 'undo' }
 
 /** What the page loads again: `plan` builds a new plan, `reload` reads the items of the open one, `drop` closes it. */
@@ -86,5 +88,8 @@ export function tabsTouchedBy(run: FollowedRun): Tab[] {
       return [run.tab]
     case 'assignApply':
       return ['unmatched', run.tab]
+    // no page of titles shows the audio tracks
+    case 'audioApply':
+      return []
   }
 }

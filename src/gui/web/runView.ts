@@ -1,13 +1,13 @@
 import { canExclude, isVideoItem } from '../../core/planSummary.ts'
 import type { PlanItem } from '../../core/planItems.ts'
-import type { PlanAction, PlanStatus } from '../../core/types.ts'
+import type { PlanAction, PlanStatus, StepActivity } from '../../core/types.ts'
 import type { PreparedSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS } from './labels.ts'
 import type { CellState, ItemState, PlanColumn } from './planView.ts'
 import type { ItemRow, RunState } from './runState.ts'
 import { isItemExcluded, runPhase, showName } from './runText.ts'
 
-export const PLAN_COLUMNS: readonly PlanColumn[] = ['move', 'sidecar', 'tags', 'nfo', 'artwork']
+export const PLAN_COLUMNS: readonly PlanColumn[] = ['move', 'sidecar', 'tags', 'nfo', 'artwork', 'audio']
 
 export const COLUMN_LABELS: Record<PlanColumn, string> = {
   move: 'Presun',
@@ -15,6 +15,7 @@ export const COLUMN_LABELS: Record<PlanColumn, string> = {
   tags: 'Tagy',
   nfo: 'NFO',
   artwork: 'Obrázky',
+  audio: 'Zvukové stopy',
 }
 
 export const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
@@ -24,7 +25,7 @@ export const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
   WriteTags: 'tags',
   WriteNfo: 'nfo',
   SaveArtwork: 'artwork',
-  EditAudio: null,
+  EditAudio: 'audio',
   RemoveDirectory: null,
   Skip: null,
   Review: null,
@@ -34,11 +35,11 @@ export const ACTION_COLUMNS: Record<PlanAction, PlanColumn | null> = {
 const WRITTEN_STATUSES: ReadonlySet<PlanStatus> = new Set<PlanStatus>(['Moved', 'Written'])
 const RECENT_COUNT = 4
 
-/** The columns of a plan table. The library moves nothing, so there a column with no planned step is hidden. */
+/** The columns of a plan table. No plan changes audio tracks. The library moves nothing, so there a column with no planned step is hidden. */
 export function visibleColumns(slot: PreparedSlot, items: readonly PlanItem[]): readonly PlanColumn[] {
   switch (slot) {
     case 'inbox':
-      return PLAN_COLUMNS
+      return PLAN_COLUMNS.filter((column) => column !== 'audio')
     case 'library': {
       const used = new Set(items.flatMap((item) => item.steps.map((step) => ACTION_COLUMNS[step.action])))
       return PLAN_COLUMNS.filter((column) => used.has(column))
@@ -54,7 +55,6 @@ export interface ItemProgress {
 }
 
 export interface CurrentStep {
-  column: PlanColumn
   label: string
   state: CellState
   text: string
@@ -73,7 +73,7 @@ export interface RunView {
 }
 
 export function emptyCells(): Record<PlanColumn, CellState> {
-  return { move: 'none', sidecar: 'none', tags: 'none', nfo: 'none', artwork: 'none' }
+  return { move: 'none', sidecar: 'none', tags: 'none', nfo: 'none', artwork: 'none', audio: 'none' }
 }
 
 /** An item as the plan has it, before any of its steps ran. */
@@ -157,7 +157,7 @@ export function runView(run: RunState): RunView {
   const videos = run.items.filter((item) => isVideoItem(item) && canExclude(item) && progress.get(item.key)?.state !== 'leftOut')
   const isUnfinished = (item: PlanItem) => Object.values(progress.get(item.key)!.cells).some((cell) => cell === 'planned' || cell === 'running')
   const lastRow = new Map(run.itemRows.flatMap((entry, index) => (entry.isLeftOut ? [] : [[entry.itemKey, index] as const])))
-  const written = { move: 0, sidecar: 0, tags: 0, nfo: 0, artwork: 0 }
+  const written = { move: 0, sidecar: 0, tags: 0, nfo: 0, artwork: 0, audio: 0 }
   for (const { row } of run.itemRows) {
     const column = ACTION_COLUMNS[row.action]
     if (column !== null && WRITTEN_STATUSES.has(row.status)) written[column] += 1
@@ -197,12 +197,41 @@ function currentOf(
   return {
     key: item.key,
     label: videoLabel(item),
-    steps: PLAN_COLUMNS.filter((column) => planned.has(column)).map((column) => ({
-      column,
-      label: COLUMN_LABELS[column],
-      state: cells[column],
-      text: stepStateText(run, cells[column]),
-    })),
+    steps: PLAN_COLUMNS.filter((column) => planned.has(column)).flatMap((column) =>
+      column === 'audio' ? audioSteps(run) : [{ label: COLUMN_LABELS[column], state: cells[column], text: stepStateText(run, cells[column]) }],
+    ),
+  }
+}
+
+const REMOVAL_STEPS = ['Prepísať video bez stopy', 'Skontrolovať nové video', 'Vymeniť súbor']
+const STEP_RUNS_TEXT = 'Prebieha'
+const WAITING_TEXT = 'Čakám, kým iný program uvoľní súbor'
+
+/** The parts of the one step that changes audio tracks; none before it starts, as only its row says what it changes. */
+function audioSteps({ currentRow, activity }: RunState): CurrentStep[] {
+  const edit = currentRow?.audioEdit
+  if (edit === undefined) return []
+  if (edit.removedIds.length === 0) return [{ label: 'Zmeniť hlavnú stopu', state: 'running', text: STEP_RUNS_TEXT }]
+  const { position, text } = removalStep(activity)
+  return REMOVAL_STEPS.map((label, index) => {
+    if (index < position) return { label, state: 'done', text: 'Hotové' }
+    return index === position ? { label, state: 'running', text } : { label, state: 'planned', text: 'Čaká' }
+  })
+}
+
+/** Which of {@link REMOVAL_STEPS} goes on. */
+function removalStep(activity: StepActivity | null): { position: number; text: string } {
+  switch (activity?.kind) {
+    case undefined:
+      return { position: 0, text: STEP_RUNS_TEXT }
+    case 'rewriting':
+      return { position: 0, text: `${activity.percent} %` }
+    case 'checking':
+      return { position: 1, text: STEP_RUNS_TEXT }
+    case 'replacing':
+      return { position: 2, text: STEP_RUNS_TEXT }
+    case 'waitingForFile':
+      return { position: 2, text: WAITING_TEXT }
   }
 }
 
@@ -227,7 +256,7 @@ function stepStateText(run: RunState, state: CellState): string {
     case 'replacing':
       return 'Nahrádzam pôvodné video'
     case 'waitingForFile':
-      return 'Čakám, kým iný program uvoľní súbor'
+      return WAITING_TEXT
     case undefined:
       return run.currentRow === null ? '' : RUNNING_STEP_LABELS[run.currentRow.action]
   }

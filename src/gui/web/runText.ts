@@ -1,16 +1,22 @@
 import type { ConfigDraft } from '../../core/configFields.ts'
+import { MODE_LABELS } from '../../core/modeLabels.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { ControlState } from '../../core/runControl.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import { canExclude, countVideos, isVideoItem } from '../../core/planSummary.ts'
-import type { ActiveRun, PlanRowView, PlanSlot, PreparedSlot } from '../protocol.ts'
+import type { ActiveRun, PlanPlace, PlanRowView, PreparedSlot } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
 import type { RunOutcome, RunState } from './runState.ts'
 
 type Steps = PlanItem['steps']
+
+/** What a run works on: the plan of a page, or `audio` for a change of audio tracks, which has no plan. */
+export type RunSlot = PlanPlace['slot']
+
+export const AUDIO_UNDO_REASON = 'Zmena zvukových stôp sa nedá vrátiť.'
 
 export function isItemExcluded(item: PlanItem, excludedKeys: ReadonlySet<string>): boolean {
   return excludedKeys.has(item.key)
@@ -113,8 +119,8 @@ export function controlText(state: RunState): string {
   }
 }
 
-/** The result of an apply run in one line; `slot` is the plan it applied. */
-export function runResult(outcome: Extract<RunOutcome, { kind: 'apply' }>, slot: PlanSlot): { text: string; hasProblem: boolean } {
+/** The result of an apply run in one line. */
+export function runResult(outcome: Extract<RunOutcome, { kind: 'apply' }>, slot: RunSlot): { text: string; hasProblem: boolean } {
   const hasProblem = outcome.summary.some(([status]) => status === 'Failed')
   if (!outcome.cancelled) return { text: outcomeSentence(outcome.summary), hasProblem }
   const parts = [`Zrušené. Hotové videá: ${outcome.finishedVideos}, nezačaté: ${outcome.remainingVideos}.`]
@@ -208,7 +214,12 @@ export function runSubtitle(status: RunStatus, slot: PreparedSlot): string {
   }
 }
 
-export const RUN_TITLES: Record<PlanSlot, string> = { inbox: 'Usporiadať videá', library: 'Zapísať metadáta', unmatched: 'Priradiť video' }
+export const RUN_TITLES: Record<RunSlot, string> = {
+  inbox: 'Usporiadať videá',
+  library: 'Zapísať metadáta',
+  unmatched: 'Priradiť video',
+  audio: 'Zmeniť zvukové stopy',
+}
 
 export function runStatus(state: RunState): RunStatus {
   switch (runPhase(state)) {
@@ -360,10 +371,11 @@ export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): st
   const at = new Date(run.startedAt)
   const time = `${dateText(at)} ${timeText(at)}`
   // An undo has no log of its own: the log it names is the run being undone, so undoing it again is no remedy.
+  const undoText = run.label === MODE_LABELS.Audio ? `. ${AUDIO_UNDO_REASON}` : ' a dajú sa vrátiť v Procesoch.'
   const what =
     run.kind === 'undo'
       ? `Vrátenie behu z logu ${run.logPath} začaté ${time} nedobehlo. Časť súborov už môže byť vrátená, pred ďalším pokusom skontroluj knižnicu.`
-      : `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath} a dajú sa vrátiť v Procesoch.`
+      : `Beh ${run.label} z ${time} nedobehol. Kroky, ktoré stihol, sú v logu ${run.logPath}${undoText}`
   return `${what} Podrobnosti sú v ${errorsLogPath}.`
 }
 
@@ -421,12 +433,12 @@ export function reviewSentence(item: PlanItem): string {
   return canExclude(item) ? `${name}: ${item.reason}` : `${name} sa nepresunie. ${item.reason}`
 }
 
-/** A count of one plan column: a video is moved and tagged, the other columns write files. */
+/** A count of one plan column: a video is moved, tagged and gets other audio tracks, the other columns write files. */
 export function columnCountLabel(column: PlanColumn, count: number): string {
-  return column === 'move' || column === 'tags' ? videoCountLabel(count) : fileCountLabel(count)
+  return column === 'move' || column === 'tags' || column === 'audio' ? videoCountLabel(count) : fileCountLabel(count)
 }
 
-export function stoppingText(video: string, slot: PlanSlot): string {
+export function stoppingText(video: string, slot: RunSlot): string {
   switch (slot) {
     case 'inbox':
       return `Dokončí sa ešte ${video}. Ostatné videá ostanú v zdrojovom priečinku.`
@@ -434,10 +446,12 @@ export function stoppingText(video: string, slot: PlanSlot): string {
       return `Dokončí sa ešte ${video}. Ostatné videá ostanú bez zmeny a zapísané metadáta ostanú.`
     case 'unmatched':
       return `Dokončí sa ešte ${video}.`
+    case 'audio':
+      return `Dokončí sa ešte ${video}. Ostatné videá ostanú bez zmeny.`
   }
 }
 
-export function stoppedText(finished: number, remaining: number, slot: PlanSlot): string {
+export function stoppedText(finished: number, remaining: number, slot: RunSlot): string {
   const verb = finished === 1 ? 'Hotové je' : isFew(finished) ? 'Hotové sú' : 'Hotových je'
   const done = `${verb} ${videoCountLabel(finished)}.`
   if (remaining === 0) return done
@@ -445,6 +459,7 @@ export function stoppedText(finished: number, remaining: number, slot: PlanSlot)
     inbox: ['v zdrojovom priečinku', 'usporiadať'],
     library: ['bez zmeny', 'zapísať'],
     unmatched: ['v priečinku nerozpoznaných', 'priradiť'],
+    audio: ['bez zmeny', 'zmeniť'],
   }[slot]
   const rest =
     remaining === 1
@@ -454,20 +469,25 @@ export function stoppedText(finished: number, remaining: number, slot: PlanSlot)
 }
 
 /** What a finished run left as it was; empty when it left nothing. */
-export function leftBehindText(leftOut: number, review: number, slot: PlanSlot): string {
+export function leftBehindText(leftOut: number, review: number, slot: RunSlot): string {
   const total = leftOut + review
   if (total === 0) return ''
   const parts = [
     ...(leftOut > 0 ? [`${counted(leftOut)} ${leftOutWord(leftOut)}`] : []),
     ...(review > 0 ? [`${counted(review)} na kontrolu`] : []),
   ]
-  const where = { inbox: 'V zdrojovom priečinku', library: 'Bez zmeny', unmatched: 'V priečinku nerozpoznaných' }[slot]
+  const where = { inbox: 'V zdrojovom priečinku', library: 'Bez zmeny', unmatched: 'V priečinku nerozpoznaných', audio: 'Bez zmeny' }[slot]
   return `${where} ${isFew(total) ? 'ostali' : 'ostalo'} ${videoCountLabel(total)}: ${parts.join(', ')}.`
 }
 
 /** "2 z 2", "1 zo 4". */
 export function ofText(done: number, total: number): string {
-  return `${done} ${startsWithSibilant(total) ? 'zo' : 'z'} ${total}`
+  return `${done} ${fromText(total)}`
+}
+
+/** "z 2", "zo 4". */
+export function fromText(count: number): string {
+  return `${startsWithSibilant(count) ? 'zo' : 'z'} ${count}`
 }
 
 export function seasonCountLabel(count: number): string {

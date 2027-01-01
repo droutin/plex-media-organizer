@@ -32,7 +32,7 @@ describe('planTable before a run', () => {
     expect(rowOf(rows, 'show:The Mentalist (2008)')).toMatchObject({ source: '8 videí', state: 'planned' })
     expect(rowOf(rows, NEXT)).toMatchObject({ kind: 'item', depth: 2, label: 'E02 Diel 2', source: 'The Bear (2022) E02.mkv' })
     expect(rowOf(rows, pictureKey('Arrival'))).toMatchObject({ kind: 'title', label: 'Arrival', isExpandable: false })
-    expect(rowOf(rows, 'show:The Bear (2022)').cells).toEqual({ move: 'planned', sidecar: 'none', tags: 'planned', nfo: 'planned', artwork: 'planned' })
+    expect(rowOf(rows, 'show:The Bear (2022)').cells).toEqual({ move: 'planned', sidecar: 'none', tags: 'planned', nfo: 'planned', artwork: 'planned', audio: 'none' })
     expect(rowOf(rows, VIOLET)).toMatchObject({ state: 'review', isSelectable: false, reason: 'Cieľ už existuje.' })
   })
 

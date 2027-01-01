@@ -9,7 +9,7 @@ import {
   type AudioTrack,
 } from '../../core/audioTracks.ts'
 import type { TagNotice } from './libraryTags.ts'
-import { isFew, outOfLabel, videoCountLabel } from './runText.ts'
+import { fromText, isFew, outOfLabel, videoCountLabel } from './runText.ts'
 import type { TagReading } from './tagQueue.ts'
 
 /** The audio tracks of the videos of the panel; `isEditable` is false for MP4, whose tracks can only be looked at. */
@@ -73,7 +73,9 @@ interface SettledDraft {
 
 export const EMPTY_DRAFT: AudioDraft = { main: null, removed: new Set() }
 
-const BLOCKED_REASON = 'Vo videu sú dve rovnaké stopy, uprav ich pri epizóde.'
+const BLOCKED_REASON = 'Vo videu sú dve rovnaké stopy, uprav ich pri jednom videu.'
+
+export const AUDIO_BUSY_NOTICE: TagNotice = { tone: 'info', text: 'Kým beží operácia, stopy sa nedajú meniť.' }
 
 /** `readings` belong to `videos` by their order. */
 export function audioReadings(videos: readonly string[], readings: readonly TagReading[]): AudioReadings {
@@ -87,6 +89,20 @@ export function audioReadings(videos: readonly string[], readings: readonly TagR
     return [{ video, isEditable: reading.container === 'MKV', tracks: reading.audio }]
   })
   return { kind: 'ready', videos: read, unreadable: videos.length - read.length }
+}
+
+/** What the tab says until the tracks are known; null once they are. */
+export function readingsNotice(readings: AudioReadings): TagNotice | null {
+  switch (readings.kind) {
+    case 'reading':
+      return { tone: 'info', text: `Čítam stopy, ${outOfLabel(readings.done, readings.total, 'video')}.` }
+    case 'busy':
+      return AUDIO_BUSY_NOTICE
+    case 'toolMissing':
+      return { tone: 'warning', text: 'Na čítanie stôp treba MKVToolNix. Nastav jeho priečinok v Nastaveniach.' }
+    case 'ready':
+      return null
+  }
 }
 
 export function audioCards(videos: VideoAudio, draft: AudioDraft): AudioCard[] {
@@ -143,6 +159,9 @@ export function audioEdits(videos: VideoAudio, draft: AudioDraft): AudioEdit[] {
 /** What the tab says above the cards; null when there is nothing to say. */
 export function audioNotice({ videos, unreadable }: ReadyAudio, draft: AudioDraft): TagNotice | null {
   if (videos.length === 0) return { tone: 'warning', text: 'Zvukové stopy sa nedajú prečítať.' }
+  if (videos.every((video) => video.tracks.length === 0)) {
+    return { tone: 'info', text: videos.length === 1 ? 'Video nemá zvukovú stopu.' : 'Videá nemajú zvukovú stopu.' }
+  }
   if (!videos.some((video) => video.isEditable)) return { tone: 'info', text: 'Stopy v MP4 sa dajú iba pozrieť. Meniť sa dajú v MKV.' }
   const edits = audioEdits(videos, draft)
   const removed = settledDraft(videos, draft).removed.size
@@ -253,7 +272,7 @@ function isMainIn({ video, track }: TrackGroup<PanelVideo>['places'][number], ma
 }
 
 function isRemovable(group: TrackGroup<PanelVideo>, main: TrackGroup<PanelVideo> | null): boolean {
-  return isChangeable(group) && !group.places.some((place) => isMainIn(place, main))
+  return isChangeable(group) && !editablePlaces(group).some((place) => isMainIn(place, main))
 }
 
 function isChangeable(group: TrackGroup<PanelVideo>): boolean {
@@ -323,9 +342,9 @@ function videosLocative(count: number): string {
   return `${count} ${count === 1 ? 'videu' : 'videách'}`
 }
 
-/** "z 10 videí", "zo 4 videí": the end of {@link outOfLabel}, which knows when Slovak says "zo". */
+/** "z 10 videí", "zo 4 videí". */
 function fromVideos(count: number): string {
-  return outOfLabel(count, count, 'video').slice(`${count} `.length)
+  return `${fromText(count)} ${count === 1 ? 'videa' : 'videí'}`
 }
 
 function lowerFirst(text: string): string {

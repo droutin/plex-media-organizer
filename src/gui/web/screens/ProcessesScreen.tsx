@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorMessage } from '../../../core/errors.ts'
 import type { ProcessEntry } from '../../../core/runHistory.ts'
 import { undoRowPath } from '../../../core/undoRowPath.ts'
-import type { PlanSlot, UndoPreview } from '../../protocol.ts'
+import type { UndoPreview } from '../../protocol.ts'
 import { fetchProcesses, previewUndo } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
@@ -17,6 +17,7 @@ import { delay } from '../followRun.ts'
 import { planControls } from '../planControls.ts'
 import { processList, undoConfirm, undoFile, undoWaitText, type RunningCard } from '../processView.ts'
 import { useRuns, type Runs } from '../RunsProvider.tsx'
+import type { RunSlot } from '../runText.ts'
 import type { Workspace } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { FinishedDetail, RunningDetail, type RunningProcess } from './ProcessDetail.tsx'
@@ -32,7 +33,7 @@ export interface ProcessesScreenProps {
 type List = { kind: 'loading' } | { kind: 'error'; message: string; entries: ProcessEntry[] } | { kind: 'ready'; entries: ProcessEntry[] }
 
 /** The plan the run of each page applies. */
-const TAB_SLOTS: Record<Tab, PlanSlot> = { inbox: 'inbox', movies: 'library', shows: 'library', unmatched: 'unmatched' }
+const TAB_SLOTS: Record<Tab, RunSlot> = { inbox: 'inbox', movies: 'library', shows: 'library', unmatched: 'unmatched' }
 // a starting guess, not measured
 const BUSY_RETRY_MS = 500
 
@@ -233,7 +234,10 @@ function runningProcess(workspace: Workspace, runs: Runs): RunningProcess | null
       return { operation: { kind: 'apply', slot: TAB_SLOTS[tab], state: run.state }, run, tab }
     }
   }
-  const { inbox, libraryPlan } = workspace
+  const { inbox, libraryPlan, audioRun } = workspace
+  if (audioRun !== null && isOn(runs.audio)) {
+    return { operation: { kind: 'apply', slot: 'audio', state: runs.audio.state }, run: runs.audio, tab: audioRun.tab }
+  }
   if (libraryPlan?.plan.kind === 'planning') {
     const { tab, overwrite, plan } = libraryPlan
     const { progress, control } = plan

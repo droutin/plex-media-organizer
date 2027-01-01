@@ -1722,7 +1722,7 @@ describe('applyAudio', () => {
   const MP4 = () => join(dir, 'Movies', 'Alien (1979)', 'Alien (1979).mp4')
   const EPISODE = () => join(dir, 'TV Shows', 'Show (2020)', 'Season 01', 'Show (2020) - S01E02 - Pilot.mkv')
   const track = (id: number, language: string): AudioTrack => ({
-    id, number: id + 1, language, codec: 'DTS', channels: 6, name: '', isDefault: id === 1, isCommentary: false, isDescribed: false,
+    id, number: id + 1, language, codec: 'DTS', channels: 6, name: '', isDefault: id === 1, isCommentary: false, isDescribed: false, isEnabled: true,
   })
   const removal = (video: string): AudioEdit => ({ video, tracks: [track(1, 'cze'), track(2, 'ger')], mainId: null, removedIds: [2] })
   const nothing = () => undefined

@@ -93,6 +93,9 @@ export function App() {
       case 'assignApply':
         workspace.closeApply('unmatched')
         break
+      case 'audioApply':
+        workspace.closeAudio()
+        break
       case 'undo':
         workspace.closeUndo()
         break
@@ -155,7 +158,7 @@ export function App() {
   }
 
   return (
-    <RunsProvider applyRuns={workspace.applyRuns} undoRun={workspace.undoRun} callbacks={runCallbacks} onUndoEnded={workspace.endUndo}>
+    <RunsProvider applyRuns={workspace.applyRuns} audioRun={workspace.audioRun} undoRun={workspace.undoRun} callbacks={runCallbacks} onUndoEnded={workspace.endUndo}>
       <AppShell navigation={navigation()}>
         <div className="shell-banners">
           {bannerMessage !== null && <ErrorBanner message={bannerMessage} onDismiss={() => setBannerMessage(null)} />}
@@ -239,6 +242,13 @@ export function App() {
             onRunClosed={() => workspace.closeApply(tab)}
             onError={showError}
             onUndo={workspace.isRunning ? null : openUndoOf}
+            audio={{
+              run: workspace.audioRun,
+              isGoing: workspace.isAudioGoing,
+              isBlocked: processCount(workspace) !== null,
+              onStart: (edits) => workspace.startAudio(tab, edits),
+              onClose: workspace.closeAudio,
+            }}
           />
         )
       case 'unmatched':

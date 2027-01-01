@@ -4,7 +4,7 @@ import type { AudioTrack } from './audioTracks.ts'
 import { buildPlanItems } from './planItems.ts'
 
 const track = (id: number, language: string): AudioTrack => ({
-  id, number: id + 1, language, codec: 'DTS', channels: 6, name: '', isDefault: id === 1, isCommentary: false, isDescribed: false,
+  id, number: id + 1, language, codec: 'DTS', channels: 6, name: '', isDefault: id === 1, isCommentary: false, isDescribed: false, isEnabled: true,
 })
 const VIDEO = 'C:\\TV\\Show (2020)\\Season 01\\Show (2020) - S01E02 - Pilot.mkv'
 const TRACKS = [track(1, 'cze'), track(2, 'ger'), track(3, 'eng')]

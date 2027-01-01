@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ProcessDetail, ProcessEntry, ProcessRun, ProcessUndo } from '../../core/runHistory.ts'
 import type { UndoPreview } from '../protocol.ts'
-import { pictureKey, pictureRun } from './planFixtures.ts'
+import { audioEdit, audioRun, pictureKey, pictureRun, startAudioStep } from './planFixtures.ts'
 import { finishedPanel, processList, undoConfirm, undoWaitText, undoWorkRows, type ProcessOperation, type UndoButton } from './processView.ts'
 import { initialRunState, reduceApply, reduceUndo } from './runState.ts'
 
@@ -45,6 +45,7 @@ describe('finished card', () => {
     ['done with a failed step', { run: { kind: 'done', ...END, failedSteps: 1 } }, { statusText: 'Hotové s chybou', tone: 'danger' }],
     ['stopped Apply', { run: STOPPED }, { statusText: 'Zastavené', detail: '27. 12. o 18:05, 6 videí ostalo na pôvodnom mieste', ...half }],
     ['stopped Tag', { mode: 'Tag', run: STOPPED }, { title: 'Zapísať metadáta', detail: '27. 12. o 18:05, 6 videí ostalo bez zmeny' }],
+    ['stopped Audio', { mode: 'Audio', run: STOPPED }, { title: 'Zmeniť zvukové stopy', detail: '27. 12. o 18:05, 6 videí ostalo bez zmeny' }],
     ['crashed', { run: crashed }, { statusText: 'Zlyhalo', detail: 'Včera o 20:11', ...none }],
     ['interrupted', { run: { kind: 'interrupted', ...START } }, { statusText: 'Prerušené', detail: 'Dnes o 14:20', ...none }],
     ['legacy of another year', { run: legacy }, { statusText: 'Zastavené', detail: '27. 12. 2025 o 18:05', ...none }],
@@ -60,6 +61,7 @@ describe('finished card', () => {
   test.each<[ProcessEntry['undoBlock'], string]>([
     ['tagsOnly', 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'],
     ['nothing', 'Beh nezapísal nič, čo sa dá vrátiť.'],
+    ['audio', 'Zmena zvukových stôp sa nedá vrátiť.'],
   ])('says why a run with undoBlock %s cannot be undone', (undoBlock, reason) => {
     expect(card({ undoBlock }).undoButton).toEqual({ kind: 'disabled', reason })
   })
@@ -73,6 +75,8 @@ describe('running card', () => {
     itemKey: pictureKey('The Mentalist (2008) E07'),
     row: { action: 'WriteTags', mediaType: 'TV', source: 'a', destination: 'b', status: 'Planned', confidence: 'High', reason: '' },
   })
+  const edit = audioEdit(1, { mainId: 2, removedIds: [] })
+  const audio = startAudioStep(audioRun([edit]), edit)
   const undo = reduceUndo(initialRunState('undo'), {
     type: 'started',
     startedAt: START.startedAt,
@@ -83,6 +87,7 @@ describe('running card', () => {
 
   test.each<[string, ProcessOperation, object]>([
     ['an apply run', { kind: 'apply', slot: 'inbox', state: step }, { title: 'Usporiadať videá', statusText: 'Prebieha', detail: 'The Mentalist S01E07, zápis tagov', countText: '0 z 12 videí' }],
+    ['a change of audio tracks', { kind: 'apply', slot: 'audio', state: audio }, { title: 'Zmeniť zvukové stopy', detail: 'The Bear S03E01, zmena zvukových stôp', countText: '0 z 1 videa' }],
     ['an undo', { kind: 'undo', state: undo }, { title: 'Vrátiť zápis metadát', countText: '0 z 56 krokov', percentText: '0 %' }],
     ['a paused plan', { kind: 'planning', place: { slot: 'inbox' }, progress: { done: 2, total: 4 }, control: 'paused' }, { title: 'Príprava plánu', statusText: 'Pozastavené', countText: '2 zo 4 titulov', percentText: '50 %' }],
   ])('shows %s', (_, operation, expected) => {
@@ -137,6 +142,7 @@ test.each<[string, ProcessOperation | null, RegExp]>([
 test.each<[string, Partial<ProcessEntry>, string]>([
   ['finished', {}, 'V zdrojovom priečinku ostali 2 videá: jedno vynechané, jedno na kontrolu.'],
   ['was stopped', { run: STOPPED }, 'Hotových je 6 videí. Zvyšných 6 ostalo v zdrojovom priečinku a dajú sa usporiadať neskôr.'],
+  ['changed audio tracks and was stopped', { mode: 'Audio', run: STOPPED }, 'Hotových je 6 videí. Zvyšných 6 ostalo bez zmeny a dajú sa zmeniť neskôr.'],
   ['was undone', { undo: undone(false, []) }, ''],
   ['was cut short', { run: { kind: 'interrupted', ...START } }, ''],
 ])('tells in the panel what stayed behind a run that %s', (_, overrides, leftBehind) => {

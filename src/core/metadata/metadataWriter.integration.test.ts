@@ -16,11 +16,13 @@ import type { MediaMetadata } from './mediaMetadata.ts'
 import { detectMetadataEnvironment } from './metadataEnvironment.ts'
 import { createMetadataWriter, type MetadataWriter } from './metadataWriter.ts'
 import {
+  identify,
   listAttachments,
   embedCover,
   isMkvToolNixAvailable,
   mkvToolNixPaths,
   remuxMatroska,
+  remuxOutputPath,
   writeTags,
 } from './mkvToolNix.ts'
 import { runProcess } from './runProcess.ts'
@@ -137,7 +139,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     expect(await attachments(video)).toEqual(['cover.jpg'])
     expect(await reader.read(video, ['System.Title'])).toEqual({ 'System.Title': 'Second Pass' })
     expect(readMissingSeekHeadTargets(video)).toEqual([])
-    expect(existsSync(`${video}.remux.tmp`)).toBe(false)
+    expect(existsSync(remuxOutputPath(video))).toBe(false)
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('completes the SeekHead in place and keeps tracks, chapters, cover, title, tags and media offsets', async () => {
@@ -171,7 +173,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   test('completes the SeekHead without a remux when the header fits', async () => {
     const video = await copyFixture('clip.mkv')
     // a remux could not write its output here and would surface as a warning
-    await mkdir(`${video}.remux.tmp`)
+    await mkdir(remuxOutputPath(video))
     expect(await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), COVER_URL), ignoreActivity)).toEqual({
       status: 'Written',
       reason: '',
@@ -183,12 +185,15 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
   test('remuxes and reports the percentage when the header does not fit before the first Cluster', async () => {
     const video = await copyWithFullHeader()
     const clusterOffset = await firstClusterOffset(video)
+    const { segmentUid } = await identify(tools, video)
     const activities: StepActivity[] = []
     const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null), (activity) => activities.push(activity))
     expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
     expect(activities.at(-1)).toEqual({ kind: 'rewriting', percent: 100 })
     expect(readMissingSeekHeadTargets(video)).toEqual([])
     expect(await firstClusterOffset(video)).not.toBe(clusterOffset)
+    expect(segmentUid).not.toBeNull()
+    expect((await identify(tools, video)).segmentUid).toBe(segmentUid)
   }, REAL_MEDIA_TIMEOUT_MS)
 
   async function writeWithRebuild(outcome: HeaderRebuild) {
@@ -217,7 +222,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
 
   test('keeps the edited MKV and warns when the remux cannot write its output', async () => {
     const video = await copyWithFullHeader()
-    await mkdir(`${video}.remux.tmp`)
+    await mkdir(remuxOutputPath(video))
     const outcome = await writer.writeMatroskaTags(video, matroskaPayload(matrixMetadata(), null), ignoreActivity)
     expect(outcome.status).toBe('Written')
     expect(outcome.reason).toContain('SeekHead sa neopravil')
@@ -247,7 +252,7 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     const outcome = await remuxMatroska(tools, video, ignoreActivity)
     expect(outcome.ok).toBe(false)
     expect(outcome.ok ? '' : outcome.error).toContain('mkvmerge zlyhal')
-    expect(existsSync(`${video}.remux.tmp`)).toBe(false)
+    expect(existsSync(remuxOutputPath(video))).toBe(false)
     expect(await readFile(video, 'utf8')).toBe('not a matroska file')
   }, REAL_MEDIA_TIMEOUT_MS)
 

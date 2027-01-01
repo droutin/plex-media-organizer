@@ -587,3 +587,100 @@
 .assign-failure .notice {
   justify-self: stretch;
 }
+
+/* Zvuk: the audio tracks of a title. */
+.audio-tracks {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.audio-track {
+  display: grid;
+  justify-items: start;
+  padding: 7px 7px 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+}
+
+.audio-track > :not(.audio-track-head) {
+  margin: 4px 0 0 24px;
+}
+
+.audio-track > .button {
+  margin: 8px 0 4px 24px;
+}
+
+.audio-track-head {
+  display: flex;
+  align-items: center;
+  justify-self: stretch;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.audio-track-head > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.audio-track-head strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.audio-track-status {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.audio-track-main .audio-track-head > svg,
+.audio-track-willBeMain .audio-track-head > svg {
+  color: var(--accent);
+}
+
+.audio-track-willBeMain {
+  border-color: var(--accent);
+}
+
+.audio-track-willBeRemoved {
+  border-color: var(--danger);
+}
+
+.audio-track-willBeRemoved strong {
+  color: var(--text-muted);
+}
+
+.audio-track-willBeRemoved .audio-track-head > svg,
+.audio-track-willBeRemoved .audio-track-status {
+  color: var(--danger);
+}
+
+.audio-track-remove {
+  flex: none;
+  width: 32px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.audio-problem {
+  display: block;
+}
+
+.audio-problem + .audio-problem {
+  margin-top: 8px;
+}
+
+/* The confirming button of a dialog whose action cannot be undone. */
+.button-danger {
+  background: var(--danger);
+  color: var(--bg);
+}
+
+.button-danger:hover:not(:disabled) {
+  border-color: var(--text);
+}

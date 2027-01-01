@@ -1,8 +1,12 @@
-import { Film, Image, Tv } from 'lucide-react'
+import { Check, Film, Image, Tv } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import type { AudioEdit } from '../../../core/audioTracks.ts'
 import { fetchNfoText, fetchVideoCover } from '../api.ts'
 import { hasApiCode } from '../apiError.ts'
+import { audioResult, editedVideos } from '../audioRun.ts'
+import { audioEdits, audioReadings, EMPTY_DRAFT, removalConfirm, type AudioDraft } from '../audioView.ts'
 import { BusyBar } from '../components/BusyBar.tsx'
+import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { Line, Lines, PanelFrame, TagTable, usePanelClose } from '../components/PlanDetailParts.tsx'
 import { PosterThumb } from '../components/PosterThumb.tsx'
@@ -10,22 +14,41 @@ import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Tabs } from '../components/Tabs.tsx'
 import { groupTagsSummary, groupTagsView, videoTagsSummary, videoTagsView, type GroupTagsView } from '../libraryTags.ts'
 import type { LibraryImage, LibraryInfo, LibraryKind, LibraryNfo } from '../libraryView.ts'
+import { useRuns } from '../RunsProvider.tsx'
 import { fileName, missingImagesSentence, missingSentence, ofText } from '../runText.ts'
 import type { TagQueue, TagReading } from '../tagQueue.ts'
 import { useImageCache } from '../useImageCache.ts'
+import type { AudioStart } from '../useRun.ts'
 import { useVideoTags } from '../useVideoTags.ts'
+import { AudioTab } from './AudioTab.tsx'
+import { ConfirmModal } from './ConfirmModal.tsx'
+
+/** The run that changes audio tracks and what the panel does with it. */
+export interface AudioRunProps {
+  /** Kept after its end, until its result is closed. */
+  run: AudioStart | null
+  isGoing: boolean
+  /** Whether any operation keeps the tracks from being changed. */
+  isBlocked: boolean
+  onStart: (edits: AudioEdit[]) => void
+  onClose: () => void
+}
 
 export interface LibraryDetailProps {
   /** Id of the row the panel is about. */
   id: string
   info: LibraryInfo
   tags: TagQueue
+  audio: AudioRunProps
+  /** Told whether the open row has changes of audio tracks that are not saved. */
+  onAudioEditing(isEditing: boolean): void
   onClose(): void
   onError(error: unknown): void
 }
 
 const TABS = [
   { id: 'overview', label: 'Prehľad' },
+  { id: 'audio', label: 'Zvuk' },
   { id: 'tags', label: 'Tagy' },
   { id: 'images', label: 'Obrázky' },
   { id: 'nfo', label: 'NFO' },
@@ -44,28 +67,119 @@ const KIND_NOUNS: Record<LibraryKind, string> = {
 const NO_MAIN_VIDEO = 'V priečinku nie je hlavné video filmu.'
 
 /** The panel beside the library. It stays while another row is opened, and so does the chosen tab. */
-export function LibraryDetail({ id, info, tags, onClose, onError }: LibraryDetailProps) {
+export function LibraryDetail({ id, info, tags, audio, onAudioEditing, onClose, onError }: LibraryDetailProps) {
   const [tab, setTab] = useState<TabId>('overview')
+  const [audioDraft, setAudioDraft] = useState<{ id: string; draft: AudioDraft }>({ id, draft: EMPTY_DRAFT })
+  const [isConfirming, setIsConfirming] = useState(false)
   const idBase = useId()
   const closeRef = usePanelClose(onClose)
+  const readings = useVideoTags(tags, info.videos)
+  const controls = useRuns().audio
+
+  const isRunOfRow = editedVideos(audio.run, controls.state).some((video) => info.videos.includes(video))
+  const isRunGoing = isRunOfRow && audio.isGoing
+  const result = isRunOfRow && !audio.isGoing ? audioResult(controls) : null
+  // after the run the keys of the draft may name other tracks; a run that was refused leaves the draft alone
+  const isDraftUsed = isRunGoing && controls.state.startedAt !== null && audioDraft.draft !== EMPTY_DRAFT
+  if (audioDraft.id !== id || isDraftUsed) setAudioDraft({ id, draft: EMPTY_DRAFT })
+
+  const { draft } = audioDraft
+  const tracks = audioReadings(info.videos, readings)
+  const edits = tracks.kind === 'ready' ? audioEdits(tracks.videos, draft) : []
+  const hasEdits = edits.length > 0
+  const canSave = tab === 'audio' && hasEdits && !audio.isBlocked
+  const question = canSave && tracks.kind === 'ready' ? removalConfirm(tracks, draft, info.title) : null
+  // an operation that came in the way must not leave the question to pop up after it
+  if (isConfirming && question === null) setIsConfirming(false)
+
+  useEffect(() => {
+    onAudioEditing(hasEdits)
+    return () => onAudioEditing(false)
+  }, [hasEdits])
+
+  const isResultShown = useRef(false)
+  // the cleanup of the row that is left still finds what was shown for it, as cleanups come before effects
+  useEffect(() => {
+    isResultShown.current = tab === 'audio' && result !== null
+  })
+  useEffect(
+    () => () => {
+      if (isResultShown.current) audio.onClose()
+    },
+    [id],
+  )
+
+  function changeDraft(next: AudioDraft) {
+    setAudioDraft({ id, draft: next })
+    if (result !== null) audio.onClose()
+  }
+
+  function discard() {
+    // the footer goes away with the focused button
+    closeRef.current?.focus()
+    changeDraft(EMPTY_DRAFT)
+  }
+
+  function save() {
+    setIsConfirming(false)
+    closeRef.current?.focus()
+    audio.onStart(edits)
+  }
 
   return (
-    <PanelFrame
-      title={info.title}
-      subtitle={info.subtitle || undefined}
-      onClose={onClose}
-      closeRef={closeRef}
-      tabs={<Tabs label="Časti detailu" idBase={idBase} tabs={TABS} active={tab} onChange={setTab} />}
-    >
-      <div className="panel-part" role="tabpanel" id={`${idBase}-panel-${tab}`} aria-labelledby={`${idBase}-tab-${tab}`}>
-        <TabContent key={id} tab={tab} info={info} tags={tags} onError={onError} />
-      </div>
-    </PanelFrame>
+    <>
+      <PanelFrame
+        title={info.title}
+        subtitle={info.subtitle || undefined}
+        onClose={onClose}
+        closeRef={closeRef}
+        tabs={<Tabs label="Časti detailu" idBase={idBase} tabs={TABS} active={tab} onChange={setTab} />}
+        footer={
+          canSave ? (
+            <>
+              <Button onClick={discard}>Zahodiť</Button>
+              <Button kind="primary" icon={Check} onClick={() => (question === null ? save() : setIsConfirming(true))}>
+                Uložiť zmeny
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        <div className="panel-part" role="tabpanel" id={`${idBase}-panel-${tab}`} aria-labelledby={`${idBase}-tab-${tab}`}>
+          {tab === 'audio' ? audioTab() : <TabContent key={id} tab={tab} info={info} tags={tags} readings={readings} onError={onError} />}
+        </div>
+      </PanelFrame>
+      {isConfirming && question !== null && (
+        <ConfirmModal title={question.title} confirmLabel={question.confirmLabel} isDanger onConfirm={save} onCancel={() => setIsConfirming(false)}>
+          <p>{question.text}</p>
+          <p className="muted">{question.note}</p>
+        </ConfirmModal>
+      )}
+    </>
   )
+
+  function audioTab() {
+    if (info.videos.length === 0) return <NoVideo info={info} />
+    return (
+      <AudioTab
+        key={id}
+        readings={tracks}
+        draft={draft}
+        run={isRunGoing ? controls : null}
+        result={result}
+        isBlocked={audio.isBlocked}
+        onChange={changeDraft}
+      />
+    )
+  }
 }
 
-function TabContent({ tab, info, tags, onError }: Pick<LibraryDetailProps, 'info' | 'tags' | 'onError'> & { tab: TabId }) {
-  const readings = useVideoTags(tags, info.videos)
+interface TabContentProps extends Pick<LibraryDetailProps, 'info' | 'tags' | 'onError'> {
+  tab: Exclude<TabId, 'audio'>
+  readings: TagReading[]
+}
+
+function TabContent({ tab, info, tags, readings, onError }: TabContentProps) {
   const loadImage = useImageCache(info)
 
   switch (tab) {
@@ -91,6 +205,10 @@ type LoadImage = (path: string) => Promise<string>
 
 function lacksMainVideo({ kind, videos }: LibraryInfo): boolean {
   return kind === 'movie' && videos.length === 0
+}
+
+function NoVideo({ info }: { info: LibraryInfo }) {
+  return <p className="muted">{lacksMainVideo(info) ? NO_MAIN_VIDEO : 'Nie je tu žiadne video.'}</p>
 }
 
 function Overview({ info, readings, loadImage }: ContentProps & { loadImage: LoadImage }) {
@@ -184,7 +302,7 @@ function MissingFiles({ label, files }: { label: string; files: LibraryInfo['mis
 
 function TagsTab({ info, readings }: ContentProps) {
   const [first] = readings
-  if (first === undefined) return <p className="muted">{lacksMainVideo(info) ? NO_MAIN_VIDEO : 'Nie je tu žiadne video.'}</p>
+  if (first === undefined) return <NoVideo info={info} />
   if (info.file === null) {
     const { note, fields, other, status } = groupTagsView(readings, info.kind === 'show' ? 'show' : 'movie')
     return (

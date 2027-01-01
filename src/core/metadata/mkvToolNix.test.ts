@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   coverAttachmentArgs,
   isMkvToolNixAvailable,
@@ -67,11 +67,17 @@ describe('command arguments', () => {
 
 describe('remux arguments', () => {
   test('writes the remux next to the video', () => {
-    expect(remuxOutputPath('D:\\Movies\\m.mkv')).toBe('D:\\Movies\\m.mkv.remux.tmp')
+    const pathOf = (name: string) => remuxOutputPath(join('D:\\Movies', name))
+    expect(pathOf('m.mkv')).toMatch(/^D:\\Movies\\m\.mkv\.[0-9a-f]{8}\.remux\.tmp$/)
+    // 255 characters is the limit of Windows
+    const long = '🎬'.repeat(120)
+    expect(basename(pathOf(`${long}1.mkv`)).length).toBeLessThanOrEqual(255)
+    expect(pathOf(`${long}1.mkv`)).not.toBe(pathOf(`${long}2.mkv`))
+    expect(pathOf(`${long}1.mkv`)).toBe(pathOf(`${long}1.mkv`))
   })
 
   test('copies every track, attachment and tag into the output', () => {
-    expect(remuxArgs('C:\\m.mkv', 'C:\\m.mkv.remux.tmp')).toEqual(['-o', 'C:\\m.mkv.remux.tmp', 'C:\\m.mkv'])
+    expect(remuxArgs('C:\\m.mkv', 'C:\\m.mkv.remux.tmp', { segmentUid: null, previousSegmentUid: null, nextSegmentUid: null })).toEqual(['-o', 'C:\\m.mkv.remux.tmp', 'C:\\m.mkv'])
   })
 })
 

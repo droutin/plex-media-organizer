@@ -5,7 +5,7 @@ import { videoCountLabel } from './runText.ts'
 import { emptyCells, itemProgress, PLAN_COLUMNS, plannedProgress, type ItemProgress } from './runView.ts'
 import { inboxTree, visibleRows, type TreeNode } from './tree.ts'
 
-export type PlanColumn = 'move' | 'sidecar' | 'tags' | 'nfo' | 'artwork'
+export type PlanColumn = 'move' | 'sidecar' | 'tags' | 'nfo' | 'artwork' | 'audio'
 
 export type CellState = 'none' | 'planned' | 'running' | 'done' | 'failed'
 

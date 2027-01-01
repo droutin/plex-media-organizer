@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { MODE_LABELS } from '../../core/modeLabels.ts'
 import { planItem } from '../../core/testing/planItemFakes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
@@ -173,6 +174,13 @@ describe('unfinishedRunText', () => {
     const run = { kind: 'run' as const, label: 'Usporiadať', runId: 'r1', total: 743, logPath: 'D:\\logs\\a.csv', startedAt }
     expect(unfinishedRunText(run, 'D:\\logs\\plexmo-errors.log')).toBe(
       'Beh Usporiadať z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a.csv a dajú sa vrátiť v Procesoch. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
+    )
+  })
+
+  test('does not promise an undo of a change of audio tracks', () => {
+    const run = { kind: 'run' as const, label: MODE_LABELS.Audio, runId: 'r1', total: 2, logPath: 'D:\\logs\\a-audio.csv', startedAt }
+    expect(unfinishedRunText(run, 'D:\\logs\\plexmo-errors.log')).toBe(
+      'Beh Zmeniť zvukové stopy z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a-audio.csv. Zmena zvukových stôp sa nedá vrátiť. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
     )
   })
 

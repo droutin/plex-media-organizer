@@ -133,7 +133,7 @@ export function createVideoReader(): VideoReader {
       fields: labelledFields(mp4FieldValues(values), isEpisode),
       other: [],
       hasCover: false,
-      audio: audioOf(await identifyOrNull(tools, videoPath, signal)),
+      audio: mp4AudioOf(await identifyOrNull(tools, videoPath, signal)),
     }
   }
 
@@ -221,6 +221,11 @@ async function identifyOrNull(tools: MkvToolNixPaths, videoPath: string, signal:
     console.warn(`Zvukové stopy sa nedajú prečítať: ${videoPath}`, error)
     return null
   }
+}
+
+/** An MP4 has no default flag: a player starts with the enabled track, and the other languages are written as disabled. */
+function mp4AudioOf(media: MediaInfo | null): AudioTrack[] | null {
+  return audioOf(media)?.map((track) => ({ ...track, isDefault: track.isEnabled, isEnabled: true })) ?? null
 }
 
 function audioOf(media: MediaInfo | null): AudioTrack[] | null {

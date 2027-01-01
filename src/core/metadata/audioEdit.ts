@@ -1,7 +1,7 @@
-import { rm, stat } from 'node:fs/promises'
+import { access, constants, lstat, rm, stat } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
-import { audioEditProblem, type AudioEdit, type AudioTrack } from '../audioTracks.ts'
+import { audioEditProblem, canonicalLanguage, type AudioEdit, type AudioTrack } from '../audioTracks.ts'
 import { errorMessage } from '../errors.ts'
 import { hasErrorCode } from '../paths.ts'
 import type { StepActivity } from '../types.ts'
@@ -56,6 +56,10 @@ export async function writeAudioEdit(
   const problem = audioEditProblem(edit)
   if (problem !== null) return failed(`Takáto zmena zvukových stôp sa nedá zapísať (${problem}).`)
   try {
+    // a rename would replace the link and leave the video it names as it was
+    if (edit.removedIds.length > 0 && (await lstat(edit.video)).isSymbolicLink()) {
+      return failed('Video je odkaz na iný súbor, stopa sa nezmazala.')
+    }
     // before the tracks are read, so a change during the reading is noticed too
     const stamp = await readStamp(edit.video)
     const media = await identify(tools, edit.video)
@@ -95,12 +99,15 @@ async function removeTracks(
   switch (readSegmentCheck(edit.video)) {
     case 'cut':
       return failed('Video je neúplné, stopa sa nezmazala.')
+    case 'trailing':
+      return failed('Video je zložené z viacerých častí, stopa sa nezmazala.')
     case 'unreadable':
       return failed('Hlavička videa sa nedá prečítať, stopa sa nezmazala.')
     case 'whole':
     case 'unknown':
       break
   }
+  if (await isReadOnly(edit.video)) return failed('Video je iba na čítanie.')
   const outputPath = remuxOutputPath(edit.video)
   let outcome: WriteOutcome
   try {
@@ -124,7 +131,7 @@ async function replaceWithCopy(
   onActivity: (activity: StepActivity) => void,
 ): Promise<WriteOutcome> {
   const kept = audioAfter(edit)
-  const remux = await removeAudioTracks(tools, { videoPath: edit.video, outputPath }, { removedIds: edit.removedIds, kept }, (percent) =>
+  const remux = await removeAudioTracks(tools, { videoPath: edit.video, outputPath, media }, { removedIds: edit.removedIds, kept }, (percent) =>
     onActivity({ kind: 'rewriting', percent }),
   )
   if (!remux.ok) return failed(`${remux.error} ${ORIGINAL_KEPT}`)
@@ -150,14 +157,23 @@ export function copyProblem(source: MediaInfo, keptAudio: readonly AudioTrack[],
     const kept = keptById.get(track.id)
     return kept === undefined ? [] : [{ ...kept, type: track.type }]
   })
-  if (!isDeepStrictEqual(copy.tracks.map(withoutPosition), expected.toSorted(byOutputOrder).map(withoutPosition))) {
+  if (!isDeepStrictEqual(copy.tracks.map(comparable), expected.toSorted(byOutputOrder).map(comparable))) {
     return 'Nové video nemá stopy, ktoré malo mať.'
   }
   if (copy.attachments.length !== source.attachments.length) return 'V novom videu chýbajú prílohy.'
   if (copy.chapterEntries !== source.chapterEntries) return 'V novom videu chýbajú kapitoly.'
+  if (
+    (source.segmentUid !== null && copy.segmentUid !== source.segmentUid) ||
+    copy.previousSegmentUid !== source.previousSegmentUid ||
+    copy.nextSegmentUid !== source.nextSegmentUid
+  ) {
+    return 'Nové video stratilo identifikátor alebo odkaz na súvisiace video.'
+  }
   if (source.durationNs === null || copy.durationNs === null) return 'Dĺžka videa sa nedá overiť.'
   // mkvmerge reports success for a source that ends too early, while its header still names the full length
-  if (source.durationNs - copy.durationNs > MAX_DURATION_LOSS_NS) return 'Nové video je kratšie ako pôvodné.'
+  if (source.durationNs - copy.durationNs > MAX_DURATION_LOSS_NS) {
+    return 'Nové video je kratšie ako pôvodné, možno bola zmazaná stopa dlhšia ako obraz.'
+  }
   return null
 }
 
@@ -165,21 +181,35 @@ function byOutputOrder(a: MediaTrack, b: MediaTrack): number {
   return OUTPUT_TYPE_ORDER.indexOf(a.type) - OUTPUT_TYPE_ORDER.indexOf(b.type)
 }
 
-// both change when a track before this one is removed
-function withoutPosition({ id: _id, number: _number, ...track }: MediaTrack) {
-  return track
+// the position changes when a track before this one is removed, and a rewrite adds the new language code to a track with only the old one
+function comparable({ id: _id, number: _number, language, ...track }: MediaTrack) {
+  return { ...track, language: canonicalLanguage(language) }
 }
 
 /** The audio tracks once `edit` is written, still under the ids of the video before it. */
 function audioAfter({ tracks, mainId, removedIds }: AudioEdit): AudioTrack[] {
   return tracks
     .filter((track) => !removedIds.includes(track.id))
-    .map((track) => (mainId === null ? track : { ...track, isDefault: track.id === mainId }))
+    .map((track) => {
+      if (mainId === null) return track
+      const isMain = track.id === mainId
+      return { ...track, isDefault: isMain, isEnabled: isMain || track.isEnabled }
+    })
 }
 
 async function readStamp(path: string): Promise<FileStamp> {
   const { size, mtimeNs } = await stat(path, { bigint: true })
   return { size, mtimeNs }
+}
+
+async function isReadOnly(path: string): Promise<boolean> {
+  try {
+    await access(path, constants.W_OK)
+    return false
+  } catch (error) {
+    if (hasErrorCode(error, 'EPERM') || hasErrorCode(error, 'EACCES')) return true
+    throw error
+  }
 }
 
 async function assertUnchanged(path: string, before: FileStamp): Promise<void> {

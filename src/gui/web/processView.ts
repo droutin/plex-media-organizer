@@ -3,12 +3,13 @@ import type { ProcessDetail, ProcessEntry, ProcessRun } from '../../core/runHist
 import type { PlanAction, RunMode } from '../../core/types.ts'
 import type { UndoRow } from '../../core/undoPlan.ts'
 import { undoRowPath } from '../../core/undoRowPath.ts'
-import type { PlanSlot, PreparedPlace, UndoPreview } from '../protocol.ts'
+import type { PreparedPlace, UndoPreview } from '../protocol.ts'
 import { STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
 import type { RunState } from './runState.ts'
 import {
+  AUDIO_UNDO_REASON,
   columnCountLabel,
   fileCountLabel,
   fileName,
@@ -27,13 +28,14 @@ import {
   timeText,
   videoCountLabel,
   videoName,
+  type RunSlot,
   type RunStatus,
 } from './runText.ts'
 import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView } from './runView.ts'
 
 /** The one operation that goes on now. */
 export type ProcessOperation =
-  | { kind: 'apply'; slot: PlanSlot; state: RunState }
+  | { kind: 'apply'; slot: RunSlot; state: RunState }
   | { kind: 'undo'; state: RunState }
   | { kind: 'planning'; place: PreparedPlace; progress: PlanProgress; control: ControlState }
 
@@ -96,7 +98,6 @@ export interface FinishedPanel extends ProcessStatus, ProcessProgress {
 
 export const UNDO_BUSY_REASON = 'Vrátiť sa dá, keď skončí to, čo práve beží.'
 const TAGS_ONLY_REASON = 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'
-const AUDIO_REASON = 'Zmena zvukových stôp sa nedá vrátiť.'
 const UNREADABLE_REASON = 'Nedá sa prečítať, čo sa už z behu vrátilo. Skús to neskôr.'
 const NOTHING_WRITTEN_REASON = 'Beh nezapísal nič, čo sa dá vrátiť.'
 
@@ -243,15 +244,16 @@ function processSubtitle(running: number, finished: number): string {
   return [running > 0 ? `${running} beží` : '', finished > 0 ? `${finished} ${word}` : ''].filter(Boolean).join(', ')
 }
 
-function slotOf(mode: RunMode): PlanSlot {
+function slotOf(mode: RunMode): RunSlot {
   switch (mode) {
     case 'Apply':
       return 'inbox'
     case 'Tag':
-    case 'Audio':
       return 'library'
     case 'Assign':
       return 'unmatched'
+    case 'Audio':
+      return 'audio'
   }
 }
 
@@ -286,7 +288,7 @@ function finishedProgress(run: ProcessRun): ProcessProgress {
   return progressOf(run.videosFinished, run.videosTotal, outOfLabel(run.videosFinished, run.videosTotal, 'video'))
 }
 
-function leftBehindOf(run: ProcessRun, slot: PlanSlot): string {
+function leftBehindOf(run: ProcessRun, slot: RunSlot): string {
   switch (run.kind) {
     case 'stopped':
       return stoppedText(run.videosFinished, run.videosTotal - run.videosFinished, slot)
@@ -350,7 +352,7 @@ function restoredSentence(files: number): string {
   return `Zo zálohy sa ${isFew(files) ? 'obnovia' : 'obnoví'} ${fileCountLabel(files)}.`
 }
 
-function applyCard(slot: PlanSlot, state: RunState): RunningCard {
+function applyCard(slot: RunSlot, state: RunState): RunningCard {
   const view = runView(state)
   return {
     kind: 'running',
@@ -409,7 +411,7 @@ function undoButtonOf({ undoBlock }: ProcessEntry, isBusy: boolean): UndoButton 
     case 'tagsOnly':
       return { kind: 'disabled', reason: TAGS_ONLY_REASON }
     case 'audio':
-      return { kind: 'disabled', reason: AUDIO_REASON }
+      return { kind: 'disabled', reason: AUDIO_UNDO_REASON }
     case 'nothing':
       return { kind: 'disabled', reason: NOTHING_WRITTEN_REASON }
     case 'unreadable':
@@ -424,7 +426,7 @@ function finishedDetail({ mode, run, undo }: ProcessEntry, now: Date): string {
   if (run.kind !== 'stopped' || (undo !== null && undo.kind !== 'running')) return when
   const remaining = run.videosTotal - run.videosFinished
   if (remaining === 0) return when
-  const where = { inbox: 'na pôvodnom mieste', library: 'bez zmeny', unmatched: 'na pôvodnom mieste' }[slotOf(mode)]
+  const where = { inbox: 'na pôvodnom mieste', library: 'bez zmeny', unmatched: 'na pôvodnom mieste', audio: 'bez zmeny' }[slotOf(mode)]
   return `${when}, ${videoCountLabel(remaining)} ${isFew(remaining) ? 'ostali' : 'ostalo'} ${where}`
 }
 

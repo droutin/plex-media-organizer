@@ -1,3 +1,4 @@
+import type { AudioEdit, AudioTrack } from '../../core/audioTracks.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { ApplyEvent, PlanRowView } from '../protocol.ts'
@@ -115,4 +116,35 @@ export function runningRun(): RunState {
   run = endStep(startStep(run, name, 'Move'), name, 'Move')
   run = endStep(startStep(run, name, 'MoveSidecar'), name, 'MoveSidecar')
   return send(startStep(run, name, 'WriteTags'), { type: 'activity', activity: { kind: 'rewriting', percent: 40 } })
+}
+
+function audioTrack(id: number, language: string): AudioTrack {
+  return { id, number: id, language, codec: 'AAC', channels: 2, name: '', isDefault: id === 1, isEnabled: true, isCommentary: false, isDescribed: false }
+}
+
+/** An edit of an episode of The Bear with an English, a Czech and a German track. */
+export function audioEdit(episode: number, change: Pick<AudioEdit, 'mainId' | 'removedIds'>): AudioEdit {
+  const video = pictureKey(`The Bear (2022) E0${episode}`)
+  return { video, tracks: [audioTrack(1, 'eng'), audioTrack(2, 'cze'), audioTrack(3, 'ger')], ...change }
+}
+
+/** A run over `edits` that has only started. */
+export function audioRun(edits: readonly AudioEdit[]): RunState {
+  const items = edits.map((edit): PlanItem => {
+    const item = PICTURE_ITEMS.find((candidate) => candidate.key === edit.video)!
+    return { ...item, steps: [{ action: 'EditAudio', count: 1 }] }
+  })
+  return send(initialRunState('apply'), { type: 'started', startedAt: '2027-01-01T13:20:00.000Z', items, excludedKeys: [] })
+}
+
+function audioRow(edit: AudioEdit, status: PlanStatus, reason: string): PlanRowView {
+  return { action: 'EditAudio', mediaType: 'TV', source: edit.video, destination: edit.video, status, confidence: 'High', reason, audioEdit: edit }
+}
+
+export function startAudioStep(state: RunState, edit: AudioEdit): RunState {
+  return send(state, { type: 'step', index: 0, total: 1, itemKey: edit.video, row: audioRow(edit, 'Planned', '') })
+}
+
+export function endAudioStep(state: RunState, edit: AudioEdit, status: PlanStatus, reason = '', isLeftOut = false): RunState {
+  return send(state, { type: 'row', index: 0, total: 1, itemKey: edit.video, row: audioRow(edit, status, reason), isLeftOut })
 }

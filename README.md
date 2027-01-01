@@ -46,7 +46,8 @@ Nástroj je predvolene **dry-run**:
 - každý beh zapíše CSV log do `logs`,
 - reálny presun sa spustí až po potvrdení v GUI,
 - existujúci súbor prepíše len so zálohou, ktorú vie vrátenie behu obnoviť,
-- aplikovaný beh sa dá vrátiť na stránke `Procesy`.
+- aplikovaný beh sa dá vrátiť na stránke `Procesy`, okrem tagov zapísaných vo videu
+  a zmeny zvukových stôp.
 
 Aj tak odporúčam mať zálohu. Automatické rozpoznanie názvov nie je možné
 zaručiť na 100 %, najmä pri netypických release názvoch.
@@ -189,8 +190,16 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   Seriály prepneš medzi tabuľkou a mriežkou plagátov, hľadáš v nich a filtrom
   `Niečo chýba` necháš len tituly, ktorým niečo chýba.
 - Kliknutie na riadok alebo plagát otvorí vedľa panel so záložkami `Prehľad`,
-  `Tagy`, `Obrázky` a `NFO`. Séria panel nemá, iba sa rozbalí. Panel zavrie
+  `Zvuk`, `Tagy`, `Obrázky` a `NFO`. Séria panel nemá, iba sa rozbalí. Panel zavrie
   `Escape`.
+- V záložke `Zvuk` nastavíš hlavnú zvukovú stopu alebo stopy zmažeš, pri seriáli
+  naraz vo všetkých epizódach. Meniť sa dajú iba stopy v MKV, v MP4 sa dajú len
+  pozrieť. Zmena hlavnej stopy je rýchla a video neprepisuje. Zmazanie prepíše
+  celé video, preto treba na disku voľné miesto na jeho kópiu. Pôvodné video sa
+  nahradí až po kontrole kópie. Zmena zvukových stôp sa nedá vrátiť. Ak program
+  počas zmazania spadne alebo ho niečo ukončí, vedľa videa môže ostať súbor
+  `<začiatok názvu videa>.<8 znakov>.remux.tmp`. Ďalšie zmazanie stopy v tom videu ho nahradí, inak ho môžeš
+  zmazať.
 - Zaškrtni seriál, sériu, epizódu alebo film a zvoľ `Doplniť chýbajúce` (len
   to, čo chýba) alebo `Pregenerovať` (všetko nanovo s čerstvými dátami z
   TMDb). Ak existujúce `.nfo` obsahuje TMDb id, použije sa namiesto hľadania
@@ -292,7 +301,8 @@ titulky, ku ktorým sa nehodí žiadne video.
 ## Undo
 
 Stránka `Procesy` ukáže bežiaci a skončené behy z priečinka `logs`, z
-usporiadania, z doplnenia metadát aj z priradenia nerozpoznaného videa.
+usporiadania, z doplnenia metadát, z priradenia nerozpoznaného videa aj zo zmeny
+zvukových stôp. Zmena zvukových stôp sa vrátiť nedá.
 `Vrátiť` pri behu otvorí potvrdenie s počtami a zoznamom dotknutých súborov a po
 potvrdení presuny reálne vráti.
 `Vrátiť` pri výsledku v Nových videách alebo v knižnici otvorí to isté
@@ -309,7 +319,8 @@ konflikt.
 
 - bez TMDb kľúča nehľadá metadáta online a nepotrebuje žiadny API kľúč,
 - neurčuje správne poradie epizód medzi TMDb/TVDB,
-- nemení obsah videa (obraz, zvuk, titulky) — mení len tagy, ak je zapnuté `writeFileTags`,
+- nemení obraz ani titulky vo videu. Tagy mení, len ak je zapnuté `writeFileTags`,
+  a zvukové stopy, len keď ich zmeníš v záložke `Zvuk`,
 - nehýbe všeobecnými obrázkami `poster.jpg`, `fanart.jpg` a podobne,
 - nemaže zdrojové priečinky, pokiaľ to výslovne nezapneš,
 - neorganizuje hudbu.

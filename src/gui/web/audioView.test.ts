@@ -7,6 +7,7 @@ import {
   audioReadings,
   audioSuccess,
   chooseMain,
+  readingsNotice,
   EMPTY_DRAFT,
   removalConfirm,
   toggleRemoved,
@@ -27,6 +28,7 @@ const track = (language: string, values: Partial<AudioTrack> = {}): AudioTrack =
   isDefault: false,
   isCommentary: false,
   isDescribed: false,
+  isEnabled: true,
   ...values,
 })
 
@@ -73,6 +75,10 @@ describe('audioReadings', () => {
     ['toolMissing', [read('MP4', null), { kind: 'toolMissing' }], { kind: 'toolMissing' }],
   ])('waits or gives up as a whole: %s', (_name, readings, expected) => {
     expect(audioReadings(['a', 'b'], readings)).toEqual(expected)
+  })
+
+  test('tell how many videos were read', () => {
+    expect(readingsNotice({ kind: 'reading', done: 1, total: 4 })?.text).toBe('Čítam stopy, 1 zo 4 videí.')
   })
 
   test('keeps the videos with known tracks and counts the others', () => {
@@ -123,7 +129,7 @@ describe('changes', () => {
     // only their order would tell the dub from the commentary nobody marked
     const videos = [video('e1', [CS, EN, EN]), video('e2', [CS, EN, EN])]
     const { key, ...english } = card(videos, EMPTY_DRAFT, 'Angličtina')
-    expect(english).toMatchObject({ canBeMain: false, canBeRemoved: false, blockedReason: 'Vo videu sú dve rovnaké stopy, uprav ich pri epizóde.' })
+    expect(english).toMatchObject({ canBeMain: false, canBeRemoved: false, blockedReason: 'Vo videu sú dve rovnaké stopy, uprav ich pri jednom videu.' })
     expect(audioEdits(videos, { main: null, removed: new Set([key]) })).toEqual([])
     expect(audioEdits(videos, { main: key, removed: new Set() })).toEqual([])
   })
@@ -162,6 +168,11 @@ describe('changes', () => {
     expect(audioNotice(ready(videos), EMPTY_DRAFT)).toEqual({ tone: 'info', text: 'Stopy v MP4 sa dajú iba pozrieť. Meniť sa dajú v MKV.' })
   })
 
+  test('an MP4 whose main track it is does not keep a track in the other videos', () => {
+    const videos = [video('a.mkv', [EN, DE]), video('b.mp4', [DE, EN], false)]
+    expect(changes(audioEdits(videos, remove(videos, EMPTY_DRAFT, 'Nemčina')))).toEqual([{ path: 'a.mkv', mainId: null, removedIds: [2] }])
+  })
+
   test('an MP4 among other videos is left out of the edits', () => {
     const videos = [video('a.mkv', [EN, CS, DE]), video('b.mp4', [EN, CS, DE], false)]
     const draft = remove(videos, choose(videos, EMPTY_DRAFT, 'Čeština'), 'Nemčina')
@@ -186,6 +197,7 @@ describe('texts', () => {
     ['main track', ready(MOVIE), (videos) => choose(videos, EMPTY_DRAFT, 'Čeština'), { tone: 'info', text: 'Zmena je rýchla. Video sa neprepisuje.' }],
     ['main track of a show', ready(times(2, 'e', [EN, CS])), (videos) => choose(videos, EMPTY_DRAFT, 'Čeština'), { tone: 'info', text: 'Zmena je rýchla. Videá sa neprepisujú.' }],
     ['removal', ready(MOVIE), (videos) => remove(videos, EMPTY_DRAFT, 'Nemčina'), { tone: 'warning', text: 'Zmazaná stopa sa nedá vrátiť. Video sa prepíše celé.' }],
+    ['no audio', ready([video('silent', [])]), () => EMPTY_DRAFT, { tone: 'info', text: 'Video nemá zvukovú stopu.' }],
     ['nothing read', ready([], 1), () => EMPTY_DRAFT, { tone: 'warning', text: 'Zvukové stopy sa nedajú prečítať.' }],
   ])('the notice says what saving costs: %s', (_name, audio, draft, expected) => {
     expect(audioNotice(audio, draft(audio.videos))).toEqual(expected)

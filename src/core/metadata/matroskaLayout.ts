@@ -20,6 +20,7 @@ export const REQUIRED_TARGETS: ReadonlyArray<readonly [SeekHeadTarget, number]> 
 const MAX_VINT_BYTES = 8
 const MAX_ID_BYTES = 4
 const MAX_POSITION_BYTES = 8
+const PADDING_CHUNK_BYTES = 64 * 1024
 export const MAX_SEEK_HEAD_BYTES = 64 * 1024
 
 interface Vint {
@@ -129,16 +130,39 @@ function readUint(read: ByteReader, element: FileElement): number {
   return read(element.offset + element.headerLength, element.size).reduce((value, byte) => value * 256 + byte, 0)
 }
 
-/** Whether the file holds all of its Segment; `unknown` when the Segment does not say how long it is. */
-export type SegmentCheck = 'whole' | 'cut' | 'unknown' | 'unreadable'
+/**
+ * Whether the file is one whole Segment: `cut` when it ends too early, `trailing` when another Matroska file follows,
+ * `unknown` when the Segment does not say how long it is.
+ */
+export type SegmentCheck = 'whole' | 'cut' | 'trailing' | 'unknown' | 'unreadable'
 
 export function readSegmentCheck(path: string): SegmentCheck {
   return withByteReader(path, (read, fileSize) => {
     const segment = readSegment(read)
     if (segment === null) return 'unreadable'
     if (segment.header.isUnknownSize) return 'unknown'
-    return segment.dataStart + segment.header.size > fileSize ? 'cut' : 'whole'
+    const end = segment.dataStart + segment.header.size
+    if (end > fileSize) return 'cut'
+    const next = readHeader(read, skipPadding(read, end, fileSize))
+    return next?.id === EBML_ID || next?.id === SEGMENT_ID ? 'trailing' : 'whole'
   })
+}
+
+/** The offset of the first byte from `start` on that is in no Void and is not zero. */
+function skipPadding(read: ByteReader, start: number, fileSize: number): number {
+  let offset = start
+  while (offset < fileSize) {
+    const header = readHeader(read, offset)
+    if (header?.id === VOID_ID) {
+      offset += header.headerLength + header.size
+      continue
+    }
+    const chunk = read(offset, PADDING_CHUNK_BYTES)
+    const zeros = chunk.findIndex((byte) => byte !== 0)
+    if (zeros === 0) return offset
+    offset += zeros === -1 ? chunk.length : zeros
+  }
+  return offset
 }
 
 export function missingSeekHeadTargets(read: ByteReader, fileSize: number): SeekHeadCheck {

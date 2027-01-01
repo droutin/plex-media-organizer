@@ -108,6 +108,11 @@ describe('toPlanRowView', () => {
       status: 'Planned', confidence: 'High', reason: 'Žiadny konflikt',
     })
   })
+
+  test('keeps a change of audio tracks, which a page that joins the run cannot know', () => {
+    const edit = { video: slovakRow.source, tracks: [], mainId: 2, removedIds: [3] }
+    expect(toPlanRowView({ ...slovakRow, action: 'EditAudio', payload: { kind: 'audio', edit } }).audioEdit).toEqual(edit)
+  })
 })
 
 describe('request schemas', () => {

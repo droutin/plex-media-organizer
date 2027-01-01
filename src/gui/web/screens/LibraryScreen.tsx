@@ -18,12 +18,12 @@ import { TAB_LABELS } from '../labels.ts'
 import { keepSelection, libraryFilters, libraryTable, type LibraryFilter, type LibraryView } from '../libraryView.ts'
 import { useRuns } from '../RunsProvider.tsx'
 import { itemCountLabel, librarySubtitle, writeLabel } from '../runText.ts'
-import { createTagQueue } from '../tagQueue.ts'
+import { createTagQueue, type TagQueue } from '../tagQueue.ts'
 import { expandedDefault } from '../tree.ts'
 import { useImageCache } from '../useImageCache.ts'
 import type { ApplyStart } from '../useRun.ts'
 import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
-import { LibraryDetail } from './LibraryDetail.tsx'
+import { LibraryDetail, type AudioRunProps } from './LibraryDetail.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
 import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
 
@@ -50,6 +50,7 @@ export interface LibraryScreenProps {
   onError: (error: unknown) => void
   /** Opens the undo dialog of the run that wrote this log; null while another run goes on. */
   onUndo: ((logPath: string) => void) | null
+  audio: AudioRunProps
 }
 
 const NO_ITEMS: PlanItem[] = []
@@ -66,6 +67,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(NO_KEYS)
   const [asking, setAsking] = useState<Pick<LibraryPlanRequest, 'overwrite' | 'refresh'> | null>(null)
+  const [hasAudioEdits, setHasAudioEdits] = useState(false)
   const page = useRef<HTMLDivElement>(null)
   const loadImage = useImageCache(view)
 
@@ -221,7 +223,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
         </>
       )
     }
-    const disabled = selected.size === 0 || libraryPlan !== null || isRunning
+    const disabled = selected.size === 0 || libraryPlan !== null || isRunning || hasAudioEdits
     const opened = openedId === null ? undefined : view.infos.get(openedId)
     const shared: LibraryRowsProps = {
       rows,
@@ -238,6 +240,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
     }
     return (
       <div className="inbox" ref={page}>
+        <EditedVideosReader tags={tags} isRunning={isRunning} />
         <PageHeader
           title={title}
           subtitle={subtitle}
@@ -278,7 +281,15 @@ export function LibraryScreen(props: LibraryScreenProps) {
             </div>
             {openedId !== null && opened !== undefined && (
               <div className="inbox-side">
-                <LibraryDetail id={openedId} info={opened} tags={tags} onClose={closeDetail} onError={onError} />
+                <LibraryDetail
+                  id={openedId}
+                  info={opened}
+                  tags={tags}
+                  audio={props.audio}
+                  onAudioEditing={setHasAudioEdits}
+                  onClose={closeDetail}
+                  onError={onError}
+                />
               </div>
             )}
           </div>
@@ -311,6 +322,23 @@ export function LibraryScreen(props: LibraryScreenProps) {
     page.current?.querySelector<HTMLElement>('[data-row][aria-current]')?.focus()
     setOpenedId(null)
   }
+}
+
+/** Has the videos of an audio run read again after it; a component of its own, so the events of runs leave the titles alone. */
+function EditedVideosReader({ tags, isRunning }: { tags: TagQueue; isRunning: boolean }) {
+  const { state, hasEndedUnseen } = useRuns().audio
+  // a run that failed as a whole is gone from the page once it has ended
+  const edited = useRef<string[]>([])
+  useEffect(() => {
+    if (state.items.length > 0) edited.current = state.items.map((item) => item.key)
+  }, [state.items])
+  useEffect(() => {
+    if (isRunning) return
+    // which videos an unseen run changed is not known
+    tags.forget(hasEndedUnseen ? undefined : edited.current)
+    edited.current = []
+  }, [isRunning, hasEndedUnseen])
+  return null
 }
 
 /** Reads the runs only while the plan or run is up, so their events leave the titles alone. */

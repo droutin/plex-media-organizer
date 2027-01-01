@@ -28,6 +28,7 @@ import {
   type ApplyEvent,
   type AssignPreview,
   type AssignSearchRequest,
+  type AudioApplyRequest,
   type ConfigSaveResult,
   type ConfigState,
   type LibraryPlanRequest,
@@ -98,6 +99,10 @@ export async function previewAssign(assignment: Assignment, signal: AbortSignal)
 /** Runs the plan of the preview; refused with `wrong-state` once that preview is out of date. */
 export async function startAssign(previewId: string, onEvent: (event: ApplyEvent) => void): Promise<void> {
   await stream('POST', '/api/assign/apply', { previewId }, applyEventSchema, onEvent)
+}
+
+export async function startAudio(audio: AudioApplyRequest, onEvent: (event: ApplyEvent) => void): Promise<void> {
+  await stream('POST', '/api/audio/apply', audio, applyEventSchema, onEvent)
 }
 
 export async function scanLibrary(tab: 'movies'): Promise<LibraryScanResult<MovieNode>>
