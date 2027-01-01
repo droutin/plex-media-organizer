@@ -425,7 +425,7 @@ export const videoTagsSchema = z.discriminatedUnion('kind', [
 
 export const errorCodeSchema = z.enum([
   'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log',
-  'plan-changed', 'tmdb-off', 'tmdb-failed', 'internal',
+  'plan-changed', 'removed', 'tmdb-off', 'tmdb-failed', 'internal',
 ])
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 
@@ -435,8 +435,15 @@ export type ErrorMessage = z.infer<typeof errorMessageSchema>
 
 const planSummarySchema = z.array(z.tuple([planStatusSchema, z.number()]))
 
-/** The items of a plan held in one slot; `planId` changes with every plan prepared for it. */
-export const planItemsSchema = z.object({ planId: z.string(), mode: runModeSchema, items: z.array(planItemSchema) })
+/** Which plan a run builds, and for a library plan the tab and mode it was asked with. */
+const preparedPlaceSchema = z.discriminatedUnion('slot', [
+  z.object({ slot: z.literal('inbox') }),
+  z.object({ slot: z.literal('library'), tab: planTabSchema, overwrite: guiOverwriteSchema }),
+])
+export type PreparedPlace = z.infer<typeof preparedPlaceSchema>
+
+/** The items of a plan held in one slot; `planId` changes with every plan prepared for it, and `place` may too. */
+export const planItemsSchema = z.object({ planId: z.string(), place: preparedPlaceSchema, mode: runModeSchema, items: z.array(planItemSchema) })
 export type PlanItems = z.infer<typeof planItemsSchema>
 
 const stepActivitySchema = z.discriminatedUnion('kind', [
@@ -529,13 +536,6 @@ export const undoEventSchema = z.discriminatedUnion('type', [
 export type UndoEvent = z.infer<typeof undoEventSchema>
 
 export type RunEvent = PlanEvent | ApplyEvent | UndoEvent
-
-/** Which plan a run builds, and for a library plan the tab and mode it was asked with. */
-const preparedPlaceSchema = z.discriminatedUnion('slot', [
-  z.object({ slot: z.literal('inbox') }),
-  z.object({ slot: z.literal('library'), tab: planTabSchema, overwrite: guiOverwriteSchema }),
-])
-export type PreparedPlace = z.infer<typeof preparedPlaceSchema>
 
 /** Which plan a run applies; the tab of an assigned video is the library it goes to. An audio edit has no plan under review. */
 const planPlaceSchema = z.discriminatedUnion('slot', [

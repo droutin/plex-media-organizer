@@ -27,7 +27,7 @@ function row(overrides: Partial<PlanRow>): PlanRow {
   }
 }
 
-const logOf = (rows: PlanRow[]) => saveRunLog(dir, runLogName('20261231-100000', 'Apply'), rows)
+const logOf = (rows: PlanRow[]) => saveRunLog(dir, runLogName('20261231-100000', 'Apply'), rows, 'w')
 
 describe('listProcesses', () => {
   test.each<[string, Partial<PlanRow>, object]>([
@@ -80,7 +80,7 @@ describe('listProcesses', () => {
   })
 
   test('lists a change of audio tracks, which cannot be undone', async () => {
-    await saveRunLog(dir, runLogName('20261231-100000', 'Audio'), [row({ mode: 'Audio', action: 'EditAudio', status: 'Written' })])
+    await saveRunLog(dir, runLogName('20261231-100000', 'Audio'), [row({ mode: 'Audio', action: 'EditAudio', status: 'Written' })], 'w')
 
     expect(await listProcesses(dir, idle)).toMatchObject([{ mode: 'Audio', undoBlock: 'audio' }])
   })

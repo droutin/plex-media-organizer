@@ -61,6 +61,12 @@ export async function waitForRunEnd(run: { follow: () => Promise<RunEnd>; isActi
   }
 }
 
+/** Why there is no run to follow: taken out of the queue before it began, or over and no longer kept; null for any other failure. */
+export function missingRun(error: unknown): 'removed' | 'ended' | null {
+  if (hasApiCode(error, 'removed')) return 'removed'
+  return hasApiCode(error, 'wrong-state') ? 'ended' : null
+}
+
 /** How many steps or titles of the run an event says are done. */
 function positionOf(event: RunEvent): number {
   switch (event.type) {

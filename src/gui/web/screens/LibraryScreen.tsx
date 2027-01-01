@@ -16,12 +16,13 @@ import { ScanWarnings } from '../components/ScanWarnings.tsx'
 import { ViewSwitch, type LibraryViewMode } from '../components/ViewSwitch.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import { keepSelection, libraryFilters, libraryTable, type LibraryFilter, type LibraryView } from '../libraryView.ts'
+import type { LibraryPlanState } from '../planState.ts'
 import { useRuns } from '../RunsProvider.tsx'
 import { itemCountLabel, librarySubtitle, writeLabel } from '../runText.ts'
 import { createTagQueue, type TagQueue } from '../tagQueue.ts'
 import { expandedDefault } from '../tree.ts'
 import { useImageCache } from '../useImageCache.ts'
-import type { LibraryPlanState, ScanState, ShownRun } from '../useWorkspace.ts'
+import type { ScanState, ShownRun } from '../useWorkspace.ts'
 import { LibraryDetail, type AudioRunProps } from './LibraryDetail.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
 import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
@@ -74,7 +75,8 @@ export function LibraryScreen(props: LibraryScreenProps) {
   const loadImage = useImageCache(view)
 
   const [tags] = useState(() => createTagQueue(fetchVideoTags))
-  useEffect(() => tags.resume(), [props.activeRunId])
+  // a run that began and ended between two statuses changes only the count of ends
+  useEffect(() => tags.resume(), [props.activeRunId, props.runEnds])
   useEffect(() => {
     if (scan.kind === 'scanning') tags.forget()
   }, [scan])

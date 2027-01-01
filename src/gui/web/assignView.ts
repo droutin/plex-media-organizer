@@ -3,6 +3,7 @@ import type { ConfigDraft } from '../../core/configFields.ts'
 import type { UnmatchedNode } from '../../core/library/libraryTypes.ts'
 import { isVideoItem } from '../../core/planSummary.ts'
 import type { AssignPreview } from '../protocol.ts'
+import type { NoticeProps } from './components/Notice.tsx'
 import { STEP_LABELS } from './labels.ts'
 import { fileCountLabel, fileName, isFew, videoName } from './runText.ts'
 import type { RunControls } from './useRun.ts'
@@ -44,6 +45,10 @@ export type AssignAction =
   | { type: 'refreshed' }
 
 export const MOVE_LABELS: Record<AssignKind, string> = { movie: 'Presunúť do Filmov', episode: 'Presunúť do Seriálov' }
+
+export const STAYED_TITLE = 'Video sa nepresunulo'
+export const UNSEEN_TITLE = 'Beh medzitým skončil'
+export const PROBLEMS_TEXT = 'Niektoré kroky sa nepodarili.'
 
 const LIBRARY_PLACES = { movies: 'vo Filmoch', shows: 'v Seriáloch' }
 
@@ -265,6 +270,29 @@ export function assignResult({ state, hasEndedUnseen }: Pick<RunControls, 'state
   const failed = rows.filter((row) => row.status === 'Failed' || row.status === 'Conflict')
   const problems = [...new Set(failed.map((row) => `${STEP_LABELS[row.action]}: ${row.reason}`))]
   return { kind: 'moved', name, source: move.source, destination: move.destination, problems }
+}
+
+/**
+ * Where the page shows the run of the video `source` (null while unknown) when the panel belongs to the video `openedId`:
+ * the run does not take the panel from another video, so its result waits in a notice until it is opened.
+ */
+export function assignRunView(source: string | null, openedId: string | null, result: AssignResult | null): 'panel' | 'notice' | 'hidden' {
+  if (openedId === null || openedId === source) return 'panel'
+  return result === null ? 'hidden' : 'notice'
+}
+
+/** The result of a run that has no panel, in one line; `source` names the video when the result does not. */
+export function assignNotice(result: AssignResult, tab: keyof typeof LIBRARY_PLACES, source: string | null): { tone: NoticeProps['tone']; text: string } {
+  switch (result.kind) {
+    case 'moved':
+      return result.problems.length === 0
+        ? { tone: 'success', text: filedText(result.name, tab) }
+        : { tone: 'warning', text: `${filedText(result.name, tab)} ${PROBLEMS_TEXT}` }
+    case 'stayed':
+      return { tone: 'danger', text: `${STAYED_TITLE}: ${result.name}.` }
+    case 'unseen':
+      return { tone: 'info', text: source === null ? `${UNSEEN_TITLE}.` : `${UNSEEN_TITLE}: ${fileName(source)}.` }
+  }
 }
 
 export function filedText(name: string, tab: keyof typeof LIBRARY_PLACES): string {

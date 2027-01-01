@@ -141,7 +141,7 @@ export async function finishApplyRun(run: ApplyRunFinish): Promise<string> {
       mode === 'Apply' && config.removeEmptyFolders
         ? await removeEmptyFolders(config.sourcePath, { runId, timestamp, mode })
         : []
-    logPath = await saveRunLog(config.logsPath, runLogName(runId, mode), [...run.rows, ...removed])
+    logPath = await saveRunLog(config.logsPath, runLogName(runId, mode), [...run.rows, ...removed], 'w')
   } catch (error) {
     saveError = error
   }

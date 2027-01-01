@@ -1,6 +1,6 @@
 import type { PlanItem } from '../../core/planItems.ts'
 import type { ControlState } from '../../core/runControl.ts'
-import type { PlanEvent } from '../protocol.ts'
+import type { PlanEvent, PlanItems, PreparedPlace } from '../protocol.ts'
 import { refreshSelection, type PlanSelection } from './tree.ts'
 
 export type PlanProgress = { done: number; total: number } | null
@@ -22,9 +22,11 @@ export type LibraryPlan =
   | ({ kind: 'ready' | 'closing'; planId: string } & PlanSelection)
   | { kind: 'lost'; message: string }
 
+/** The one library plan the session holds, the tab that asked for it and whether it overwrites. */
+export type LibraryPlanState = Omit<Extract<PreparedPlace, { slot: 'library' }>, 'slot'> & { plan: LibraryPlan }
+
 export type LibraryPlanChange =
   | { type: 'selected'; selected: ReadonlySet<string> }
-  | { type: 'reloaded'; planId: string; items: readonly PlanItem[] }
   | { type: 'closing' }
   | { type: 'closeRefused' }
 
@@ -79,11 +81,24 @@ export function libraryPlanAfter(plan: LibraryPlan, change: LibraryPlanChange): 
   switch (change.type) {
     case 'selected':
       return { ...plan, selected: change.selected }
-    case 'reloaded':
-      return { kind: plan.kind, planId: change.planId, ...refreshSelection(plan, change.items) }
     case 'closing':
       return { ...plan, kind: 'closing' }
     case 'closeRefused':
       return { ...plan, kind: 'ready' }
   }
+}
+
+/** The library plan the server holds, with the choice a waiting run was confirmed with; null when the answer is of another slot. */
+export function libraryPlanFrom({ planId, place, items }: PlanItems, excludedKeys: readonly string[]): LibraryPlanState | null {
+  if (place.slot !== 'library') return null
+  const { tab, overwrite } = place
+  return { tab, overwrite, plan: { kind: 'ready', planId, ...selectionWithout(excludedKeys, items) } }
+}
+
+/** The shown plan read again; null when another window has put a plan of another tab or overwrite mode in its place. */
+export function libraryPlanReloaded(shown: LibraryPlanState, answer: PlanItems): LibraryPlanState | null {
+  if (shown.plan.kind === 'planning' || shown.plan.kind === 'lost') return shown
+  const held = libraryPlanFrom(answer, [])
+  if (held === null || held.tab !== shown.tab || held.overwrite !== shown.overwrite) return null
+  return { ...held, plan: { kind: shown.plan.kind, planId: answer.planId, ...refreshSelection(shown.plan, answer.items) } }
 }

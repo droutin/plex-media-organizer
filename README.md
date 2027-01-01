@@ -183,7 +183,8 @@ Spustenie `plexmo.exe` (napríklad dvojklikom) otvorí GUI v predvolenom
 prehliadači. Hneď prejde priečinky filmov, seriálov a nerozpoznaných súborov,
 aj keď práve beží iná operácia. Tento prechod je iba lokálny, číta `.nfo` a
 obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový priečinok
-(stránka Nové videá); ak beží iná operácia, plán počká na jej koniec.
+(stránka Nové videá). Plán sa dá pripraviť, iba keď nič nebeží ani nečaká v
+poradí, inak sa pripraví potom.
 
 - Seriály sú zoradené ako seriál, séria a epizóda, filmy po priečinkoch. Pri
   každej položke vidno stav `.nfo`, počet obrázkov a plagát. Stránky Filmy a
@@ -221,8 +222,10 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   zdrojovom priečinku. Zastavené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
   príprava plánu.
 - Kým beží jedna operácia, môžeš spustiť ďalšiu. Počká v poradí, program ju pred
-  spustením znova overí a začne ju sám. Čakajúcu operáciu zrušíš na jej stránke
-  alebo v Procesoch. Nastavenia sa dovtedy nedajú uložiť.
+  spustením znova overí a začne ju sám. Ak overením neprejde, nezačne sa a ostane
+  v zozname s dôvodom, kým ju nezavrieš. Čakajúcu operáciu zrušíš na jej stránke
+  alebo v Procesoch. Nový plán sa dovtedy nedá pripraviť a nastavenia sa nedajú
+  uložiť.
 - Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
   priebeh od začiatku, aj keď je pozastavený.
 - V nastaveniach sa dá vymazať celá TMDb cache.

@@ -24,6 +24,7 @@ export function RunsProvider({ applyRuns, audioRun, undoRun, callbacks, onUndoEn
     onFinished: (id) => callbacks.onFinished(run, id),
     onLost: (id) => callbacks.onLost(run, id),
     onError: (id, error) => callbacks.onError(run, id, error),
+    onRemoved: () => callbacks.onRemoved(run),
   })
   const inbox = useRun('apply', applyRuns.inbox?.id ?? null, callbacksOf({ kind: 'inboxApply' }))
   const movies = useRun('apply', applyRuns.movies?.id ?? null, callbacksOf({ kind: 'libraryApply', tab: 'movies' }))

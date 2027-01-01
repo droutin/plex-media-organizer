@@ -22,6 +22,8 @@ export interface PlanDetailTabsProps {
   excludedKeys: ReadonlySet<string>
   /** Null while a run holds the selection and the plan. */
   onToggleLeftOut: (() => void) | null
+  /** Why the plan cannot be made again now. */
+  refreshLockedReason: string | undefined
   onRefreshPlan: (() => void) | null
   onClose: () => void
   onError: (error: unknown) => void
@@ -106,11 +108,11 @@ function tabContent(tab: TabId, content: ContentProps): ReactElement {
   }
 }
 
-function footerOf({ item, isLeftOut, onToggleLeftOut, onRefreshPlan }: PlanDetailTabsProps, isConflict: boolean): ReactNode {
+function footerOf({ item, isLeftOut, onToggleLeftOut, refreshLockedReason, onRefreshPlan }: PlanDetailTabsProps, isConflict: boolean): ReactNode {
   if (isConflict) {
     if (onRefreshPlan === null) return undefined
     return (
-      <Button icon={RefreshCw} onClick={onRefreshPlan}>
+      <Button icon={RefreshCw} disabled={refreshLockedReason !== undefined} title={refreshLockedReason} onClick={onRefreshPlan}>
         Obnoviť plán
       </Button>
     )

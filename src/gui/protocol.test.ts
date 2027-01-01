@@ -55,6 +55,7 @@ describe('NDJSON events', () => {
       { type: 'progress', done: 1, total: 2 },
       {
         type: 'plan',
+        place: { slot: 'inbox' },
         planId: 'p1',
         mode: 'Apply',
         items: [

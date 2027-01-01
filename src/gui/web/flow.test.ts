@@ -7,9 +7,11 @@ import {
   openedPlace,
   refreshDecision,
   tabsTouchedBy,
+  waitingLibraryChoice,
   waitingWith,
   type InboxStep,
   type PlaceKey,
+  type QueueStatus,
   type RefreshDecision,
   type RunPlace,
 } from './flow.ts'
@@ -27,6 +29,8 @@ const inbox = (id: string, state: WaitingRun['state'] = WAITING): WaitingRun => 
 const audioPlace: RunPlace = { kind: 'audio', tab: 'shows', videos: [FIRST.video] }
 const runningAudio = (id: string): ActiveRun => ({ kind: 'applying', id, slot: 'audio', tab: 'shows' })
 
+const queue = (activeRun: ActiveRun | null, waiting: WaitingRun[] = [], quitting = false): QueueStatus => ({ activeRun, waiting, quitting })
+
 describe('joinDecision', () => {
   const page = (known: Partial<Parameters<typeof joinDecision>[1]> = {}) => ({
     expected: new Map<string, RunPlace>(),
@@ -37,60 +41,66 @@ describe('joinDecision', () => {
   })
 
   test('joins an active run of another tab once', () => {
-    const status = { activeRun: runningAudio('a'), waiting: [] }
+    const status = queue(runningAudio('a'), [])
     expect(joinDecision(status, page()).join).toEqual([{ id: 'a', place: { kind: 'audio', tab: 'shows', videos: [] } }])
     expect(joinDecision(status, page({ joined: new Set(['a']) })).join).toEqual([])
   })
 
   test('joins a waiting run with what it is known to work on once it has begun', () => {
-    const before = joinDecision({ activeRun: { kind: 'undoing', id: 'u' }, waiting: [audio('a')] }, page({ joined: new Set(['u']) }))
+    const before = joinDecision(queue({ kind: 'undoing', id: 'u' }, [audio('a')]), page({ joined: new Set(['u']) }))
     expect(before.join).toEqual([])
 
-    const after = joinDecision({ activeRun: runningAudio('a'), waiting: [] }, page({ expected: before.expected }))
+    const after = joinDecision(queue(runningAudio('a'), []), page({ expected: before.expected }))
     expect(after).toEqual({ join: [{ id: 'a', place: audioPlace }], expected: new Map() })
   })
 
   test('joins a run that began and ended between two statuses', () => {
-    const { join } = joinDecision({ activeRun: null, waiting: [] }, page({ expected: new Map([['a', audioPlace]]) }))
+    const { join } = joinDecision(queue(null), page({ expected: new Map([['a', audioPlace]]) }))
     expect(join).toEqual([{ id: 'a', place: audioPlace }])
   })
 
   test('does not join a run the user took out of the queue', () => {
     const removed = new Set(['a'])
-    expect(joinDecision({ activeRun: null, waiting: [] }, page({ expected: new Map([['a', audioPlace]]), removed })).join).toEqual([])
+    expect(joinDecision(queue(null), page({ expected: new Map([['a', audioPlace]]), removed })).join).toEqual([])
     // the status was asked for before the server took it out
-    expect(joinDecision({ activeRun: null, waiting: [audio('a')] }, page({ removed })).expected.size).toBe(0)
+    expect(joinDecision(queue(null, [audio('a')]), page({ removed })).expected.size).toBe(0)
   })
 
   test('does not join a run that could not begin, also after it was dismissed elsewhere', () => {
-    const { join, expected } = joinDecision({ activeRun: null, waiting: [audio('a', FAILED)] }, page({ expected: new Map([['a', audioPlace]]) }))
+    const { join, expected } = joinDecision(queue(null, [audio('a', FAILED)]), page({ expected: new Map([['a', audioPlace]]) }))
     expect(join).toEqual([])
-    expect(joinDecision({ activeRun: null, waiting: [] }, page({ expected })).join).toEqual([])
+    expect(joinDecision(queue(null), page({ expected })).join).toEqual([])
   })
 
   test('joins the second of two runs of one place only after the first one is over', () => {
     const occupied = new Set<PlaceKey>(['audio'])
-    const during = joinDecision({ activeRun: runningAudio('b'), waiting: [] }, page({ expected: new Map([['b', audioPlace]]), joined: new Set(['a']), occupied }))
+    const during = joinDecision(queue(runningAudio('b'), []), page({ expected: new Map([['b', audioPlace]]), joined: new Set(['a']), occupied }))
     expect(during.join).toEqual([])
 
-    const after = joinDecision({ activeRun: null, waiting: [] }, page({ expected: during.expected, joined: new Set(['a']) }))
+    const after = joinDecision(queue(null), page({ expected: during.expected, joined: new Set(['a']) }))
     expect(after.join).toEqual([{ id: 'b', place: audioPlace }])
+  })
+
+  test('joins nothing while the server quits, as it has dropped what waited', () => {
+    const expected = new Map([['a', audioPlace]])
+    expect(joinDecision(queue(runningAudio('b'), [], true), page({ expected }))).toEqual({ join: [], expected: new Map() })
   })
 
   test('joins two short runs of one place one by one, the older first', () => {
     const expected = new Map([['a', audioPlace], ['b', audioPlace]])
-    const first = joinDecision({ activeRun: null, waiting: [] }, page({ expected }))
+    const first = joinDecision(queue(null), page({ expected }))
     expect(first.join.map(({ id }) => id)).toEqual(['a'])
     expect([...first.expected.keys()]).toEqual(['b'])
   })
 })
 
 test.each<[string, Parameters<typeof inboxStep>[0], InboxStep]>([
-  ['makes the plan when nothing goes on', { activeRun: null, waiting: [] }, { kind: 'plan' }],
-  ['makes the plan beside a run that could not begin', { activeRun: null, waiting: [inbox('i', FAILED)] }, { kind: 'plan' }],
-  ['waits for an active run', { activeRun: runningAudio('a'), waiting: [] }, { kind: 'wait' }],
-  ['waits for a run in the queue', { activeRun: null, waiting: [audio('a', STARTING)] }, { kind: 'wait' }],
-  ['reads the plan a waiting run was confirmed with', { activeRun: runningAudio('a'), waiting: [inbox('i')] }, { kind: 'reload', excludedKeys: ['heat'] }],
+  ['makes the plan when nothing goes on', queue(null), { kind: 'plan' }],
+  ['makes the plan beside a run that could not begin', queue(null, [inbox('i', FAILED)]), { kind: 'plan' }],
+  ['gets no plan while the server quits', queue(null, [], true), { kind: 'wait' }],
+  ['waits for an active run', queue(runningAudio('a'), []), { kind: 'wait' }],
+  ['waits for a run in the queue', queue(null, [audio('a', STARTING)]), { kind: 'wait' }],
+  ['reads the plan a waiting run was confirmed with', queue(runningAudio('a'), [inbox('i')]), { kind: 'reload', excludedKeys: ['heat'] }],
 ])('the source folder %s', (_case, status, step) => {
   expect(inboxStep(status)).toEqual(step)
 })
@@ -103,6 +113,14 @@ test.each<[string, WaitingRun[], boolean, boolean]>([
   ['a run that could not begin', [inbox('i', FAILED)], false, false],
 ])('a place with %s is locked: %p', (_case, entries, isStarting, isLocked) => {
   expect(isPlaceLocked({ entries, isStarting })).toBe(isLocked)
+})
+
+test('a page opened later finds the choice of the library plan that waits, not of one that could not begin', () => {
+  const library = (id: string, state: WaitingRun['state'], excludedKeys: string[]): WaitingRun => ({
+    id, state, what: { kind: 'library', tab: 'movies', overwrite: 'all', videos: 1, excludedKeys },
+  })
+  expect(waitingLibraryChoice([library('a', FAILED, ['dune']), inbox('i'), library('b', WAITING, ['ran'])])).toEqual(['ran'])
+  expect(waitingLibraryChoice([library('a', FAILED, ['dune']), inbox('i')])).toBeNull()
 })
 
 test('a waiting change of audio tracks concerns only its own videos', () => {

@@ -49,7 +49,7 @@ export function App() {
         if (cancelled) return
         if (unfinishedRun !== null) setStartupNotice(unfinishedRunText(unfinishedRun, errorsLogPath))
         if (quitting) requestQuit()
-        else if (exists) start({ activeRun, waiting })
+        else if (exists) start({ activeRun, waiting, quitting })
         else open({ kind: 'settings', firstRun: true })
       },
       (error: unknown) => {
@@ -83,7 +83,7 @@ export function App() {
     workspace.requestFailed(error)
   }
 
-  /** Takes the run that failed off its page. */
+  /** Takes a run that failed or never began off its page. */
   function closeRun(run: FollowedRun) {
     switch (run.kind) {
       case 'inboxApply':
@@ -110,6 +110,11 @@ export function App() {
     onError: (run, id, error) => {
       closeRun(run)
       workspace.runFailed(run, id, error)
+    },
+    onRemoved: (run) => {
+      closeRun(run)
+      // the next run of the place may have waited for it to be free
+      workspace.requestSync()
     },
   }
 
@@ -294,7 +299,7 @@ export function App() {
             onSaved={() => {
               if (screen.firstRun) exitSettings()
               // only runs that could not begin are left in a queue that lets the settings be saved
-              workspace.start({ activeRun: null, waiting: workspace.waiting })
+              workspace.start({ activeRun: null, waiting: workspace.waiting, quitting: false })
             }}
             onError={showError}
           />

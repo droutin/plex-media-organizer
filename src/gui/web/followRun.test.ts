@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlanEvent } from '../protocol.ts'
 import { ApiError } from './apiError.ts'
-import { followToEnd, waitForRunEnd, type Connect, type RunEnd } from './followRun.ts'
+import { followToEnd, missingRun, waitForRunEnd, type Connect, type RunEnd } from './followRun.ts'
 
 const progress = (done: number): PlanEvent => ({ type: 'progress', done, total: 9 })
 const cancelled: PlanEvent = { type: 'cancelled' }
@@ -94,4 +94,12 @@ describe('waitForRunEnd', () => {
   test.each(cases)('reports %s', async (_case, follow, isActive, end) => {
     expect(await waitForRunEnd({ follow, isActive: async () => isActive })).toEqual(end)
   })
+})
+
+test.each<[ApiError['code'], ReturnType<typeof missingRun>]>([
+  ['removed', 'removed'],
+  ['wrong-state', 'ended'],
+  ['network', null],
+])('a run refused with %s is told apart from one that has ended', (code, missing) => {
+  expect(missingRun(new ApiError(code, 409, code))).toBe(missing)
 })

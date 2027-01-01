@@ -3,8 +3,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import type { UnmatchedNode } from '../../../core/library/libraryTypes.ts'
 import { isVideoItem } from '../../../core/planSummary.ts'
 import {
+  assignNotice,
   assignReducer,
   assignResult,
+  assignRunView,
   initialAssign,
   parentFolder,
   type AssignAction,
@@ -12,6 +14,7 @@ import {
 } from '../assignView.ts'
 import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
+import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import type { PlaceQueue } from '../components/QueueNotices.tsx'
 import { ScanWarnings } from '../components/ScanWarnings.tsx'
@@ -70,17 +73,18 @@ export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onResc
   const runVideo = run === null ? undefined : controls.state.items.find(isVideoItem)
   // after a reload only the run knows which video it moves
   const runSource = runVideo?.key ?? run?.source ?? null
-  // the run of one video must not take the panel from another one the user works on
-  const isRunShown = run !== null && (opened === null || opened.id === runSource)
+  const runView = run === null ? 'hidden' : assignRunView(runSource, opened?.id ?? null, result)
+  const isRunShown = runView === 'panel'
+  const isResultShown = isRunShown && result !== null
   const activeId = (isRunShown ? runSource : null) ?? opened?.id ?? null
 
   const openVideo = useCallback(
     (id: string) => {
-      if (run !== null && !isRunGoing) onRunClosed()
+      if (isResultShown) onRunClosed()
       setOpened(view?.find((node) => node.id === id) ?? null)
       setAssign(null)
     },
-    [isRunGoing, run, onRunClosed, view],
+    [isResultShown, onRunClosed, view],
   )
 
   const folder = config?.unmatchedPath || null
@@ -153,6 +157,7 @@ export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onResc
         return (
           <>
             <div className="library-notices">
+              {resultNotice()}
               <ScanWarnings warnings={scan.warnings} />
             </div>
             {scan.view.length === 0 ? (
@@ -172,6 +177,23 @@ export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onResc
           </>
         )
     }
+  }
+
+  /** The result that has no panel because another video is open. */
+  function resultNotice(): ReactNode {
+    if (run === null || result === null || runView !== 'notice') return null
+    const { tone, text } = assignNotice(result, run.tab, runSource)
+    return (
+      <Notice tone={tone} role={tone === 'danger' ? 'alert' : 'status'} action={<Button onClick={showResult}>Zobraziť výsledok</Button>}>
+        {text}
+      </Notice>
+    )
+  }
+
+  /** A moved video has left the list; the panel then belongs to no video but the run's. */
+  function showResult() {
+    setOpened(view?.find((node) => node.id === runSource) ?? null)
+    setAssign(null)
   }
 
   function sidePanel(): ReactNode {
@@ -229,7 +251,7 @@ export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onResc
     const rows = page.current
     const row = rows?.querySelector<HTMLElement>('[data-row][aria-current]') ?? rows?.querySelector<HTMLElement>('[data-row]')
     row?.focus()
-    if (run !== null && !isRunGoing) onRunClosed()
+    if (isResultShown) onRunClosed()
     setOpened(null)
     setAssign(null)
   }

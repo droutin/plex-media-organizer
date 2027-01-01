@@ -150,6 +150,9 @@ const STOP_READS_LIMIT_MS = 10_000
 // a starting guess: a page asks for a run that ended within about a second, so only a few can be missed
 const KEPT_ENDED_RUNS = 5
 
+// a starting guess: a page asks within about a second, but a quit can drop many runs at once
+const KEPT_REMOVED_RUNS = 50
+
 const PLAN_CHANGED_MESSAGE = 'Návrh sa medzitým zmenil, pozri si ho znova.'
 
 /** Content type by the extensions the library image endpoint may serve. */
@@ -173,6 +176,8 @@ export class GuiSession {
   private readonly queue = new RunQueue()
   /** The last apply and undo runs, for a page that learns of a short one only after its end. */
   private endedRuns: Array<{ id: string; feed: RunFeed<ApplyEvent> | RunFeed<UndoEvent> }> = []
+  /** The last runs taken out of the queue, so a page does not take one for a run that ended. */
+  private removedRuns: string[] = []
   private lastRunIdTime = 0
   private lastScans: {
     movies: LibraryScanResult<MovieNode> | null
@@ -239,6 +244,7 @@ export class GuiSession {
 
   /** Follows a run from its first event, also one that has just ended; resolves when the run ends or the client is gone. */
   followRun(id: string, emit: (event: RunEvent) => void, gone?: AbortSignal): Promise<void> {
+    if (this.removedRuns.includes(id)) throw new SessionError('removed', 'Operácia bola vyradená z poradia.')
     const ended = this.endedRuns.find((run) => run.id === id)
     return (ended ?? this.requireRun(id)).feed.follow(emit, gone)
   }
@@ -275,10 +281,15 @@ export class GuiSession {
   /** Takes a run out of the queue before it begins, or dismisses one that could not begin. */
   removeWaiting(id: string): void {
     if (!this.queue.remove(id)) throw this.wrongState('Operácia už v poradí nie je.')
+    this.rememberRemoved([id])
     const { run } = this
     if (run.kind !== 'starting' || run.id !== id) return
     run.abort.abort()
     this.setRun({ kind: 'idle' })
+  }
+
+  private rememberRemoved(ids: readonly string[]): void {
+    this.removedRuns = [...this.removedRuns, ...ids].slice(-KEPT_REMOVED_RUNS)
   }
 
   async configState(): Promise<ConfigState> {
@@ -482,7 +493,7 @@ export class GuiSession {
     } catch (error) {
       if (aborted.aborted) return
       if (this.run.kind !== 'starting' || this.run.id !== id) throw error
-      console.warn('Operácia z poradia sa nezačala.', error)
+      console.warn('Operácia z poradia sa nezačala.', { id, work: describeWork(work) }, error)
       this.queue.fail(id, errorMessages(error).join('; '))
       this.setRun({ kind: 'idle' })
     }
@@ -499,7 +510,7 @@ export class GuiSession {
 
   private async confirmedAssign(confirmed: AssignedPlan): Promise<Plan> {
     const built = await this.buildAssign(confirmed.assignment)
-    if (built.kind !== 'plan' || !isDeepStrictEqual(assignMoves(built.plan), assignMoves(confirmed))) {
+    if (built.kind !== 'plan' || !isDeepStrictEqual(plannedSteps(built.plan), plannedSteps(confirmed))) {
       throw this.wrongState('Priradenie by teraz dopadlo inak než v náhľade, pozri si ho znova.')
     }
     return built.plan
@@ -946,7 +957,9 @@ export class GuiSession {
   }
 
   private async endSession(): Promise<void> {
-    for (const work of this.queue.clear()) this.options.crashLog.write('INFO', `Čakajúca operácia sa nezačala, program sa ukončuje: ${describeWork(work)}.`)
+    const dropped = this.queue.clear()
+    this.rememberRemoved(dropped.map(({ id }) => id))
+    for (const { work } of dropped) this.options.crashLog.write('INFO', `Čakajúca operácia sa nezačala, program sa ukončuje: ${describeWork(work)}.`)
     const readsStopped = this.stopReads().then(
       () => true,
       (error: unknown) => {
@@ -986,7 +999,7 @@ export class GuiSession {
     if (plan === null) return 'nothing-to-save'
     this.setRun({ kind: 'closing', slot })
     try {
-      await saveRunLog(plan.config.logsPath, runLogName(plan.runId, plan.mode), plan.rows)
+      await this.savePlanLog(plan)
     } catch (error) {
       this.setRun({ kind: 'idle' })
       throw error
@@ -994,6 +1007,19 @@ export class GuiSession {
     this.plans[slot] = null
     this.setRun({ kind: 'idle' })
     return 'saved'
+  }
+
+  /** Saves the log of a plan nobody ran; under the next free id when a clock put back gave its id to an earlier log. */
+  private async savePlanLog({ config, mode, rows, runId }: PreparedPlan): Promise<void> {
+    // ends: every round has a new id and the folder holds a finite number of logs
+    for (let id = runId; ; id = this.nextRunId()) {
+      try {
+        await saveRunLog(config.logsPath, runLogName(id, mode), rows.map((row) => ({ ...row, runId: id })), 'wx')
+        return
+      } catch (error) {
+        if (!hasErrorCode(error, 'EEXIST')) throw error
+      }
+    }
   }
 
   /** Ends an apply or undo; kept first, so a client can follow it at any moment. */
@@ -1267,7 +1293,7 @@ export class GuiSession {
 }
 
 function planItemsOf(plan: PreparedPlan): PlanItems {
-  return { planId: plan.planId, mode: plan.mode, items: itemsOf(plan) }
+  return { planId: plan.planId, place: plan.place, mode: plan.mode, items: itemsOf(plan) }
 }
 
 function itemsOf({ rows, config }: Plan): PlanItem[] {
@@ -1284,6 +1310,11 @@ function assignMoves({ rows }: AssignedPlan): Array<Pick<PlanRow, 'source' | 'de
   return rows
     .filter((row, index) => index === 0 || row.action === 'MoveSidecar')
     .map(({ source, destination, status }) => ({ source, destination, status }))
+}
+
+/** All a plan would do, without what differs every time it is built. */
+function plannedSteps({ rows }: AssignedPlan): PlanRow[] {
+  return rows.map((row) => ({ ...row, runId: '', timestamp: '' }))
 }
 
 function pathsOfRows(rows: readonly PlanRow[]): ReadonlySet<string> {

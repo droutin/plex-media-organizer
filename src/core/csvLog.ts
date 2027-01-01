@@ -156,10 +156,11 @@ export function parseCsvLog(text: string): PlanRow[] {
     }))
 }
 
-export async function saveRunLog(logsPath: string, fileName: string, rows: PlanRow[]): Promise<string> {
+/** With `wx` it rejects when the file is there already. */
+export async function saveRunLog(logsPath: string, fileName: string, rows: PlanRow[], flag: 'w' | 'wx'): Promise<string> {
   ensureDirectory(logsPath)
   const fullPath = join(logsPath, fileName)
-  await writeFile(fullPath, writeCsvLog(rows), 'utf8')
+  await writeFile(fullPath, writeCsvLog(rows), { encoding: 'utf8', flag })
   return fullPath
 }
 

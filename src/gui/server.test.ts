@@ -6,6 +6,7 @@ import type { z } from 'zod'
 import { loadConfigDraft, saveConfigDraft } from '../core/configDraft.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
+import { fakeAudioEdit } from '../core/testing/audioFakes.ts'
 import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
 import type { VideoCover, VideoReader } from '../core/library/videoTags.ts'
@@ -30,6 +31,7 @@ import {
   undoPreviewSchema,
   videoTagsSchema,
   type ApplyEvent,
+  type Status,
 } from './protocol.ts'
 import { createGuiFetchHandler, createPresenceSockets, startGuiServer } from './server.ts'
 import { TabPresence } from './tabPresence.ts'
@@ -281,7 +283,7 @@ describe('plan', () => {
     const items = planItemsSchema.parse(await (await call(handler, '/api/plan/inbox/items')).json())
     const empty = await call(handler, '/api/plan/library/items')
 
-    expect(items.mode).toBe('Apply')
+    expect(items).toMatchObject({ mode: 'Apply', place: { slot: 'inbox' } })
     expect(items.items).toHaveLength(MOVIES.length)
     expect(empty.status).toBe(409)
     expect(await errorOf(empty)).toMatchObject({ code: 'wrong-state' })
@@ -389,6 +391,11 @@ describe('following and steering a run', () => {
     (await call(handler, `/api/run/${name}`, post('', { run }))).status
   const rowsOf = (events: ApplyEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
 
+  function activeIdOf({ activeRun }: Status): string {
+    if (activeRun === null) throw new Error('expected an active run')
+    return activeRun.id
+  }
+
   /** An apply of three movies with an NFO and images each, held inside the NFO step of the first one. */
   async function heldApply() {
     const entered = Promise.withResolvers<void>()
@@ -419,7 +426,7 @@ describe('following and steering a run', () => {
     await planThroughApi(handler)
     const started = await applyInbox(handler)
     await entered.promise
-    const id = session.status().activeRun?.id ?? ''
+    const id = activeIdOf(session.status())
     return { session, handler, id, started, release: () => gate.resolve() }
   }
 
@@ -515,9 +522,9 @@ describe('following and steering a run', () => {
     const handler = handlerFor(await configuredSession(client))
     const planning = await call(handler, '/api/plan', post('/api/plan', { refresh: false }))
     await entered.promise
-    const { activeRun } = await statusOf(handler)
-    expect(activeRun).toMatchObject({ kind: 'planning', slot: 'inbox' })
-    const id = activeRun?.id ?? ''
+    const status = await statusOf(handler)
+    expect(status.activeRun).toMatchObject({ kind: 'planning', slot: 'inbox' })
+    const id = activeIdOf(status)
     expect(await command(handler, id, 'pause')).toBe(204)
     expect(await command(handler, id, 'cancel')).toBe(204)
     gate.resolve()
@@ -750,9 +757,7 @@ describe('library', () => {
   test('two audio edits sent at once start one run', async () => {
     const handler = await handlerWithMovie()
     await call(handler, '/api/library/movies')
-    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
-    const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
-    const edits = [{ video: video(), tracks, mainId: 2, removedIds: [] }]
+    const edits = [fakeAudioEdit(video())]
     const send = () => call(handler, '/api/audio/apply', post('', { tab: 'movies', edits }))
 
     const responses = await Promise.all([send(), send()])
@@ -776,9 +781,7 @@ describe('library', () => {
     const handler = handlerFor(newSession(fakeTmdbClient({ searchMovie })))
     const statusOf = async () => statusSchema.parse(await (await call(handler, '/api/status')).json())
     await call(handler, '/api/library/movies')
-    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
-    const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
-    const edits = [{ video: video(), tracks, mainId: 2, removedIds: [] }]
+    const edits = [fakeAudioEdit(video())]
     const planning = call(handler, '/api/plan', post('', { refresh: false }))
     await entered.promise
 
@@ -787,6 +790,8 @@ describe('library', () => {
     expect((await statusOf()).waiting).toEqual([{ id, state: { kind: 'waiting' }, what: { kind: 'audio', tab: 'movies', edits } }])
     expect((await call(handler, '/api/run/waiting/remove', post('', { id }))).status).toBe(204)
     expect((await statusOf()).waiting).toEqual([])
+    const gone = await eventsOf(handler, id)
+    expect([gone.status, (await errorOf(gone)).code]).toEqual([409, 'removed'])
     gate.resolve()
     await collect(await planning, planEventSchema)
   })

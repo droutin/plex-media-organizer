@@ -157,7 +157,7 @@ describe('saveRunLog / readRunLog / listRunLogs', () => {
 
   test('never starts a run log over the log of another run', async () => {
     const name = 'plex-organizer-20260101-120000-audio.csv'
-    const path = await saveRunLog(dir, name, [sampleRow])
+    const path = await saveRunLog(dir, name, [sampleRow], 'w')
 
     await expect(startRunLog(dir, name)).rejects.toMatchObject({ code: 'EEXIST' })
 
@@ -165,15 +165,15 @@ describe('saveRunLog / readRunLog / listRunLogs', () => {
   })
 
   test('writes a log file under logsPath and reads it back', async () => {
-    const fullPath = await saveRunLog(dir, 'plex-organizer-20260101-120000-apply.csv', [sampleRow])
+    const fullPath = await saveRunLog(dir, 'plex-organizer-20260101-120000-apply.csv', [sampleRow], 'w')
     expect(fullPath).toBe(join(dir, 'plex-organizer-20260101-120000-apply.csv'))
     const rows = await readRunLog(fullPath)
     expect(rows).toEqual([sampleRow])
   })
 
   test('lists log files newest first', async () => {
-    await saveRunLog(dir, 'plex-organizer-20260101-120000-preview.csv', [sampleRow])
-    await saveRunLog(dir, 'plex-organizer-20260202-090000-apply.csv', [sampleRow])
+    await saveRunLog(dir, 'plex-organizer-20260101-120000-preview.csv', [sampleRow], 'w')
+    await saveRunLog(dir, 'plex-organizer-20260202-090000-apply.csv', [sampleRow], 'w')
     const logs = await listRunLogs(dir)
     expect(logs[0]).toContain('20260202-090000')
     expect(logs[1]).toContain('20260101-120000')

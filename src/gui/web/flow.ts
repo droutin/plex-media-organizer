@@ -17,7 +17,7 @@ export const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 export const LIBRARY_TABS: readonly LibraryTab[] = ['movies', 'shows', 'unmatched']
 
 /** What the server does and what waits for it. */
-export type QueueStatus = Pick<Status, 'activeRun' | 'waiting'>
+export type QueueStatus = Pick<Status, 'activeRun' | 'waiting' | 'quitting'>
 
 /** Every place of the page that shows a run. */
 export type PlaceKey = Tab | 'audio' | 'undo'
@@ -107,10 +107,11 @@ export type JoinedRun = { id: string; place: RunPlace }
 
 /**
  * Which runs the page starts to follow after a status: the active one, and those that ended between two statuses.
- * A place still following a run keeps it; its next run stays in `expected` until then.
+ * A place still following a run keeps it; its next run stays in `expected` until then. A server that quits has
+ * emptied its queue, so a run gone from it has not begun.
  */
 export function joinDecision(
-  { activeRun, waiting }: QueueStatus,
+  { activeRun, waiting, quitting }: QueueStatus,
   page: {
     /** Runs the page knew of before it asked for the status, and has not joined. */
     expected: ReadonlyMap<string, RunPlace>
@@ -121,6 +122,7 @@ export function joinDecision(
     occupied: ReadonlySet<PlaceKey>
   },
 ): { join: JoinedRun[]; expected: Map<string, RunPlace> } {
+  if (quitting) return { join: [], expected: new Map() }
   const activePlace = activeRun === null ? null : placeOfActive(activeRun)
   const queued = new Set(waiting.map(({ id }) => id))
   const begun: JoinedRun[] = [...page.expected]
@@ -146,10 +148,17 @@ export function joinDecision(
 /** How the source folder gets its plan: made now, read from the run that waits with it, or made once the queue is empty. */
 export type InboxStep = { kind: 'plan' } | { kind: 'reload'; excludedKeys: readonly string[] } | { kind: 'wait' }
 
-export function inboxStep({ activeRun, waiting }: QueueStatus): InboxStep {
+export function inboxStep({ activeRun, waiting, quitting }: QueueStatus): InboxStep {
+  if (quitting) return { kind: 'wait' }
   const pending = waiting.filter(isPending)
   for (const { what } of pending) if (what.kind === 'inbox') return { kind: 'reload', excludedKeys: what.excludedKeys }
   return activeRun !== null || pending.length > 0 ? { kind: 'wait' } : { kind: 'plan' }
+}
+
+/** The items left out of the library plan a run waits with; null when none waits with one. */
+export function waitingLibraryChoice(waiting: readonly WaitingRun[]): readonly string[] | null {
+  for (const { what } of waiting.filter(isPending)) if (what.kind === 'library') return what.excludedKeys
+  return null
 }
 
 function placeOfActive(run: ActiveRun): RunPlace | null {

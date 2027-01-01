@@ -21,6 +21,9 @@ export const AUDIO_UNDO_REASON = 'Zmena zvukových stôp sa nedá vrátiť.'
 /** What a confirm dialog adds while another operation goes on or waits. */
 export const QUEUE_NOTE = 'Beží iná operácia, táto počká v poradí.'
 
+/** Why a button that makes or drops a plan is disabled. */
+export const PLAN_LOCKED_REASON = 'Najprv musia skončiť operácie, ktoré bežia alebo čakajú v poradí.'
+
 /** What the page of a run in the queue says about it. */
 export function waitingText(state: WaitingRun['state']): string {
   switch (state.kind) {

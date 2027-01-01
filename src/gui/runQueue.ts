@@ -62,20 +62,24 @@ export class RunQueue {
     return this.entries.length < before
   }
 
-  /** Empties the list and returns the work that will not begin because of it. */
-  clear(): QueuedWork[] {
-    const dropped = this.pending()
+  /** Empties the list and returns the entries that will not begin because of it. */
+  clear(): QueueEntry[] {
+    const dropped = this.pendingEntries()
     this.entries = []
     return dropped
   }
 
   /** The work that is still to begin; a failed entry is not. */
   pending(): QueuedWork[] {
-    return this.entries.filter(({ state }) => state.kind !== 'failed').map(({ work }) => work)
+    return this.pendingEntries().map(({ work }) => work)
   }
 
   view(): WaitingRun[] {
     return this.entries.map(({ id, state, work }) => ({ id, state, what: whatOf(work) }))
+  }
+
+  private pendingEntries(): QueueEntry[] {
+    return this.entries.filter(({ state }) => state.kind !== 'failed')
   }
 }
 

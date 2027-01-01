@@ -3,8 +3,10 @@ import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanStatus } from '../../core/types.ts'
 import type { AssignPreview, PlanRowView } from '../protocol.ts'
 import {
+  assignNotice,
   assignReducer,
   assignResult,
+  assignRunView,
   initialAssign,
   keptFilesText,
   mediaOf,
@@ -15,6 +17,7 @@ import {
   titleRows,
   unmatchedReasonText,
   type AssignAction,
+  type AssignResult,
   type AssignState,
 } from './assignView.ts'
 import { end, send } from './planFixtures.ts'
@@ -283,5 +286,28 @@ describe('assignResult', () => {
 
   test('does not guess the result of a run that ended before it was joined', () => {
     expect(assignResult({ state: initialRunState('apply'), hasEndedUnseen: true })).toEqual({ kind: 'unseen' })
+  })
+})
+
+describe('the run of one video while another is open', () => {
+  const OTHER = 'D:\\Unmatched\\other.mkv'
+  const moved: AssignResult = { kind: 'moved', name: 'Pulp Fiction (1994)', source: SOURCE, destination: DESTINATION, problems: [] }
+
+  test.each<[string, string | null, AssignResult | null, ReturnType<typeof assignRunView>]>([
+    ['leaves the panel alone while it goes on', OTHER, null, 'hidden'],
+    ['tells its result in a notice', OTHER, moved, 'notice'],
+    ['shows the result once its video is opened', SOURCE, moved, 'panel'],
+    ['shows the result once no video is open', null, moved, 'panel'],
+  ])('%s', (_case, openedId, result, view) => {
+    expect(assignRunView(SOURCE, openedId, result)).toBe(view)
+  })
+
+  test.each<[string, AssignResult, ReturnType<typeof assignNotice>]>([
+    ['moved', moved, { tone: 'success', text: 'Pulp Fiction (1994) je vo Filmoch.' }],
+    ['moved with a failed step', { ...moved, problems: ['Tagy: x'] }, { tone: 'warning', text: 'Pulp Fiction (1994) je vo Filmoch. Niektoré kroky sa nepodarili.' }],
+    ['stayed', { kind: 'stayed', name: 'Pulp Fiction (1994)', source: SOURCE, reason: 'x' }, { tone: 'danger', text: 'Video sa nepresunulo: Pulp Fiction (1994).' }],
+    ['unseen', { kind: 'unseen' }, { tone: 'info', text: 'Beh medzitým skončil: pulp_fiction_cz_final.mkv.' }],
+  ])('the notice names the video and how it ended: %s', (_case, result, notice) => {
+    expect(assignNotice(result, 'movies', SOURCE)).toEqual(notice)
   })
 })

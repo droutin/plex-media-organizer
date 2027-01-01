@@ -30,6 +30,7 @@ import {
   placeOfWaiting,
   refreshDecision,
   TABS,
+  waitingLibraryChoice,
   type FollowedRun,
   type JoinedRun,
   type PlaceKey,
@@ -44,13 +45,16 @@ import { moviesView, showsView } from './libraryView.ts'
 import {
   inboxSelectionAfter,
   libraryPlanAfter,
+  libraryPlanFrom,
   libraryPlanOf,
+  libraryPlanReloaded,
   planStateAfter,
   PLANNING_STARTED,
   selectionWithout,
   type InboxState,
   type LibraryPlan,
   type LibraryPlanChange,
+  type LibraryPlanState,
   type PlanState,
 } from './planState.ts'
 import { serialRead } from './serialRead.ts'
@@ -60,13 +64,6 @@ export type ScanState<View> =
   | { kind: 'scanning' }
   | { kind: 'error'; reason: string }
   | { kind: 'ready'; count: number; view: View; warnings: Array<{ path: string; reason: string }> }
-
-/** The one library plan the session holds, and the tab that asked for it. */
-export interface LibraryPlanState {
-  tab: 'movies' | 'shows'
-  overwrite: LibraryPlanRequest['overwrite']
-  plan: LibraryPlan
-}
 
 type ApplyTab = 'inbox' | LibraryPlanState['tab']
 
@@ -89,7 +86,7 @@ export type Workspace = ReturnType<typeof useWorkspace>
 type LibraryPlanning = Extract<ActiveRun, { kind: 'planning'; slot: 'library' }>
 
 const PLACE_KEYS: readonly PlaceKey[] = [...TABS, 'audio', 'undo']
-const NO_QUEUE: QueueStatus = { activeRun: null, waiting: [] }
+const NO_QUEUE: QueueStatus = { activeRun: null, waiting: [], quitting: false }
 // a starting guess, not measured
 const SYNC_INTERVAL_MS = 1000
 
@@ -263,25 +260,26 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
 
     function retryLibraryPlan() {
-      sync().then(({ activeRun }) => {
-        if (activeRun?.kind === 'planning' && activeRun.slot === 'library') joinLibraryPlan(activeRun)
+      sync().then(({ activeRun, quitting }) => {
+        if (!quitting && activeRun?.kind === 'planning' && activeRun.slot === 'library') joinLibraryPlan(activeRun)
         else setLibraryPlan(null)
       }, onError)
     }
 
     /** Puts the plan a waiting run was confirmed with on its page. */
     function loadWaitingLibrary(waiting: readonly WaitingRun[]) {
-      for (const { what } of waiting.filter(isPending)) {
-        if (what.kind !== 'library') continue
-        const round = ++newestLibraryPlan.current
-        fetchPlanItems('library').then(({ planId, items }) => {
-          if (round !== newestLibraryPlan.current) return
-          setLibraryPlan({ tab: what.tab, overwrite: what.overwrite, plan: { kind: 'ready', planId, ...selectionWithout(what.excludedKeys, items) } })
-        }, (error: unknown) => {
+      const excludedKeys = waitingLibraryChoice(waiting)
+      if (excludedKeys === null) return
+      const round = ++newestLibraryPlan.current
+      fetchPlanItems('library').then(
+        (answer) => {
+          if (round === newestLibraryPlan.current) setLibraryPlan(libraryPlanFrom(answer, excludedKeys))
+        },
+        (error: unknown) => {
           // its run has ended meanwhile
           if (!hasApiCode(error, 'wrong-state')) onError(error)
-        })
-      }
+        },
+      )
     }
 
     function markJoined(id: string) {
@@ -327,7 +325,7 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       for (const id of expected.keys()) expectedRuns.current.delete(id)
       for (const [id, place] of decision.expected) expectedRuns.current.set(id, place)
       const waiting = status.waiting.filter(({ id }) => !removedRuns.current.has(id))
-      const next = { activeRun: status.activeRun, waiting }
+      const next = { ...status, waiting }
       setQueue((shown) => (JSON.stringify(shown) === JSON.stringify(next) ? shown : next))
       for (const run of decision.join) join(run)
     }
@@ -335,11 +333,12 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     const sync = serialRead(async () => {
       const expected = new Map(expectedRuns.current)
       try {
-        const { activeRun, waiting } = await getStatus()
+        const { activeRun, waiting, quitting } = await getStatus()
+        const status: QueueStatus = { activeRun, waiting, quitting }
         setIsSyncFailed(false)
         // a quit empties the queue, which must not look like runs that have begun
-        if (!isQuitting.current) takeStatus({ activeRun, waiting }, expected)
-        return { activeRun, waiting }
+        if (!isQuitting.current) takeStatus(status, expected)
+        return status
       } catch (error) {
         setIsSyncFailed(true)
         throw error
@@ -349,8 +348,8 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     function takeStatus(status: QueueStatus, expected: ReadonlyMap<string, RunPlace>) {
       takeQueue(status, expected)
       const { inbox, libraryPlan } = latest.current
-      const { activeRun } = status
-      const plan = activeRun?.kind === 'planning' && !joinedRuns.current.has(activeRun.id) ? activeRun : null
+      const { activeRun, quitting } = status
+      const plan = !quitting && activeRun?.kind === 'planning' && !joinedRuns.current.has(activeRun.id) ? activeRun : null
       if (plan?.slot === 'library' && libraryPlan?.plan.kind !== 'planning') joinLibraryPlan(plan)
       const isInboxPlanned = inbox.kind === 'planning' || (activeRun?.kind === 'planning' && activeRun.slot === 'inbox')
       if (isInboxPlanned) {
@@ -429,7 +428,11 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
     function reloadLibraryPlan() {
       fetchPlanItems('library').then(
-        ({ planId, items }) => changeLibraryPlan({ type: 'reloaded', planId, items }),
+        (answer) => {
+          const shown = latest.current.libraryPlan
+          if (shown !== null && libraryPlanReloaded(shown, answer) === null) onError(new Error('Návrh knižnice sa zmenil v inom okne. Priprav si ho znova.'))
+          setLibraryPlan((open) => (open === null ? null : libraryPlanReloaded(open, answer)))
+        },
         (error: unknown) => {
           setLibraryPlan(null)
           onError(hasApiCode(error, 'wrong-state') ? new Error('Plán knižnice sa zrušil, lebo sa súbory zmenili.') : error)

@@ -431,6 +431,7 @@ function statusOf(code: ErrorCode): number {
     case 'wrong-state':
     case 'config-missing':
     case 'plan-changed':
+    case 'removed':
       return 409
     case 'bad-request':
     case 'unknown-source':

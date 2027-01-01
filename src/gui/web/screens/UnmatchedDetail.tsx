@@ -1,7 +1,7 @@
 import { Activity, Search, Undo2 } from 'lucide-react'
 import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { UnmatchedNode } from '../../../core/library/libraryTypes.ts'
-import { filedText, parentFolder, sourceFolderText, unmatchedReasonText, type AssignResult } from '../assignView.ts'
+import { filedText, parentFolder, PROBLEMS_TEXT, sourceFolderText, STAYED_TITLE, unmatchedReasonText, UNSEEN_TITLE, type AssignResult } from '../assignView.ts'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { Line, Lines, PanelFrame, usePanelClose } from '../components/PlanDetailParts.tsx'
@@ -97,7 +97,7 @@ export function AssignResultPanel({ result, tab, onAssignAgain, onOpenProcesses,
           </Notice>
           {result.problems.length > 0 && (
             <Notice tone="warning">
-              Niektoré kroky sa nepodarili.
+              {PROBLEMS_TEXT}
               {result.problems.map((problem) => (
                 <span key={problem} className="assign-problem">
                   {problem}
@@ -115,7 +115,7 @@ export function AssignResultPanel({ result, tab, onAssignAgain, onOpenProcesses,
     case 'stayed':
       return (
         <PanelFrame
-          title="Video sa nepresunulo"
+          title={STAYED_TITLE}
           subtitle={result.name}
           onClose={onClose}
           closeRef={closeRef}
@@ -141,7 +141,7 @@ export function AssignResultPanel({ result, tab, onAssignAgain, onOpenProcesses,
       )
     case 'unseen':
       return (
-        <PanelFrame title="Beh medzitým skončil" onClose={onClose} closeRef={closeRef} footer={openProcesses}>
+        <PanelFrame title={UNSEEN_TITLE} onClose={onClose} closeRef={closeRef} footer={openProcesses}>
           <p className="muted" role="status">
             Výsledok nájdeš v Procesoch.
           </p>

@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlanItem } from '../../core/planItems.ts'
-import { inboxSelectionAfter, libraryPlanAfter, libraryPlanOf, PLANNING_STARTED, planStateAfter, selectionWithout, type InboxState, type LibraryPlan, type LibraryPlanChange } from './planState.ts'
+import type { PlanItems } from '../protocol.ts'
+import {
+  inboxSelectionAfter,
+  libraryPlanAfter,
+  libraryPlanFrom,
+  libraryPlanOf,
+  libraryPlanReloaded,
+  PLANNING_STARTED,
+  planStateAfter,
+  selectionWithout,
+  type InboxState,
+  type LibraryPlan,
+  type LibraryPlanChange,
+  type LibraryPlanState,
+} from './planState.ts'
 
 function item(key: string): PlanItem {
   return {
@@ -54,24 +68,39 @@ test('a plan can be steered by the id of its first event while it goes on', () =
 
 describe('libraryPlanAfter', () => {
   const items = [heat, alien]
-  const reloaded = [heat, alien, dune]
   const ready: LibraryPlan = { kind: 'ready', planId: 'p1', items, selected: new Set(['alien']) }
   const closing: LibraryPlan = { ...ready, kind: 'closing' }
-  const planning: LibraryPlan = PLANNING_STARTED
 
   test.each<[string, LibraryPlan, LibraryPlanChange, LibraryPlan]>([
     ['takes over what the user ticked', ready, { type: 'selected', selected: new Set() }, { ...ready, selected: new Set() }],
     ['keeps the choice while the plan is closing', ready, { type: 'closing' }, closing],
     ['gives the choice back when closing is refused', closing, { type: 'closeRefused' }, ready],
-    [
-      'keeps an unticked video unticked after a reload',
-      ready,
-      { type: 'reloaded', planId: 'p2', items: reloaded },
-      { ...ready, planId: 'p2', items: reloaded, selected: new Set(['alien', 'dune']) },
-    ],
-    ['ignores a late reload while another plan is made', planning, { type: 'reloaded', planId: 'p2', items: reloaded }, planning],
   ])('%s', (_case, plan, change, expected) => {
     expect(libraryPlanAfter(plan, change)).toEqual(expected)
+  })
+})
+
+describe('a library plan read from the server', () => {
+  const answer: PlanItems = { planId: 'p2', place: { slot: 'library', tab: 'movies', overwrite: 'none' }, mode: 'Tag', items: [heat, alien, dune] }
+  const shown: LibraryPlanState = { tab: 'movies', overwrite: 'none', plan: { kind: 'ready', planId: 'p1', items: [heat, alien], selected: new Set(['alien']) } }
+  const planning: LibraryPlanState = { ...shown, plan: PLANNING_STARTED }
+
+  test.each<[string, LibraryPlanState, PlanItems, LibraryPlanState | null]>([
+    ['keeps an unticked video unticked', shown, answer, { ...shown, plan: { kind: 'ready', planId: 'p2', items: answer.items, selected: new Set(['alien', 'dune']) } }],
+    ['is not taken over when another window made one that overwrites', shown, { ...answer, place: { slot: 'library', tab: 'movies', overwrite: 'all' } }, null],
+    ['is not taken over when another window made one for the other tab', shown, { ...answer, place: { slot: 'library', tab: 'shows', overwrite: 'none' } }, null],
+    ['is ignored while another plan is made', planning, answer, planning],
+  ])('%s', (_case, open, held, expected) => {
+    expect(libraryPlanReloaded(open, held)).toEqual(expected)
+  })
+
+  test('has the tab, the mode and the choice a waiting run was confirmed with after the page was loaded again', () => {
+    const held: PlanItems = { ...answer, place: { slot: 'library', tab: 'shows', overwrite: 'all' } }
+    expect(libraryPlanFrom(held, ['heat'])).toEqual({
+      tab: 'shows',
+      overwrite: 'all',
+      plan: { kind: 'ready', planId: 'p2', items: held.items, selected: new Set(['alien', 'dune']) },
+    })
   })
 })
 

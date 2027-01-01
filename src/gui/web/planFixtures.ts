@@ -1,5 +1,6 @@
-import type { AudioEdit, AudioTrack } from '../../core/audioTracks.ts'
+import type { AudioEdit } from '../../core/audioTracks.ts'
 import type { PlanItem } from '../../core/planItems.ts'
+import { fakeAudioTrack } from '../../core/testing/audioFakes.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import type { ApplyEvent, PlanRowView } from '../protocol.ts'
 import { initialRunState, reduceApply, type RunState } from './runState.ts'
@@ -118,9 +119,7 @@ export function runningRun(): RunState {
   return send(startStep(run, name, 'WriteTags'), { type: 'activity', activity: { kind: 'rewriting', percent: 40 } })
 }
 
-function audioTrack(id: number, language: string): AudioTrack {
-  return { id, number: id, language, codec: 'AAC', channels: 2, name: '', isDefault: id === 1, isEnabled: true, isCommentary: false, isDescribed: false }
-}
+const audioTrack = (id: number, language: string) => fakeAudioTrack(id, { language, codec: 'AAC', channels: 2 })
 
 /** An edit of an episode of The Bear with an English, a Czech and a German track. */
 export function audioEdit(episode: number, change: Pick<AudioEdit, 'mainId' | 'removedIds'>): AudioEdit {

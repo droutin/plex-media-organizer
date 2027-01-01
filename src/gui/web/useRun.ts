@@ -3,6 +3,7 @@ import { errorMessage } from '../../core/errors.ts'
 import { cancelRun, pauseRun, resumeRun } from './api.ts'
 import { hasApiCode } from './apiError.ts'
 import type { FollowedRun } from './flow.ts'
+import { missingRun } from './followRun.ts'
 import { followRunState } from './followRunState.ts'
 import { initialRunState, type RunState } from './runState.ts'
 
@@ -13,6 +14,8 @@ export interface RunCallbacks {
   onLost: (id: string) => void
   /** Called when the run failed as a whole. */
   onError: (id: string, error: unknown) => void
+  /** Called when the run was taken out of the queue elsewhere, so it never began. */
+  onRemoved: () => void
 }
 
 /** {@link RunCallbacks} for every followed run, told which one it is. */
@@ -20,6 +23,7 @@ export interface FollowedRunCallbacks {
   onFinished: (run: FollowedRun, id: string) => void
   onLost: (run: FollowedRun, id: string) => void
   onError: (run: FollowedRun, id: string, error: unknown) => void
+  onRemoved: (run: FollowedRun) => void
 }
 
 /** A followed run and what the user can do with it. */
@@ -85,11 +89,18 @@ export function useRun(kind: RunState['kind'], id: string | null, callbacks: Run
       },
       (error: unknown) => {
         if (ignore) return
-        if (hasApiCode(error, 'wrong-state')) {
-          // the server does not keep the run any more
-          latest.current.onFinished(id)
-          setHasEndedUnseen(true)
-        } else latest.current.onError(id, error)
+        switch (missingRun(error)) {
+          case 'removed':
+            latest.current.onRemoved()
+            break
+          case 'ended':
+            latest.current.onFinished(id)
+            setHasEndedUnseen(true)
+            break
+          case null:
+            latest.current.onError(id, error)
+            break
+        }
       },
     )
     return () => {

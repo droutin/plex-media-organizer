@@ -13,7 +13,7 @@ import { PlanToolbar } from '../components/PlanToolbar.tsx'
 import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
 import { isPlaceLocked } from '../flow.ts'
 import { defaultExpanded, filtersOf, groupsOf, planTable, type PlanFilter, type PlanTableRow } from '../planView.ts'
-import { isItemExcluded, outOfLabel, QUEUE_NOTE, runStatus, runSubtitle, unselectedKeys } from '../runText.ts'
+import { isItemExcluded, outOfLabel, PLAN_LOCKED_REASON, QUEUE_NOTE, runStatus, runSubtitle, unselectedKeys } from '../runText.ts'
 import { visibleColumns } from '../runView.ts'
 import { usePlanConfirmation } from '../usePlanConfirmation.ts'
 import type { RunControls } from '../useRun.ts'
@@ -85,6 +85,7 @@ export function PlanRunView(props: PlanRunViewProps) {
   const { search } = viewState
   const onSearchChange = (next: PlanSearch) => onViewStateChange({ search: next })
   const isLocked = isPlaceLocked(queue)
+  const planLockedReason = isLocked || queue.isBusy ? PLAN_LOCKED_REASON : undefined
   const runState = run === null ? null : controls.state
 
   // A new plan starts right after the run, so from its first event on the run has its own items and selection.
@@ -184,7 +185,7 @@ export function PlanRunView(props: PlanRunViewProps) {
         actions={
           runState === null ? (
             <>
-              <Button icon={extraAction.icon} disabled={isLocked || queue.isBusy} onClick={() => leavePlan(extraAction.onClick)}>
+              <Button icon={extraAction.icon} disabled={planLockedReason !== undefined} title={planLockedReason} onClick={() => leavePlan(extraAction.onClick)}>
                 {extraAction.label}
               </Button>
               <Button kind="primary" icon={Check} disabled={!canStart || isLocked} onClick={() => setConfirming(true)}>
@@ -238,7 +239,8 @@ export function PlanRunView(props: PlanRunViewProps) {
                 isLeftOut={canExclude(opened) && !selected.has(opened.key)}
                 excludedKeys={unselectedKeys(items, selected)}
                 onToggleLeftOut={runState === null && !isLocked ? () => toggleLeftOut(opened.key) : null}
-                onRefreshPlan={runState === null && !queue.isBusy && onRefreshPlan !== null ? () => leavePlan(onRefreshPlan) : null}
+                refreshLockedReason={planLockedReason}
+                onRefreshPlan={runState === null && onRefreshPlan !== null ? () => leavePlan(onRefreshPlan) : null}
                 onClose={closeDetail}
                 onError={onError}
               />

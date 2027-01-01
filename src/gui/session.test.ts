@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from 'bun:test'
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createCrashLog } from '../core/crashLog.ts'
 import { fakeCrashLog } from '../core/testing/crashLogFakes.ts'
@@ -8,12 +8,13 @@ import { basename, dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { RUN_STOPPED_REASON } from '../core/applyRun.ts'
 import { saveConfigDraft } from '../core/configDraft.ts'
-import type { AudioEdit, AudioTrack } from '../core/audioTracks.ts'
+import type { AudioEdit } from '../core/audioTracks.ts'
 import { DEFAULT_CONFIG_DRAFT, type ConfigDraft } from '../core/configFields.ts'
 import { readRunLog } from '../core/csvLog.ts'
 import type { VideoReader } from '../core/library/videoTags.ts'
 import type { MetadataWriter } from '../core/metadata/metadataWriter.ts'
 import { loadJsonFixture } from '../core/metadata/fixtures/fixtures.ts'
+import { fakeAudioEdit } from '../core/testing/audioFakes.ts'
 import { fakeMetadataEnvironment, fakeMetadataWriter } from '../core/testing/metadataFakes.ts'
 import { fakeTmdbCache, fakeTmdbClient } from '../core/testing/tmdbFakes.ts'
 import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
@@ -479,6 +480,26 @@ describe('closePlan', () => {
     const apply = collector<ApplyEvent>()
     await runPlan(target, 'inbox', [], apply.emit)
     expect(apply.events.at(-1)?.type).toBe('done')
+  })
+
+  test('leaves the log of an earlier run alone when a clock put back gives the plan the same id', async () => {
+    setSystemTime(new Date(2026, 9, 25, 2, 30))
+    try {
+      const runLog = await applyDoneLog(await session())
+      await writeFile(join(dir, 'inbox', MOVIES[0]!), '')
+      // a program started again in the hour the clock repeats
+      const target = newSession()
+      await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+      expect(await target.closePlan('inbox')).toBe('saved')
+
+      expect((await readRunLog(runLog)).map((row) => row.status)).toEqual(['Moved', 'Moved', 'Moved'])
+      const planLog = (await logFiles()).filter((name) => name.endsWith('-apply.csv') && name !== basename(runLog))
+      expect(planLog).toEqual(['plex-organizer-20261025-023001-apply.csv'])
+      expect((await readRunLog(join(dir, 'logs', planLog[0]!))).map((row) => row.runId)).toEqual(['20261025-023001'])
+    } finally {
+      setSystemTime()
+    }
   })
 
   test('whenIdle resolves only after the log is written', async () => {
@@ -1779,10 +1800,7 @@ describe('applyAudio', () => {
   const MOVIE = () => join(dir, 'Movies', 'Heat (1995)', 'Heat (1995).mkv')
   const MP4 = () => join(dir, 'Movies', 'Alien (1979)', 'Alien (1979).mp4')
   const EPISODE = () => join(dir, 'TV Shows', 'Show (2020)', 'Season 01', 'Show (2020) - S01E02 - Pilot.mkv')
-  const track = (id: number, language: string): AudioTrack => ({
-    id, number: id + 1, language, codec: 'DTS', channels: 6, name: '', isDefault: id === 1, isCommentary: false, isDescribed: false, isEnabled: true,
-  })
-  const removal = (video: string): AudioEdit => ({ video, tracks: [track(1, 'cze'), track(2, 'ger')], mainId: null, removedIds: [2] })
+  const removal = (video: string) => fakeAudioEdit(video, { mainId: null, removedIds: [2] })
   const nothing = () => undefined
 
   async function audioSession() {
@@ -1913,9 +1931,7 @@ describe('library video reads', () => {
     // lets the read get past the config load
     await setTimeout(50)
 
-    const track: AudioTrack = { id: 1, number: 2, language: 'cze', codec: 'AAC', channels: 2, name: '', isDefault: true, isCommentary: false, isDescribed: false, isEnabled: true }
-    const tracks = [track, { ...track, id: 2, number: 3, isDefault: false }]
-    const { id } = await target.applyAudio({ tab: 'movies', edits: [{ video: movie(), tracks, mainId: 2, removedIds: [] }] })
+    const { id } = await target.applyAudio({ tab: 'movies', edits: [fakeAudioEdit(movie())] })
     target.pauseRun(id)
 
     await expect(target.videoTags(movie().toUpperCase())).rejects.toMatchObject({ code: 'busy' })
@@ -1975,23 +1991,23 @@ describe('queue', () => {
   const matrix = () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json'))
   const nothing = () => undefined
 
-  function audio(name: string): AudioApplyRequest {
-    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
-    const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
-    return { tab: 'movies', edits: [{ video: library(name), tracks, mainId: 2, removedIds: [] }] }
-  }
+  const audio = (name: string): AudioApplyRequest => ({ tab: 'movies', edits: [fakeAudioEdit(library(name))] })
 
   /** Two library movies whose audio can change, three inbox movies and one unrecognized video; `edited` names the changed videos. */
-  async function queueSession(options: { client?: Partial<TmdbClient>; beforeWriter?: () => void } = {}) {
+  async function queueSession(options: { client?: Partial<TmdbClient>; config?: Partial<ConfigDraft>; beforeWriter?: () => void } = {}) {
     for (const path of [library(SOLARIS), library(RAN), review()]) {
       await mkdir(dirname(path), { recursive: true })
       await writeFile(path, '')
     }
-    await saveConfigDraft(configPath(), draft({ unmatchedPath: join(dir, 'Review') }))
+    await saveConfigDraft(configPath(), draft({ unmatchedPath: join(dir, 'Review'), ...options.config }))
     const edited: string[] = []
     const target = new GuiSession({
       configPath: configPath(),
-      planOptions: { client: fakeTmdbClient({ getMovieDetails: async () => matrix(), ...options.client }), cache: fakeTmdbCache() },
+      planOptions: {
+        client: fakeTmdbClient({ getMovieDetails: async () => matrix(), ...options.client }),
+        cache: fakeTmdbCache(),
+        metadataEnvironment: fakeMetadataEnvironment(),
+      },
       createWriter: () => {
         options.beforeWriter?.()
         return fakeMetadataWriter({
@@ -2158,6 +2174,7 @@ describe('queue', () => {
     await target.whenIdle()
 
     expect(target.status().waiting).toMatchObject([{ id: broken.id, state: { kind: 'failed', reason: 'chýba program' } }])
+    expect(warned.mock.calls[0]?.[1]).toEqual({ id: broken.id, work: `Zmeniť zvukové stopy, ${library(SOLARIS)}` })
     expect(edited).toEqual([RAN])
     warned.mockRestore()
   })
@@ -2172,6 +2189,7 @@ describe('queue', () => {
     await target.whenIdle()
 
     expect(edited).toEqual([SOLARIS])
+    expect(() => target.followRun(id, nothing)).toThrow(expect.objectContaining({ code: 'removed' }))
     expect(() => target.removeWaiting(id)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
   })
 
@@ -2212,6 +2230,87 @@ describe('queue', () => {
 
     expect(edited).toEqual([SOLARIS, RAN])
     expect(await exists(review())).toBe(true)
+  })
+
+  test('quitting while a run is being checked leaves its video in place', async () => {
+    const { target, id, answer } = await checkedAssign()
+
+    await target.requestQuit()
+    answer()
+    await setTimeout(30)
+
+    expect(await exists(review())).toBe(true)
+    expect(target.status()).toMatchObject({ activeRun: null, waiting: [], quitting: true })
+    expect(() => target.followRun(id, nothing)).toThrow(expect.objectContaining({ code: 'removed' }))
+  })
+
+  test('two waiting runs start one by one, the older first', async () => {
+    const { target, edited } = await queueSession()
+    await target.buildInboxPlan({ refresh: false }, nothing)
+    const held = target.apply({ slot: 'inbox', planId: target.planItems('inbox').planId, excludedKeys: [] })
+    target.pauseRun(held.id)
+    await target.applyAudio(audio(SOLARIS))
+    await target.applyAudio(audio(RAN))
+
+    target.resumeRun(held.id)
+    await target.whenIdle()
+
+    expect(edited).toEqual([SOLARIS, RAN])
+  })
+
+  test('a waiting plan that is partly out of date runs the rest and skips the videos that are gone', async () => {
+    const { target } = await queueSession()
+    await target.buildInboxPlan({ refresh: false }, nothing)
+    const held = await pausedAudio(target)
+    const waiting = target.apply({ slot: 'inbox', planId: target.planItems('inbox').planId, excludedKeys: [] })
+    await rm(join(dir, 'inbox', MOVIES[1]!))
+
+    target.resumeRun(held)
+    const apply = collector<ApplyEvent>()
+    await follow(target, waiting, asApply(apply.emit))
+
+    expect(applyRowsOf(apply.events).map(({ row }) => [basename(row.source), row.status])).toEqual([
+      [MOVIES[0]!, 'Moved'],
+      [MOVIES[1]!, 'Conflict'],
+      [MOVIES[2]!, 'Moved'],
+    ])
+  })
+
+  test('a library plan waits for its turn and then writes', async () => {
+    const { target } = await queueSession({ config: { writeNfo: true }, client: { searchMovie: async () => [{ id: 603, title: 'Ran', releaseYear: 1985 }] } })
+    const outputs = { nfo: true, artwork: true, tags: true }
+    await target.buildLibraryPlan({ tab: 'movies', videos: [library(RAN)], overwrite: 'all', refresh: false, outputs }, nothing)
+    const { planId, place } = target.planItems('library')
+    expect(place).toEqual({ slot: 'library', tab: 'movies', overwrite: 'all' })
+    const held = await pausedAudio(target)
+    const waiting = target.apply({ slot: 'library', planId, excludedKeys: [] })
+    expect(target.status().waiting).toEqual([
+      { id: waiting.id, state: { kind: 'waiting' }, what: { kind: 'library', tab: 'movies', overwrite: 'all', videos: 1, excludedKeys: [] } },
+    ])
+
+    target.resumeRun(held)
+    const apply = collector<ApplyEvent>()
+    await follow(target, waiting, asApply(apply.emit))
+
+    expect(applyRowsOf(apply.events).filter(({ row }) => row.action === 'WriteNfo').map(({ row }) => row.status)).toEqual(['Written'])
+    expect(apply.events.at(-1)).toMatchObject({ type: 'done', cancelled: false })
+  })
+
+  test('does not assign a video when TMDb says something else than in the preview, though it would move to the same place', async () => {
+    const warned = spyOn(console, 'warn').mockImplementation(nothing)
+    let overview = 'Prvý popis'
+    const { target } = await queueSession({ config: { writeNfo: true }, client: { getMovieDetails: async () => ({ ...matrix(), overview }) } })
+    const held = await pausedAudio(target)
+    const { id } = target.applyAssign(await previewMatrix(target))
+    overview = 'Druhý popis'
+
+    target.resumeRun(held)
+    await target.whenIdle()
+
+    const reason = 'Priradenie by teraz dopadlo inak než v náhľade, pozri si ho znova.'
+    expect(target.status().waiting).toMatchObject([{ id, state: { kind: 'failed', reason } }])
+    expect(await exists(review())).toBe(true)
+    warned.mockRestore()
   })
 
   test('a preview of an assigned video and the check of a waiting one do not disturb each other', async () => {
