@@ -158,11 +158,16 @@ export function remuxOutputPath(videoPath: string): string {
   return join(dirname(videoPath), `${start}.${hash}${REMUX_SUFFIX}`)
 }
 
-export function remuxArgs(videoPath: string, outputPath: string, media: SegmentIdentity): string[] {
-  return ['-o', outputPath, ...segmentArgs(media), videoPath]
+export function remuxArgs(videoPath: string, outputPath: string, media: SegmentIdentity & Pick<MediaInfo, 'legacyLanguages'>): string[] {
+  return ['-o', outputPath, ...segmentArgs(media), ...languageArgs(media.legacyLanguages), videoPath]
 }
 
 type SegmentIdentity = Pick<MediaInfo, 'segmentUid' | 'previousSegmentUid' | 'nextSegmentUid'>
+
+// mkvmerge copies only the newer code, which would leave these tracks without a language
+function languageArgs(languages: MediaInfo['legacyLanguages']): string[] {
+  return languages.flatMap(({ trackId, language }) => ['--language', `${trackId}:${language}`])
+}
 
 // mkvmerge gives its output a new identifier and drops the links unless it is told them
 function segmentArgs({ segmentUid, previousSegmentUid, nextSegmentUid }: SegmentIdentity): string[] {
@@ -276,10 +281,7 @@ export async function removeAudioTracks(
       '--track-enabled-flag',
       `${id}:${isEnabled ? 'yes' : 'no'}`,
     ]),
-    // mkvmerge copies only the newer code, which would leave these tracks without a language
-    ...files.media.legacyLanguages
-      .filter(({ trackId }) => !tracks.removedIds.includes(trackId))
-      .flatMap(({ trackId, language }) => ['--language', `${trackId}:${language}`]),
+    ...languageArgs(files.media.legacyLanguages.filter(({ trackId }) => !tracks.removedIds.includes(trackId))),
     files.videoPath,
   ]
   return mkvMergeOutcome(await runProcess(paths.mkvmerge, args, progressReader(onPercent)))

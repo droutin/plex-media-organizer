@@ -241,8 +241,9 @@ describe('texts', () => {
   })
 
   test.each<[string, VideoAudio, string]>([
-    ['a movie', BLADE_RUNNER, 'sa zmaže stopa Nemčina, DTS 5.1. Hlavná bude čeština. Ostatné stopy, titulky a tagy ostanú.'],
-    ['a show', times(2, 'e', [EN, CS, DE]), 'The Bear: prepíšu sa 2 videá bez stopy Nemčina, DTS 5.1. Hlavná bude čeština.'],
+    ['a movie', BLADE_RUNNER, 'sa zmaže stopa Nemčina, DTS 5.1. Hlavná bude čeština, AAC 2.0. Ostatné stopy, titulky a tagy ostanú.'],
+    ['a show', times(2, 'e', [EN, CS, DE]), 'The Bear: prepíšu sa 2 videá bez stopy Nemčina, DTS 5.1. Hlavná bude čeština, AAC 2.0.'],
+    ['a show where one episode has no Czech', [...times(2, 'e', [EN, CS, DE]), video('f.mkv', [EN, DE])], 'bez stopy Nemčina, DTS 5.1. Hlavná bude čeština, AAC 2.0, v 2 videách.'],
   ])('the question names the new main track of %s', (_case, videos, text) => {
     const draft = remove(videos, choose(videos, EMPTY_DRAFT, 'Čeština'), 'Nemčina')
     expect(removalConfirm(ready(videos), draft, 'The Bear')?.text).toEndWith(text)

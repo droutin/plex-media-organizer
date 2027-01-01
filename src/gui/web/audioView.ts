@@ -190,7 +190,7 @@ export function removalConfirm({ videos, unreadable }: ReadyAudio, draft: AudioD
   const isOne = removed.length === 1
   const labels = removed.map((group) => group.label).join('; ')
   const what = isOne ? 'stopu' : trackCountLabel(removed.length)
-  const newMain = main === null ? '' : `Hlavná bude ${lowerFirst(languageOf(main))}.`
+  const newMain = main === null ? '' : `Hlavná bude ${lowerFirst(main.label)}${mainInVideos(main, videos.length)}.`
   const [only] = videos
   if (only !== undefined && videos.length === 1) {
     const deleted = isOne ? `zmaže stopa ${labels}` : `zmažú stopy: ${labels}`
@@ -347,6 +347,12 @@ function removedText(removed: ReadonlyArray<TrackGroup<AudioEdit>>): string {
 /** For two tracks and more. */
 export function trackCountLabel(count: number): string {
   return `${count} ${isFew(count) ? 'stopy' : 'stôp'}`
+}
+
+/** Empty when every video gets the main track. */
+function mainInVideos(main: TrackGroup<PanelVideo>, total: number): string {
+  const count = videosOf(editablePlaces(main))
+  return count === total ? '' : `, v ${videosLocative(count)}`
 }
 
 function videosLocative(count: number): string {

@@ -246,6 +246,16 @@ describe.skipIf(!canRun)('metadata writer on real media files', () => {
     }
   }, REAL_MEDIA_TIMEOUT_MS)
 
+  test('remux keeps the language of a track that only the older code names', async () => {
+    const video = await copyFixture('clip.mkv')
+    await runProcess(tools.mkvpropedit, [video, '--disable-language-ietf', '--edit', 'track:1', '--set', 'language=cze', '--set', 'language-ietf=und'])
+
+    const outcome = await remuxMatroska(tools, video, ignoreActivity)
+
+    expect(outcome.ok).toBe(true)
+    expect((await identify(tools, video)).tracks[0]?.language).toBe('cs')
+  }, REAL_MEDIA_TIMEOUT_MS)
+
   test('remux keeps the original and removes its output when mkvmerge fails', async () => {
     const video = join(dir, 'not-matroska.mkv')
     await writeFile(video, 'not a matroska file')

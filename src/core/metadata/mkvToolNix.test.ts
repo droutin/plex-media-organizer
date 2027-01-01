@@ -77,7 +77,9 @@ describe('remux arguments', () => {
   })
 
   test('copies every track, attachment and tag into the output', () => {
-    expect(remuxArgs('C:\\m.mkv', 'C:\\m.mkv.remux.tmp', { segmentUid: null, previousSegmentUid: null, nextSegmentUid: null })).toEqual(['-o', 'C:\\m.mkv.remux.tmp', 'C:\\m.mkv'])
+    expect(remuxArgs('C:\\m.mkv', 'C:\\m.mkv.remux.tmp', { segmentUid: null, previousSegmentUid: null, nextSegmentUid: null, legacyLanguages: [{ trackId: 1, language: 'cze' }] })).toEqual([
+      '-o', 'C:\\m.mkv.remux.tmp', '--language', '1:cze', 'C:\\m.mkv',
+    ])
   })
 })
 
