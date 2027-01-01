@@ -49,6 +49,15 @@ describe('revalidatePlanRows', () => {
     expect(revalidatePlanRows([planned], present('C:\Movies\a.mkv'))).toEqual([planned])
   })
 
+  test.each([
+    ['WriteNfo', nfo(true)],
+    ['SaveArtwork', artwork(true)],
+  ] as const)('%s becomes a conflict only when every video it is for is gone', (action, payload) => {
+    const planned = row(action, { payload, videoSources: ['C:\\Movies\\a.mkv', 'C:\\Movies\\b.mkv'] })
+    expect(revalidatePlanRows([planned], present('C:\\Movies\\b.mkv'))).toEqual([planned])
+    expect(revalidatePlanRows([planned], present())[0]).toMatchObject({ status: 'Conflict', reason: CHANGED })
+  })
+
   test('a non-overwriting write with a free destination stays planned', () => {
     const planned = row('WriteNfo', { payload: nfo(false) })
     expect(revalidatePlanRows([planned], present())).toEqual([planned])

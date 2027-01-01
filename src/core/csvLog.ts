@@ -169,9 +169,12 @@ export interface RunJournal {
   record(row: PlanRow): void
 }
 
-/** Writes the header of a run's CSV log; `finishApplyRun` later replaces the file with the complete log. */
+/** Writes the header of a run's CSV log and rejects when the file is there already; `finishApplyRun` later replaces it with the complete log. */
 export async function startRunLog(logsPath: string, fileName: string): Promise<RunJournal> {
-  const path = await saveRunLog(logsPath, fileName, [])
+  ensureDirectory(logsPath)
+  const path = join(logsPath, fileName)
+  // the log is what an undo works from, so another run's log must never be overwritten
+  await writeFile(path, writeCsvLog([]), { encoding: 'utf8', flag: 'wx' })
   return {
     path,
     record(row) {

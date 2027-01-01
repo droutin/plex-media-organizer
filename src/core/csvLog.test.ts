@@ -155,6 +155,15 @@ describe('saveRunLog / readRunLog / listRunLogs', () => {
     expect(await listRunLogs(dir)).toEqual([journal.path])
   })
 
+  test('never starts a run log over the log of another run', async () => {
+    const name = 'plex-organizer-20260101-120000-audio.csv'
+    const path = await saveRunLog(dir, name, [sampleRow])
+
+    await expect(startRunLog(dir, name)).rejects.toMatchObject({ code: 'EEXIST' })
+
+    expect(await readRunLog(path)).toEqual([sampleRow])
+  })
+
   test('writes a log file under logsPath and reads it back', async () => {
     const fullPath = await saveRunLog(dir, 'plex-organizer-20260101-120000-apply.csv', [sampleRow])
     expect(fullPath).toBe(join(dir, 'plex-organizer-20260101-120000-apply.csv'))
