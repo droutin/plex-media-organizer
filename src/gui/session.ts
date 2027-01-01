@@ -1314,17 +1314,16 @@ function assignMoves({ rows }: AssignedPlan): Array<Pick<PlanRow, 'source' | 'de
 
 /** All a plan would do, without what differs every time it is built. */
 function plannedSteps(plan: AssignedPlan): Array<Partial<PlanRow>> {
-  return plan.rows.map((row) => (isShowFile(row, plan) ? showFileStep(row) : { ...row, runId: '', timestamp: '' }))
+  return plan.rows.map((row) => (isFolderFile(row, plan) ? folderFileStep(row) : { ...row, runId: '', timestamp: '' }))
 }
 
-/** Whether the file belongs to the whole show or season of an assigned episode; the episode's own files carry the name of its video. */
-function isShowFile({ destination }: PlanRow, { rows: [video] }: AssignedPlan): boolean {
-  if (video?.episode === undefined) return false
-  return !basename(destination).startsWith(basename(video.destination, extname(video.destination)))
+/** Whether the file belongs to the whole show, season or movie folder; the files of the assigned video alone carry its name. */
+function isFolderFile({ destination }: PlanRow, { rows: [video] }: AssignedPlan): boolean {
+  return video !== undefined && !basename(destination).startsWith(basename(video.destination, extname(video.destination)))
 }
 
-/** An earlier run of another episode may have written the file, which changes only whether it is written again. */
-function showFileStep({ action, destination, payload }: PlanRow): Partial<PlanRow> {
+/** An earlier run of another episode or version may have written the file, which changes only whether it is written again. */
+function folderFileStep({ action, destination, payload }: PlanRow): Partial<PlanRow> {
   switch (payload?.kind) {
     case 'nfo':
       return { action, destination, payload: { ...payload, overwrite: 'no' } }

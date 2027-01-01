@@ -2314,7 +2314,10 @@ describe('queue', () => {
     warned.mockRestore()
   })
 
-  test('two episodes of a show that is not in the library yet are assigned one after the other', async () => {
+  test.each([
+    ['episodes of a show', 'pulp_cz_final.mkv', (episode: number) => ({ kind: 'episode', tmdbId: 1399, season: 1, episode, query: 'thrones' }) as const],
+    ['versions of a movie', 'pulp 2160p.mkv', () => ({ kind: 'movie', tmdbId: 603 }) as const],
+  ])('two %s that is not in the library yet are assigned one after the other', async (_case, name, media) => {
     const { target } = await queueSession({
       config: { writeNfo: true, downloadArtwork: true },
       client: {
@@ -2333,23 +2336,24 @@ describe('queue', () => {
         },
       },
     })
-    const second = join(dir, 'Review', 'second.mkv')
+    const [first, second] = [join(dir, 'Review', name), join(dir, 'Review', 'second 1080p.mkv')]
+    await writeFile(first, '')
     await writeFile(second, '')
     await target.scanLibrary('unmatched')
     const assign = async (video: string, episode: number) => {
-      const preview = await target.previewAssign({ video, media: { kind: 'episode', tmdbId: 1399, season: 1, episode, query: 'thrones' } })
+      const preview = await target.previewAssign({ video, media: media(episode) })
       if (preview.kind !== 'ready') throw new Error(`expected a ready preview, got ${preview.kind}`)
       target.applyAssign(preview.previewId)
     }
     const held = await pausedAudio(target)
-    await assign(review(), 1)
+    await assign(first, 1)
     await assign(second, 2)
 
     target.resumeRun(held)
     await target.whenIdle()
 
     expect(target.status().waiting).toEqual([])
-    expect([await exists(review()), await exists(second)]).toEqual([false, false])
+    expect([await exists(first), await exists(second)]).toEqual([false, false])
   })
 
   test('a preview of an assigned video and the check of a waiting one do not disturb each other', async () => {
