@@ -10,11 +10,14 @@ import { PageHeader } from '../components/PageHeader.tsx'
 import { PlanConfirmBody } from '../components/PlanConfirmBody.tsx'
 import { PlanTable } from '../components/PlanTable.tsx'
 import { PlanToolbar } from '../components/PlanToolbar.tsx'
+import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
+import { isPlaceLocked } from '../flow.ts'
 import { defaultExpanded, filtersOf, groupsOf, planTable, type PlanFilter, type PlanTableRow } from '../planView.ts'
-import { isItemExcluded, outOfLabel, runStatus, runSubtitle, unselectedKeys } from '../runText.ts'
+import { isItemExcluded, outOfLabel, QUEUE_NOTE, runStatus, runSubtitle, unselectedKeys } from '../runText.ts'
 import { visibleColumns } from '../runView.ts'
 import { usePlanConfirmation } from '../usePlanConfirmation.ts'
-import type { ApplyStart, RunControls } from '../useRun.ts'
+import type { RunControls } from '../useRun.ts'
+import type { ShownRun } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { PlanDetailTabs } from './PlanDetailTabs.tsx'
 import { PlanSummaryPanel } from './PlanSummaryPanel.tsx'
@@ -55,9 +58,10 @@ export interface PlanRunViewProps {
   viewState: PlanViewState
   onViewStateChange: (change: Partial<PlanViewState>) => void
   /** The run on the screen, or null while the plan is. */
-  run: ApplyStart | null
+  run: ShownRun | null
   /** What `run` has come to. */
   controls: RunControls
+  queue: PlaceQueue
   confirm: {
     /** The button that asks and the one that confirms. */
     label: (counts: VideoCounts) => string
@@ -65,21 +69,22 @@ export interface PlanRunViewProps {
     overwrites: boolean
     removesEmptyFolders: boolean
   }
-  /** The button beside the confirming one. */
+  /** The button beside the confirming one; it changes the plan, so it waits until nothing else goes on. */
   extraAction: { label: string; icon?: LucideIcon; onClick: () => void }
   onApply: (excludedKeys: string[]) => void
   onRefreshPlan: (() => void) | null
-  /** Opens the undo dialog of the run that wrote this log; null while another run goes on. */
-  onUndo: ((logPath: string) => void) | null
+  /** Opens the undo dialog of the run that wrote this log. */
+  onUndo: (logPath: string) => void
   onRunClosed: () => void
   onError: (error: unknown) => void
 }
 
 /** A plan under review, then the run over it. */
 export function PlanRunView(props: PlanRunViewProps) {
-  const { slot, run, controls, viewState, onViewStateChange, confirm, extraAction, onRefreshPlan, onError } = props
+  const { slot, run, controls, queue, viewState, onViewStateChange, confirm, extraAction, onRefreshPlan, onError } = props
   const { search } = viewState
   const onSearchChange = (next: PlanSearch) => onViewStateChange({ search: next })
+  const isLocked = isPlaceLocked(queue)
   const runState = run === null ? null : controls.state
 
   // A new plan starts right after the run, so from its first event on the run has its own items and selection.
@@ -92,7 +97,7 @@ export function PlanRunView(props: PlanRunViewProps) {
   }, [isRunShown, runState?.items, runState?.excludedKeys, props.selected])
 
   // an open detail belongs to the plan or to the run, never to both
-  const [detail, setDetail] = useState<{ run: ApplyStart | null; openedKey: string | null }>({ run, openedKey: null })
+  const [detail, setDetail] = useState<{ run: ShownRun | null; openedKey: string | null }>({ run, openedKey: null })
   if (detail.run !== run) setDetail({ run, openedKey: null })
   const setOpenedKey = (openedKey: string | null) => setDetail({ run, openedKey })
   const itemKeys = items.map((item) => item.key).join('\n')
@@ -179,10 +184,10 @@ export function PlanRunView(props: PlanRunViewProps) {
         actions={
           runState === null ? (
             <>
-              <Button icon={extraAction.icon} onClick={() => leavePlan(extraAction.onClick)}>
+              <Button icon={extraAction.icon} disabled={isLocked || queue.isBusy} onClick={() => leavePlan(extraAction.onClick)}>
                 {extraAction.label}
               </Button>
-              <Button kind="primary" icon={Check} disabled={!canStart} onClick={() => setConfirming(true)}>
+              <Button kind="primary" icon={Check} disabled={!canStart || isLocked} onClick={() => setConfirming(true)}>
                 {confirm.label(counts)}
               </Button>
             </>
@@ -192,6 +197,11 @@ export function PlanRunView(props: PlanRunViewProps) {
       <div className="inbox-body">
         <div className="inbox-main">
           <div className="inbox-table">
+            {runState === null && (
+              <div className="library-notices">
+                <QueueNotices {...queue} />
+              </div>
+            )}
             {items.length > 0 ? (
               <>
                 <PlanToolbar
@@ -208,7 +218,7 @@ export function PlanRunView(props: PlanRunViewProps) {
                   onToggleExpanded={toggleExpanded}
                   selected={selected}
                   onSelectedChange={props.onSelectedChange}
-                  selectionLocked={runState !== null}
+                  selectionLocked={runState !== null || isLocked}
                   activeId={opened?.key ?? null}
                   opensDetails={opensDetails}
                   onOpen={openRow}
@@ -227,8 +237,8 @@ export function PlanRunView(props: PlanRunViewProps) {
                 item={opened}
                 isLeftOut={canExclude(opened) && !selected.has(opened.key)}
                 excludedKeys={unselectedKeys(items, selected)}
-                onToggleLeftOut={runState === null ? () => toggleLeftOut(opened.key) : null}
-                onRefreshPlan={runState === null && onRefreshPlan !== null ? () => leavePlan(onRefreshPlan) : null}
+                onToggleLeftOut={runState === null && !isLocked ? () => toggleLeftOut(opened.key) : null}
+                onRefreshPlan={runState === null && !queue.isBusy && onRefreshPlan !== null ? () => leavePlan(onRefreshPlan) : null}
                 onClose={closeDetail}
                 onError={onError}
               />
@@ -253,7 +263,7 @@ export function PlanRunView(props: PlanRunViewProps) {
           </div>
         )}
       </div>
-      {confirming && run === null && (
+      {confirming && run === null && !isLocked && (
         <ConfirmModal
           title={confirm.title(counts)}
           confirmLabel={confirm.label(counts)}
@@ -269,6 +279,7 @@ export function PlanRunView(props: PlanRunViewProps) {
             overwrites={confirm.overwrites}
             removesEmptyFolders={confirm.removesEmptyFolders}
           />
+          {queue.isBusy && <p className="muted">{QUEUE_NOTE}</p>}
         </ConfirmModal>
       )}
     </div>

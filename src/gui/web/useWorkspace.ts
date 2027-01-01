@@ -1,10 +1,43 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../../core/errors.ts'
 import { isVideoItem } from '../../core/planSummary.ts'
 import type { LibraryScanResult, UnmatchedNode } from '../../core/library/libraryTypes.ts'
-import { closePlan, fetchPlanItems, getStatus, isRunActive, joinPlanning, scanLibrary, startInboxPlan, startLibraryPlan } from './api.ts'
+import type { AudioEdit } from '../../core/audioTracks.ts'
+import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, StartedRun, WaitingRun } from '../protocol.ts'
+import {
+  closePlan,
+  fetchPlanItems,
+  getStatus,
+  isRunActive,
+  joinPlanning,
+  removeWaitingRun,
+  scanLibrary,
+  startApply as requestApply,
+  startAssign as requestAssign,
+  startAudio as requestAudio,
+  startInboxPlan,
+  startLibraryPlan,
+  startUndo as requestUndo,
+} from './api.ts'
 import { hasApiCode } from './apiError.ts'
-import { LIBRARY_TABS, refreshDecision, startDecision, TABS, type FollowedRun, type StartDecision, type Tab, type TabStatus } from './flow.ts'
+import {
+  inboxStep,
+  isPending,
+  joinDecision,
+  LIBRARY_TABS,
+  openedPlace,
+  placeKeyOf,
+  placeOfWaiting,
+  refreshDecision,
+  TABS,
+  type FollowedRun,
+  type JoinedRun,
+  type PlaceKey,
+  type QueueStatus,
+  type RunPlace,
+  type Tab,
+  type TabStatus,
+} from './flow.ts'
 import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
 import type { LibraryViewMode } from './components/ViewSwitch.tsx'
 import { moviesView, showsView } from './libraryView.ts'
@@ -14,15 +47,14 @@ import {
   libraryPlanOf,
   planStateAfter,
   PLANNING_STARTED,
+  selectionWithout,
   type InboxState,
   type LibraryPlan,
   type LibraryPlanChange,
   type PlanState,
 } from './planState.ts'
+import { serialRead } from './serialRead.ts'
 import type { PlanSelection } from './tree.ts'
-import type { AudioEdit } from '../../core/audioTracks.ts'
-import type { ApplyStart, AssignStart, AudioStart, UndoStart } from './useRun.ts'
-import type { ActiveRun, LibraryPlanRequest, PlanEvent, PlanOutputs, PreparedSlot } from '../protocol.ts'
 
 export type ScanState<View> =
   | { kind: 'scanning' }
@@ -38,12 +70,28 @@ export interface LibraryPlanState {
 
 type ApplyTab = 'inbox' | LibraryPlanState['tab']
 
-/** The apply run each tab shows, kept until the user closes its result or it is undone. */
-type ApplyRuns = Record<ApplyTab, ApplyStart | null> & { unmatched: AssignStart | null }
+/** A run a page follows, kept until the user closes its result. */
+export interface ShownRun {
+  id: string
+}
 
-type RunStart = ApplyStart | AssignStart | AudioStart | UndoStart
+/** The run that puts an unrecognised video in the library of `tab`; `source` is null until the page knows the video. */
+export type ShownAssign = ShownRun & Omit<Extract<RunPlace, { kind: 'assign' }>, 'kind'>
+
+/** The run that changes audio tracks of `videos` in the library of `tab`; empty until the page knows them. */
+export type ShownAudio = ShownRun & Omit<Extract<RunPlace, { kind: 'audio' }>, 'kind'>
+
+/** The apply run each tab shows, also gone once it is undone. */
+type ApplyRuns = Record<ApplyTab, ShownRun | null> & { unmatched: ShownAssign | null }
 
 export type Workspace = ReturnType<typeof useWorkspace>
+
+type LibraryPlanning = Extract<ActiveRun, { kind: 'planning'; slot: 'library' }>
+
+const PLACE_KEYS: readonly PlaceKey[] = [...TABS, 'audio', 'undo']
+const NO_QUEUE: QueueStatus = { activeRun: null, waiting: [] }
+// a starting guess, not measured
+const SYNC_INTERVAL_MS = 1000
 
 const unmatchedView = (nodes: UnmatchedNode[]) => nodes
 const loadMovies = () => scanLibrary('movies')
@@ -51,7 +99,7 @@ const loadShows = () => scanLibrary('shows')
 const loadUnmatched = () => scanLibrary('unmatched')
 
 /** The source folder's plan, the three library scans and the library plan, with the actions that move them. */
-export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: NonNullable<StartDecision['open']>) => void) {
+export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: NonNullable<ReturnType<typeof openedPlace>>) => void) {
   const [inbox, setInbox] = useState<InboxState>(PLANNING_STARTED)
   // kept apart from the plan, so it survives the making of the next one
   const [inboxSelection, setInboxSelection] = useState<PlanSelection>({ items: [], selected: new Set() })
@@ -64,17 +112,33 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   const unmatched = useScan(loadUnmatched, unmatchedView)
   const [applyRuns, setApplyRuns] = useState<ApplyRuns>({ inbox: null, movies: null, shows: null, unmatched: null })
   // apart from applyRuns, as it never takes the place of the titles
-  const [audioRun, setAudioRun] = useState<AudioStart | null>(null)
+  const [audioRun, setAudioRun] = useState<ShownAudio | null>(null)
   // kept here, not on the process page, so leaving that page does not lose the run
-  const [undoRun, setUndoRun] = useState<UndoStart | null>(null)
-  // an apply run stays on the screen after its end, until the user closes the result
-  const [endedRuns, setEndedRuns] = useState<ReadonlySet<RunStart>>(new Set())
+  const [undoRun, setUndoRun] = useState<ShownRun | null>(null)
+  // an apply run stays on the screen after its end, until the user closes the result; a `lost` one may still go on
+  const [endings, setEndings] = useState<ReadonlyMap<string, 'ended' | 'lost'>>(new Map())
   // counts the ends of runs, so a list of runs knows when to load again
   const [runEnds, setRunEnds] = useState(0)
-  const isGoing = (run: RunStart | null) => run !== null && !endedRuns.has(run)
-  const isRunning = [...Object.values(applyRuns), audioRun, undoRun].some(isGoing)
-  const latest = useRef({ inbox, libraryPlan, applyRuns, audioRun, undoRun, onOpen, endedRuns, isRunning })
-  latest.current = { inbox, libraryPlan, applyRuns, audioRun, undoRun, onOpen, endedRuns, isRunning }
+  const [queue, setQueue] = useState(NO_QUEUE)
+  // places whose start button was pressed and whose run no status has told about yet
+  const [starting, setStarting] = useState<ReadonlySet<PlaceKey>>(new Set())
+  const [isOpen, setIsOpen] = useState(false)
+  const [isSyncFailed, setIsSyncFailed] = useState(false)
+  const isGoing = (run: ShownRun | null) => run !== null && endings.get(run.id) !== 'ended'
+  const { activeRun, waiting } = queue
+  const isActiveRunWriting = activeRun !== null && activeRun.kind !== 'planning' && endings.get(activeRun.id) !== 'ended'
+  const isRunning = isActiveRunWriting || [...Object.values(applyRuns), audioRun, undoRun].some(isGoing)
+  const isWaiting = waiting.some(isPending)
+  const isPlanning = inbox.kind === 'planning' || libraryPlan?.plan.kind === 'planning' || activeRun?.kind === 'planning'
+  const isBusy = isRunning || isPlanning || isWaiting
+  const latest = useRef({ inbox, libraryPlan, applyRuns, audioRun, undoRun, endings, waiting, onOpen })
+  latest.current = { inbox, libraryPlan, applyRuns, audioRun, undoRun, endings, waiting, onOpen }
+  // what `joinDecision` needs to know about runs
+  const expectedRuns = useRef(new Map<string, RunPlace>())
+  const joinedRuns = useRef(new Set<string>())
+  const removedRuns = useRef(new Set<string>())
+  // the source folder changed, but its plan could not be made yet
+  const isInboxPlanOwed = useRef(false)
   // Following a plan again replaces the earlier follower, whose late events are dropped.
   const newestInboxPlan = useRef(0)
   const newestLibraryPlan = useRef(0)
@@ -98,14 +162,16 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
 
   const selectLibrary = useCallback((selected: ReadonlySet<string>) => changeLibraryPlan({ type: 'selected', selected }), [changeLibraryPlan])
 
-  const { start, refreshAfter, requestFailed, runFailed, followActiveRun, planInbox, planLibrary, retryLibraryPlan } = useMemo(() => {
+  const actions = useMemo(() => {
     async function followInboxPlan(connect: Connect<PlanEvent>) {
-      const id = ++newestInboxPlan.current
+      const round = ++newestInboxPlan.current
       const update = (state: InboxState) => {
-        if (id === newestInboxPlan.current) updateInbox(state)
+        if (round === newestInboxPlan.current) updateInbox(state)
       }
-      const end = await followPlan('inbox', connect, update)
+      const end = await followPlan(connect, update, markJoined)
       if (end.kind === 'lost') update({ kind: 'error', message: end.error.message })
+      // the plan may have held up a run
+      requestSync()
     }
 
     function showInbox(state: InboxState) {
@@ -113,58 +179,81 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       updateInbox(state)
     }
 
-    async function planOrJoin(refresh: boolean, isRetry: boolean): Promise<void> {
+    const showInboxError = (error: unknown) => showInbox({ kind: 'error', message: errorMessage(error) })
+
+    async function planOrWait(refresh: boolean, isRetry: boolean): Promise<void> {
       try {
         await followInboxPlan((onEvent) => startInboxPlan(refresh, onEvent))
       } catch (error) {
         if (!hasApiCode(error, 'busy')) throw error
-        if (await joinActiveRun()) return
+        const status = await sync()
+        if (status.activeRun?.kind === 'planning' && status.activeRun.slot === 'inbox') joinInboxPlan(status.activeRun.id)
+        else if (inboxStep(status).kind !== 'plan') waitWithInbox()
         // the operation in the way has ended meanwhile
-        if (isRetry) throw error
-        await planOrJoin(refresh, true)
+        else if (isRetry) throw error
+        else await planOrWait(refresh, true)
       }
     }
 
     function planInbox(refresh: boolean) {
       // a plan started now would keep the server from ending
       if (isQuitting.current) return
-      planOrJoin(refresh, false).catch((error: unknown) => showInbox({ kind: 'error', message: errorMessage(error) }))
+      planOrWait(refresh, false).catch(showInboxError)
     }
 
-    function joinInboxPlan() {
-      followInboxPlan(joinPlanning).catch((error: unknown) => {
-        if (hasApiCode(error, 'wrong-state')) planInbox(false)
-        else showInbox({ kind: 'error', message: errorMessage(error) })
+    function joinInboxPlan(id: string) {
+      markJoined(id)
+      followInboxPlan(joinPlanning(id)).catch((error: unknown) => {
+        if (hasApiCode(error, 'wrong-state')) waitWithInbox()
+        else showInboxError(error)
       })
     }
 
-    function planWaitingInbox() {
-      if (latest.current.inbox.kind === 'waiting') planInbox(false)
+    /** The next status says when the plan is made. */
+    function waitWithInbox() {
+      showInbox({ kind: 'waiting' })
+      requestSync()
+    }
+
+    /** Reads the items of the inbox plan again, with the choice a waiting run was confirmed with when there is one. */
+    function reloadInbox(excludedKeys: readonly string[] | null) {
+      const round = ++newestInboxPlan.current
+      fetchPlanItems('inbox').then(
+        ({ planId, items }) => {
+          if (round !== newestInboxPlan.current) return
+          updateInbox({ kind: 'ready', planId, items })
+          if (excludedKeys !== null) setInboxSelection(selectionWithout(excludedKeys, items))
+        },
+        (error: unknown) => {
+          if (round !== newestInboxPlan.current) return
+          if (hasApiCode(error, 'wrong-state')) waitWithInbox()
+          else if (latest.current.inbox.kind === 'ready') onError(error)
+          else showInboxError(error)
+        },
+      )
     }
 
     async function followLibraryPlan(place: Omit<LibraryPlanState, 'plan'>, connect: Connect<PlanEvent>) {
-      const id = ++newestLibraryPlan.current
+      const round = ++newestLibraryPlan.current
       const update = (plan: LibraryPlan | null) => {
-        if (id === newestLibraryPlan.current) setLibraryPlan(plan === null ? null : { ...place, plan })
+        if (round === newestLibraryPlan.current) setLibraryPlan(plan === null ? null : { ...place, plan })
       }
       try {
-        const end = await followPlan('library', connect, (state) => update(libraryPlanOf(state)))
-        if (end.kind === 'lost') {
-          update({ kind: 'lost', message: end.error.message })
-          return
-        }
+        const end = await followPlan(connect, (state) => update(libraryPlanOf(state)), markJoined)
+        if (end.kind === 'lost') update({ kind: 'lost', message: end.error.message })
         if (end.kind === 'failed') onError(end.error)
       } catch (error) {
         update(null)
         throw error
       }
-      planWaitingInbox()
+      requestSync()
     }
 
-    function joinLibraryPlan(place: Omit<LibraryPlanState, 'plan'>) {
-      followLibraryPlan(place, joinPlanning).catch((error: unknown) => {
+    function joinLibraryPlan({ id, tab, overwrite }: LibraryPlanning) {
+      markJoined(id)
+      followLibraryPlan({ tab, overwrite }, joinPlanning(id)).catch((error: unknown) => {
         if (!hasApiCode(error, 'wrong-state')) onError(error)
-        planWaitingInbox()
+        requestSync()
       })
     }
 
@@ -174,110 +263,153 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     }
 
     function retryLibraryPlan() {
-      joinActiveRun().then((isJoined) => {
-        if (isJoined) return
-        setLibraryPlan(null)
-        planWaitingInbox()
+      sync().then(({ activeRun }) => {
+        if (activeRun?.kind === 'planning' && activeRun.slot === 'library') joinLibraryPlan(activeRun)
+        else setLibraryPlan(null)
       }, onError)
     }
 
-    function applyDecision({ inbox: inboxStep, library, assign, audio, open }: StartDecision) {
-      switch (inboxStep) {
-        case 'plan':
-          planInbox(false)
+    /** Puts the plan a waiting run was confirmed with on its page. */
+    function loadWaitingLibrary(waiting: readonly WaitingRun[]) {
+      for (const { what } of waiting.filter(isPending)) {
+        if (what.kind !== 'library') continue
+        const round = ++newestLibraryPlan.current
+        fetchPlanItems('library').then(({ planId, items }) => {
+          if (round !== newestLibraryPlan.current) return
+          setLibraryPlan({ tab: what.tab, overwrite: what.overwrite, plan: { kind: 'ready', planId, ...selectionWithout(what.excludedKeys, items) } })
+        }, (error: unknown) => {
+          // its run has ended meanwhile
+          if (!hasApiCode(error, 'wrong-state')) onError(error)
+        })
+      }
+    }
+
+    function markJoined(id: string) {
+      joinedRuns.current.add(id)
+    }
+
+    function join({ id, place }: JoinedRun) {
+      markJoined(id)
+      switch (place.kind) {
+        case 'inbox':
+          setApplyRuns((runs) => ({ ...runs, inbox: { id } }))
           break
-        case 'joinPlanning':
-          joinInboxPlan()
+        case 'library':
+          setApplyRuns((runs) => ({ ...runs, [place.tab]: { id } }))
           break
-        case 'joinApply':
-          joinApplyRun('inbox')
-          waitWithInbox()
+        case 'assign':
+          setApplyRuns((runs) => ({ ...runs, unmatched: { id, tab: place.tab, source: place.source } }))
           break
-        case 'wait':
-          waitWithInbox()
+        case 'audio':
+          setAudioRun({ id, tab: place.tab, videos: place.videos })
+          break
+        case 'undo':
+          setUndoRun({ id })
           break
       }
-      if (library?.kind === 'planning') joinLibraryPlan({ tab: library.tab, overwrite: library.overwrite })
-      if (library?.kind === 'applying') joinApplyRun(library.tab)
-      if (assign !== null) joinAssignRun(assign.tab)
-      if (audio !== null) joinAudioRun(audio.tab)
-      if (open === 'processes') joinUndo()
     }
 
-    /** Joins the run of `tab`, in place of a result still shown there. */
-    function joinApplyRun(tab: ApplyTab) {
-      const { endedRuns } = latest.current
-      setApplyRuns((runs) => {
-        const run = runs[tab]
-        return { ...runs, [tab]: run === null || endedRuns.has(run) ? { kind: 'join' } : run }
+    /** Shows the queue of a status and joins the runs it tells about; `expected` are the runs known before the status was asked for. */
+    function takeQueue(status: QueueStatus, expected: ReadonlyMap<string, RunPlace>) {
+      const { applyRuns, audioRun, undoRun, endings } = latest.current
+      const places: Record<PlaceKey, ShownRun | null> = { ...applyRuns, audio: audioRun, undo: undoRun }
+      const followed = PLACE_KEYS.filter((key) => {
+        const run = places[key]
+        return run !== null && !endings.has(run.id)
       })
-    }
-
-    function joinAssignRun(tab: AssignStart['tab']) {
-      const { endedRuns } = latest.current
-      setApplyRuns((runs) => {
-        const run = runs.unmatched
-        return { ...runs, unmatched: run === null || endedRuns.has(run) ? { kind: 'join', tab } : run }
+      const decision = joinDecision(status, {
+        expected,
+        joined: joinedRuns.current,
+        removed: removedRuns.current,
+        occupied: new Set(followed),
       })
+      // a run started while the status was on its way stays expected
+      for (const id of expected.keys()) expectedRuns.current.delete(id)
+      for (const [id, place] of decision.expected) expectedRuns.current.set(id, place)
+      const waiting = status.waiting.filter(({ id }) => !removedRuns.current.has(id))
+      const next = { activeRun: status.activeRun, waiting }
+      setQueue((shown) => (JSON.stringify(shown) === JSON.stringify(next) ? shown : next))
+      for (const run of decision.join) join(run)
     }
 
-    function joinAudioRun(tab: AudioStart['tab']) {
-      const { endedRuns } = latest.current
-      setAudioRun((run) => (run === null || endedRuns.has(run) ? { kind: 'join', tab } : run))
-    }
-
-    /** Follows the run or plan of `activeRun` and shows the page it is on. */
-    function show(activeRun: ActiveRun | null) {
-      const decision = startDecision(activeRun)
-      applyDecision(decision)
-      if (decision.open !== null) latest.current.onOpen(decision.open)
-    }
-
-    function waitWithInbox() {
-      // a plan that is already on the screen stays valid
-      if (latest.current.inbox.kind === 'planning') showInbox({ kind: 'waiting' })
-    }
-
-    /** Shows the operation the server is busy with; resolves to false when it is idle. */
-    async function joinActiveRun(): Promise<boolean> {
-      const { activeRun } = await getStatus()
-      if (activeRun === null) return false
-      show(activeRun)
-      return true
-    }
-
-    /** Joins whatever the server does and this tab does not follow yet, without leaving the page. */
-    async function followActiveRun() {
-      const isFollowing = () => processCount(latest.current) !== null
-      if (isFollowing()) return
-      const { activeRun } = await getStatus()
-      // this tab may have started one meanwhile
-      if (activeRun !== null && !isFollowing()) applyDecision(startDecision(activeRun))
-    }
-
-    function start(activeRun: ActiveRun | null) {
-      setLibraryPlan(null)
-      for (const tab of LIBRARY_TABS) rescan[tab]()
-      show(activeRun)
-    }
-
-    /** Loads again what `run` may have changed. */
-    function refreshAfter(run: FollowedRun, end: Parameters<typeof refreshDecision>[1]) {
-      // a lost run may still go on
-      if (end !== 'lost') {
-        markEnded(run)
-        setRunEnds((ends) => ends + 1)
+    const sync = serialRead(async () => {
+      const expected = new Map(expectedRuns.current)
+      try {
+        const { activeRun, waiting } = await getStatus()
+        setIsSyncFailed(false)
+        // a quit empties the queue, which must not look like runs that have begun
+        if (!isQuitting.current) takeStatus({ activeRun, waiting }, expected)
+        return { activeRun, waiting }
+      } catch (error) {
+        setIsSyncFailed(true)
+        throw error
       }
-      if (isQuitting.current) return
+    })
+
+    function takeStatus(status: QueueStatus, expected: ReadonlyMap<string, RunPlace>) {
+      takeQueue(status, expected)
       const { inbox, libraryPlan } = latest.current
-      const decision = refreshDecision(run, end, inbox.kind)
-      for (const tab of decision.rescan) rescan[tab]()
-      switch (decision.inbox) {
+      const { activeRun } = status
+      const plan = activeRun?.kind === 'planning' && !joinedRuns.current.has(activeRun.id) ? activeRun : null
+      if (plan?.slot === 'library' && libraryPlan?.plan.kind !== 'planning') joinLibraryPlan(plan)
+      const isInboxPlanned = inbox.kind === 'planning' || (activeRun?.kind === 'planning' && activeRun.slot === 'inbox')
+      if (isInboxPlanned) {
+        isInboxPlanOwed.current = false
+        if (plan?.slot === 'inbox' && inbox.kind !== 'planning') joinInboxPlan(plan.id)
+      } else if (isInboxPlanOwed.current || inbox.kind === 'waiting') takeInboxStep(status)
+    }
+
+    function takeInboxStep(status: QueueStatus) {
+      isInboxPlanOwed.current = false
+      const step = inboxStep(status)
+      switch (step.kind) {
         case 'plan':
           planInbox(false)
           break
         case 'reload':
-          fetchPlanItems('inbox').then(({ items }) => updateInbox({ kind: 'ready', items }), onError)
+          reloadInbox(step.excludedKeys)
+          break
+        case 'wait':
+          if (latest.current.inbox.kind !== 'waiting') showInbox({ kind: 'waiting' })
+          break
+      }
+    }
+
+    function requestSync() {
+      // the followers of runs and plans say that the server is gone
+      sync().catch((error: unknown) => {
+        if (!hasApiCode(error, 'network')) onError(error)
+      })
+    }
+
+    /** Opens the workspace on what the server does, at the start of the page and after the settings were saved. */
+    function start(status: QueueStatus) {
+      setIsOpen(true)
+      setLibraryPlan(null)
+      for (const tab of LIBRARY_TABS) rescan[tab]()
+      takeQueue(status, new Map())
+      const { activeRun, waiting } = status
+      if (activeRun?.kind === 'planning' && activeRun.slot === 'inbox') joinInboxPlan(activeRun.id)
+      else takeInboxStep(status)
+      if (activeRun?.kind === 'planning' && activeRun.slot === 'library') joinLibraryPlan(activeRun)
+      loadWaitingLibrary(waiting)
+      const place = openedPlace(activeRun)
+      if (place !== null) latest.current.onOpen(place)
+    }
+
+    /** Loads again what the run `id` may have changed. */
+    function refreshAfter(run: FollowedRun, id: string, end: Parameters<typeof refreshDecision>[1]) {
+      setEndings((known) => new Map(known).set(id, end === 'lost' ? 'lost' : 'ended'))
+      if (end !== 'lost') setRunEnds((ends) => ends + 1)
+      if (isQuitting.current) return
+      const decision = refreshDecision(run, end, latest.current.inbox.kind)
+      for (const tab of decision.rescan) rescan[tab]()
+      switch (decision.inbox) {
+        case 'plan':
+          isInboxPlanOwed.current = true
+          break
+        case 'reload':
+          reloadInbox(null)
           break
         case 'keep':
           break
@@ -287,21 +419,17 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
           setLibraryPlan(null)
           break
         case 'reload':
-          if (libraryPlan?.plan.kind === 'ready') reloadLibraryPlan()
+          if (latest.current.libraryPlan?.plan.kind === 'ready') reloadLibraryPlan()
           break
         case 'keep':
           break
       }
-    }
-
-    function markEnded(run: FollowedRun) {
-      const start = followedStart(run, latest.current)
-      if (start !== null) setEndedRuns((ended) => new Set(ended).add(start))
+      requestSync()
     }
 
     function reloadLibraryPlan() {
       fetchPlanItems('library').then(
-        ({ items }) => changeLibraryPlan({ type: 'reloaded', items }),
+        ({ planId, items }) => changeLibraryPlan({ type: 'reloaded', planId, items }),
         (error: unknown) => {
           setLibraryPlan(null)
           onError(hasApiCode(error, 'wrong-state') ? new Error('Plán knižnice sa zrušil, lebo sa súbory zmenili.') : error)
@@ -309,47 +437,105 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
       )
     }
 
-    /** Handles a request the server refused: one that another run blocked shows that run instead. */
-    async function requestFailed(error: unknown) {
+    /** Handles a request the server refused, mostly because of something this tab does not show yet. */
+    function requestFailed(error: unknown) {
+      onError(error)
+      requestSync()
+    }
+
+    /** A failed run used up its plan and may have changed files. */
+    function runFailed(run: FollowedRun, id: string, error: unknown) {
+      onError(error)
+      refreshAfter(run, id, 'failed')
+    }
+
+    /** Puts a run in the queue; resolves to false when the server refused it, else once a status has told where it is. */
+    async function startRun(place: RunPlace, request: () => Promise<StartedRun>): Promise<boolean> {
+      const key = placeKeyOf(place)
+      setStarting((places) => new Set(places).add(key))
       try {
-        if (hasApiCode(error, 'busy') && (await joinActiveRun())) return
-        onError(error)
-      } catch (statusError) {
-        onError(statusError)
+        const { id } = await request()
+        expectedRuns.current.set(id, place)
+        // a status that fails is asked for again until it tells
+        await sync().catch(onError)
+        return true
+      } catch (error) {
+        requestFailed(error)
+        // the plan on the page is not the one the server holds
+        if (!hasApiCode(error, 'busy')) {
+          if (place.kind === 'inbox') reloadInbox(null)
+          if (place.kind === 'library') reloadLibraryPlan()
+        }
+        return false
+      } finally {
+        setStarting((places) => new Set([...places].filter((other) => other !== key)))
       }
-      planWaitingInbox()
     }
 
-    /** Handles a run that did not start or failed; a failed run used up its plan and may have changed files. */
-    function runFailed(run: FollowedRun, error: unknown) {
-      const isBlocked = hasApiCode(error, 'busy')
-      if (isBlocked) void requestFailed(error)
-      else onError(error)
-      refreshAfter(run, isBlocked ? 'busy' : 'failed')
+    function startApply(tab: ApplyTab, excludedKeys: string[]) {
+      const { inbox, libraryPlan } = latest.current
+      const plan = tab === 'inbox' ? inbox : libraryPlan?.plan
+      if (plan?.kind !== 'ready') return
+      const { planId } = plan
+      const place: RunPlace = tab === 'inbox' ? { kind: 'inbox' } : { kind: 'library', tab }
+      void startRun(place, () => requestApply({ slot: place.kind, planId, excludedKeys }))
     }
 
-    function joinUndo() {
-      setUndoRun((run) => run ?? { kind: 'join' })
+    const startAssign = (tab: ShownAssign['tab'], source: string, previewId: string) =>
+      startRun({ kind: 'assign', tab, source }, () => requestAssign(previewId))
+
+    const startAudio = (tab: ShownAudio['tab'], edits: AudioEdit[]) =>
+      startRun({ kind: 'audio', tab, videos: edits.map((edit) => edit.video) }, () => requestAudio({ tab, edits }))
+
+    const startUndo = (logPath: string) => void startRun({ kind: 'undo' }, () => requestUndo(logPath))
+
+    /** Takes a waiting run out of the queue or dismisses a failed one. */
+    async function removeWaiting(id: string) {
+      const entry = latest.current.waiting.find((candidate) => candidate.id === id)
+      if (entry === undefined) return
+      removedRuns.current.add(id)
+      setQueue((shown) => ({ ...shown, waiting: shown.waiting.filter((candidate) => candidate.id !== id) }))
+      try {
+        await removeWaitingRun(id)
+      } catch (error) {
+        removedRuns.current.delete(id)
+        // it has begun meanwhile, so the next status has to join it
+        if (isPending(entry)) expectedRuns.current.set(id, placeOfWaiting(entry))
+        if (!hasApiCode(error, 'wrong-state')) onError(error)
+      }
+      requestSync()
     }
 
-    return { start, refreshAfter, requestFailed, runFailed, followActiveRun, planInbox, planLibrary, retryLibraryPlan }
+    return {
+      start,
+      refreshAfter,
+      requestFailed,
+      runFailed,
+      requestSync,
+      planInbox,
+      planLibrary,
+      retryLibraryPlan,
+      startApply,
+      startAssign,
+      startAudio,
+      startUndo,
+      removeWaiting,
+    }
   }, [rescan, onError, updateInbox, changeLibraryPlan])
 
-  const startAssign = useCallback((tab: AssignStart['tab'], previewId: string) => {
-    setApplyRuns((runs) => ({ ...runs, unmatched: { kind: 'start', previewId, tab } }))
-  }, [])
-
-  const startAudio = useCallback((tab: AudioStart['tab'], edits: AudioEdit[]) => setAudioRun({ kind: 'start', edits, tab }), [])
+  const { requestSync } = actions
+  const needsSync = isOpen && (isBusy || isSyncFailed)
+  useEffect(() => {
+    if (!needsSync) return
+    const timer = setInterval(() => {
+      if (!isQuitting.current) requestSync()
+    }, SYNC_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [needsSync, requestSync])
 
   const closeAudio = useCallback(() => setAudioRun(null), [])
 
-  const startApply = useCallback((tab: ApplyTab, excludedKeys: string[]) => {
-    setApplyRuns((runs) => ({ ...runs, [tab]: { kind: 'start', excludedKeys } }))
-  }, [])
-
   const closeApply = useCallback((tab: Tab) => setApplyRuns((runs) => ({ ...runs, [tab]: null })), [])
-
-  const startUndo = useCallback((logPath: string) => setUndoRun({ kind: 'start', logPath }), [])
 
   const closeUndo = useCallback(() => setUndoRun(null), [])
 
@@ -375,7 +561,15 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
   }, [onError, changeLibraryPlan])
 
   return {
+    ...actions,
     isRunning,
+    isPlanning,
+    isWaiting,
+    isBusy,
+    /** Changes whenever another operation begins or nothing goes on any more. */
+    activeRunId: activeRun?.id ?? null,
+    waiting,
+    starting,
     runEnds,
     inbox,
     inboxSelected: inboxSelection.selected,
@@ -390,26 +584,14 @@ export function useWorkspace(onError: (error: unknown) => void, onOpen: (place: 
     setLibraryViewMode,
     applyRuns,
     rescan,
-    start,
-    planInbox,
-    planLibrary,
-    retryLibraryPlan,
     cancelLibraryPlan,
-    startApply,
-    startAssign,
     closeApply,
     audioRun,
     isAudioGoing: isGoing(audioRun),
-    startAudio,
     closeAudio,
     undoRun,
-    startUndo,
     closeUndo,
     endUndo,
-    followActiveRun,
-    requestFailed,
-    runFailed,
-    refreshAfter,
     setQuitting,
   }
 }
@@ -422,37 +604,31 @@ export function tabsShowing(results: ResultLogs, logPath: string | null): Tab[] 
   return TABS.filter((tab) => results[tab] === logPath)
 }
 
-/** The number at Procesy: the one run or plan in the making, or null. */
-export function processCount({ isRunning, inbox, libraryPlan }: Pick<Workspace, 'isRunning' | 'inbox' | 'libraryPlan'>): number | null {
-  return isRunning || inbox.kind === 'planning' || libraryPlan?.plan.kind === 'planning' ? 1 : null
+/** The number at Procesy: the run or plan that goes on and the runs behind it, or null. */
+export function processCount({ isRunning, isPlanning, waiting }: Pick<Workspace, 'isRunning' | 'isPlanning' | 'waiting'>): number | null {
+  return (isRunning || isPlanning ? 1 : 0) + waiting.filter(isPending).length || null
 }
 
-function followedStart(run: FollowedRun, runs: { applyRuns: ApplyRuns; audioRun: AudioStart | null; undoRun: UndoStart | null }): RunStart | null {
-  switch (run.kind) {
-    case 'inboxApply':
-      return runs.applyRuns.inbox
-    case 'libraryApply':
-      return runs.applyRuns[run.tab]
-    case 'assignApply':
-      return runs.applyRuns.unmatched
-    case 'audioApply':
-      return runs.audioRun
-    case 'undo':
-      return runs.undoRun
-  }
-}
-
-function followPlan(slot: PreparedSlot, connect: Connect<PlanEvent>, update: (state: PlanState) => void): Promise<RunEnd> {
+/** Follows a plan from its making or a join; `onStarted` gets its id. */
+function followPlan(connect: Connect<PlanEvent>, update: (state: PlanState) => void, onStarted: (id: string) => void): Promise<RunEnd> {
   let state: PlanState = PLANNING_STARTED
+  let id: string | null = null
   return followToEnd({
     connect,
-    join: joinPlanning,
-    isActive: () => isRunActive((active) => active.kind === 'planning' && active.slot === slot),
+    // joined again only while it is active, so its id is known
+    join: async (onEvent) => {
+      if (id !== null) await joinPlanning(id)(onEvent)
+    },
+    isActive: async () => id !== null && isRunActive((active) => active.id === id),
     onConnect: () => {
       state = PLANNING_STARTED
       update(state)
     },
     onEvent: (event) => {
+      if (event.type === 'started') {
+        id = event.runId
+        onStarted(id)
+      }
       state = planStateAfter(state, event)
       update(state)
     },

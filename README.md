@@ -220,6 +220,9 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
   rozpracované video, ďalšie nezačne a uloží CSV log. Nezačaté videá ostanú v
   zdrojovom priečinku. Zastavené vrátenie behu dokončí len aktuálny krok. Zrušiť sa dá aj
   príprava plánu.
+- Kým beží jedna operácia, môžeš spustiť ďalšiu. Počká v poradí, program ju pred
+  spustením znova overí a začne ju sám. Čakajúcu operáciu zrušíš na jej stránke
+  alebo v Procesoch. Nastavenia sa dovtedy nedajú uložiť.
 - Beh pokračuje aj po obnovení stránky. Stránka sa k nemu pripojí a ukáže jeho
   priebeh od začiatku, aj keď je pozastavený.
 - V nastaveniach sa dá vymazať celá TMDb cache.
@@ -228,7 +231,8 @@ obrázky na disku a TMDb nevolá. Popri tom pripraví plán pre zdrojový prieč
 - Program beží bez okna terminálu. Vypne sa pár sekúnd po zatvorení poslednej
   karty alebo tlačidlom `Ukončiť`. Ak práve beží operácia, najprv dokončí
   rozpracované video a uloží CSV log, ďalšie video už nezačne. `Ukončiť` sa
-  vtedy najprv opýta. Prípravu plánu zruší bez otázky.
+  vtedy najprv opýta. Prípravu plánu zruší bez otázky. Operácie, ktoré čakajú
+  v poradí, sa po ukončení nezačnú; `Ukončiť` sa opýta aj vtedy.
 - Ak prehliadač kartu iba uspí alebo spadne, beh sa dokončí celý. Program sa
   vypne až po 30 minútach bez pripojenej karty. Pozastavený beh po 30 minútach
   dokončí rozpracované video a skončí.
@@ -300,8 +304,8 @@ titulky, ku ktorým sa nehodí žiadne video.
 
 ## Undo
 
-Stránka `Procesy` ukáže bežiaci a skončené behy z priečinka `logs`, z
-usporiadania, z doplnenia metadát, z priradenia nerozpoznaného videa aj zo zmeny
+Stránka `Procesy` ukáže bežiaci beh, operácie čakajúce v poradí a skončené behy
+z priečinka `logs`, z usporiadania, z doplnenia metadát, z priradenia nerozpoznaného videa aj zo zmeny
 zvukových stôp. Zmena zvukových stôp sa vrátiť nedá.
 `Vrátiť` pri behu otvorí potvrdenie s počtami a zoznamom dotknutých súborov a po
 potvrdení presuny reálne vráti.

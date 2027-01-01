@@ -55,6 +55,7 @@ describe('NDJSON events', () => {
       { type: 'progress', done: 1, total: 2 },
       {
         type: 'plan',
+        planId: 'p1',
         mode: 'Apply',
         items: [
           {
@@ -129,12 +130,12 @@ describe('request schemas', () => {
   })
 
   test('applyRequestSchema rejects a non-array excludedKeys', () => {
-    expect(applyRequestSchema.safeParse({ slot: 'inbox', excludedKeys: 'a.mkv' }).success).toBe(false)
+    expect(applyRequestSchema.safeParse({ slot: 'inbox', planId: 'p1', excludedKeys: 'a.mkv' }).success).toBe(false)
   })
 
   test('applyRequestSchema accepts an empty list for a known slot and rejects an unknown slot', () => {
-    expect(applyRequestSchema.parse({ slot: 'library', excludedKeys: [] })).toEqual({ slot: 'library', excludedKeys: [] })
-    expect(applyRequestSchema.safeParse({ slot: 'trash', excludedKeys: [] }).success).toBe(false)
+    expect(applyRequestSchema.parse({ slot: 'library', planId: 'p1', excludedKeys: [] })).toEqual({ slot: 'library', planId: 'p1', excludedKeys: [] })
+    expect(applyRequestSchema.safeParse({ slot: 'trash', planId: 'p1', excludedKeys: [] }).success).toBe(false)
   })
 
   test('libraryPlanRequestSchema accepts none and all and rejects own', () => {

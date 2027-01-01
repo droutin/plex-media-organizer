@@ -43,17 +43,9 @@ export type AssignAction =
   /** The server may have dropped the preview or got new settings, or the user tries again. */
   | { type: 'refreshed' }
 
-/** What another operation is doing while the video waits for its move. */
-export type AssignBlocker = 'run' | 'planning'
-
 export const MOVE_LABELS: Record<AssignKind, string> = { movie: 'Presunúť do Filmov', episode: 'Presunúť do Seriálov' }
 
 const LIBRARY_PLACES = { movies: 'vo Filmoch', shows: 'v Seriáloch' }
-
-const BLOCKER_TEXTS: Record<AssignBlocker, string> = {
-  run: 'Presunúť sa dá, až keď skončí bežiaca operácia.',
-  planning: 'Presunúť sa dá, až keď sa pripraví plán.',
-}
 
 export function initialAssign(titleGuess: string): AssignState {
   return searchedAgain({
@@ -109,11 +101,7 @@ export function mediaOf({ kind, query, chosen, season, episode }: AssignState): 
 }
 
 /** Whether the video can be moved now; the reason is null when {@link nextStepHint} or an error in the panel says it. */
-export function moveDecision(
-  { preview }: AssignState,
-  blocker: AssignBlocker | null,
-): { kind: 'allowed'; previewId: string } | { kind: 'blocked'; reason: string | null } {
-  if (blocker !== null) return { kind: 'blocked', reason: BLOCKER_TEXTS[blocker] }
+export function moveDecision({ preview }: AssignState): { kind: 'allowed'; previewId: string } | { kind: 'blocked'; reason: string | null } {
   if (preview.kind !== 'answered' || preview.answer.kind !== 'ready') return { kind: 'blocked', reason: null }
   const { previewId, destination, conflicts } = preview.answer
   if (conflicts.includes(destination)) {

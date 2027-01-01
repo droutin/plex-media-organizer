@@ -4,11 +4,12 @@ import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { PlanningProgress } from '../components/PlanningProgress.tsx'
+import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
 import { TAB_LABELS } from '../labels.ts'
 import type { InboxState } from '../planState.ts'
 import { useRuns } from '../RunsProvider.tsx'
 import { emptyPlanText, organizeLabel, planSubtitle } from '../runText.ts'
-import type { ApplyStart } from '../useRun.ts'
+import type { ShownRun } from '../useWorkspace.ts'
 import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
 import { useConfigDraft } from '../useConfigDraft.ts'
 
@@ -17,32 +18,41 @@ export interface InboxScreenProps {
   selected: ReadonlySet<string>
   onSelectedChange: (selected: ReadonlySet<string>) => void
   /** The run on the screen, or null while the plan is. */
-  run: ApplyStart | null
+  run: ShownRun | null
+  queue: PlaceQueue
   onPlan: (refresh: boolean) => void
   onApply: (excludedKeys: string[]) => void
   onRunClosed: () => void
   onError: (error: unknown) => void
-  /** Opens the undo dialog of the run that wrote this log; null while another run goes on. */
-  onUndo: ((logPath: string) => void) | null
+  /** Opens the undo dialog of the run that wrote this log. */
+  onUndo: (logPath: string) => void
 }
 
 const NO_ITEMS: PlanItem[] = []
 
 /** The page of new videos: their plan, then the run over it. */
 export function InboxScreen(props: InboxScreenProps) {
-  const { state, run, onPlan, onError } = props
+  const { state, run, queue, onPlan, onError } = props
   const folders = useConfigDraft(state.kind === 'ready')
   const items = state.kind === 'ready' ? state.items : NO_ITEMS
   const [viewState, changeViewState] = usePlanViewState(run)
 
+  // a run that could not begin stays here whatever became of its plan
+  const notices = (
+    <div className="library-notices">
+      <QueueNotices {...queue} />
+    </div>
+  )
+
   if (run === null) {
     switch (state.kind) {
       case 'planning':
-        return <PlanningProgress title={TAB_LABELS.inbox} subtitle="Pripravujem plán" progress={state.progress} control={state.control} onError={onError} />
+        return <PlanningProgress title={TAB_LABELS.inbox} subtitle="Pripravujem plán" runId={state.runId} progress={state.progress} control={state.control} onError={onError} />
       case 'waiting':
         return (
           <>
             <PageHeader title={TAB_LABELS.inbox} />
+            {notices}
             <p role="status" className="visually-hidden">
               Plán sa pripraví, keď skončí bežiaca operácia.
             </p>
@@ -53,6 +63,7 @@ export function InboxScreen(props: InboxScreenProps) {
         return (
           <>
             <PageHeader title={TAB_LABELS.inbox} subtitle="Plán nie je pripravený" />
+            {notices}
             <p role="status" className="visually-hidden">
               Príprava plánu je zrušená.
             </p>
@@ -72,6 +83,7 @@ export function InboxScreen(props: InboxScreenProps) {
         return (
           <>
             <PageHeader title={TAB_LABELS.inbox} subtitle="Plán nie je pripravený" />
+            {notices}
             <EmptyState
               icon={CircleAlert}
               title="Plán sa nepodarilo pripraviť"
@@ -89,6 +101,7 @@ export function InboxScreen(props: InboxScreenProps) {
           return (
             <>
               <PageHeader title={TAB_LABELS.inbox} subtitle={planSubtitle({ videos: 0, sourcePath: folders?.sourcePath ?? null, leftOut: 0, review: 0 })} />
+              {notices}
               <EmptyState
                 icon={Inbox}
                 title="Žiadne nové videá"
@@ -117,6 +130,7 @@ export function InboxScreen(props: InboxScreenProps) {
       viewState={viewState}
       onViewStateChange={changeViewState}
       run={run}
+      queue={queue}
       confirm={{
         label: (counts) => organizeLabel(counts.taken),
         title: (counts) => `${organizeLabel(counts.taken)}?`,

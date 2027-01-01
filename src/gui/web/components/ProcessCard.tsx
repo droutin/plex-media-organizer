@@ -1,10 +1,10 @@
-import { Pause, Play, Square, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react'
+import { Hourglass, Pause, Play, Square, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react'
 import { useId } from 'react'
-import type { FinishedCard, ProcessIcon, RunningCard } from '../processView.ts'
+import type { FinishedCard, ProcessIcon, RunningCard, WaitingCard } from '../processView.ts'
 import { STATUS_ICONS } from '../screens/RunPanel.tsx'
 import { Button } from './Button.tsx'
 
-export const PROCESS_ICONS: Record<ProcessIcon, LucideIcon> = { ...STATUS_ICONS, interrupted: TriangleAlert, undone: Undo2 }
+export const PROCESS_ICONS: Record<ProcessIcon, LucideIcon> = { ...STATUS_ICONS, waiting: Hourglass, interrupted: TriangleAlert, undone: Undo2 }
 
 /** What the buttons of the running card do. */
 export interface ProcessControls {
@@ -17,7 +17,7 @@ export interface ProcessControls {
 
 export type ProcessCardProps = { isSelected: boolean; onSelect: () => void } & (
   | { card: RunningCard; controls: ProcessControls }
-  | { card: FinishedCard; onUndo: () => void }
+  | { card: FinishedCard; /** An undo was asked for just now. */ isUndoLocked: boolean; onUndo: () => void }
 )
 
 export function ProcessCard(props: ProcessCardProps) {
@@ -76,7 +76,7 @@ export function ProcessCard(props: ProcessCardProps) {
     return (
       // the wrapper carries the tooltip of a disabled button
       <div className="process-actions" title={reason}>
-        <Button icon={Undo2} disabled={reason !== undefined} aria-describedby={reason === undefined ? undefined : reasonId} onClick={props.onUndo}>
+        <Button icon={Undo2} disabled={reason !== undefined || props.isUndoLocked} aria-describedby={reason === undefined ? undefined : reasonId} onClick={props.onUndo}>
           Vrátiť
         </Button>
         {reason !== undefined && (
@@ -87,4 +87,30 @@ export function ProcessCard(props: ProcessCardProps) {
       </div>
     )
   }
+}
+
+/** A run of the queue; it has nothing more to show, so it cannot be selected. */
+export function WaitingProcessCard({ card, onRemove }: { card: WaitingCard; onRemove: () => void }) {
+  const titleId = useId()
+  const buttonId = useId()
+  const Icon = PROCESS_ICONS[card.icon]
+  return (
+    <div className="process-card">
+      <Icon size={20} className={`process-tone-${card.tone}`} />
+      <div>
+        <span className="process-title" id={titleId}>
+          {card.title}
+        </span>
+        <span className="process-meta">
+          <span className={`process-status process-tone-${card.tone}`}>{card.statusText}</span>
+          <span>{card.detail}</span>
+        </span>
+      </div>
+      <div className="process-actions">
+        <Button id={buttonId} icon={X} aria-labelledby={`${buttonId} ${titleId}`} onClick={onRemove}>
+          {card.removeLabel}
+        </Button>
+      </div>
+    </div>
+  )
 }

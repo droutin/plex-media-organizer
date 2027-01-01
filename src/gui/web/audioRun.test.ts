@@ -48,11 +48,11 @@ describe('audioResult', () => {
   })
 })
 
-test('a joined run knows its videos from the first event, a started one at once', () => {
+test('a run from the queue knows its videos at once, one the page only met running from its first event', () => {
   const nothing = initialRunState('apply')
-  expect(editedVideos({ kind: 'start', edits: [FIRST], tab: 'shows' }, nothing)).toEqual([FIRST.video])
-  expect(editedVideos({ kind: 'join', tab: 'shows' }, nothing)).toEqual([])
-  expect(editedVideos({ kind: 'join', tab: 'shows' }, audioRun([FIRST]))).toEqual([FIRST.video])
+  expect(editedVideos({ videos: [FIRST.video] }, nothing)).toEqual([FIRST.video])
+  expect(editedVideos({ videos: [] }, nothing)).toEqual([])
+  expect(editedVideos({ videos: [] }, audioRun([FIRST]))).toEqual([FIRST.video])
 })
 
 test.each([

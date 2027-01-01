@@ -129,26 +129,22 @@ describe('mediaOf', () => {
 
 describe('moveDecision', () => {
   const ready = answered(chosenMovie(), READY)
-  test.each<[string, AssignState, 'run' | 'planning' | null, ReturnType<typeof moveDecision>]>([
-    ['a ready preview', ready, null, { kind: 'allowed', previewId: 'p1' }],
-    ['another run', ready, 'run', { kind: 'blocked', reason: 'Presunúť sa dá, až keď skončí bežiaca operácia.' }],
-    ['a plan in the making', ready, 'planning', { kind: 'blocked', reason: 'Presunúť sa dá, až keď sa pripraví plán.' }],
-    ['no preview', chosenMovie(), null, { kind: 'blocked', reason: null }],
-    ['a refused preview', answered(chosenMovie(), { kind: 'noYear' }), null, { kind: 'blocked', reason: null }],
+  test.each<[string, AssignState, ReturnType<typeof moveDecision>]>([
+    ['a ready preview', ready, { kind: 'allowed', previewId: 'p1' }],
+    ['no preview', chosenMovie(), { kind: 'blocked', reason: null }],
+    ['a refused preview', answered(chosenMovie(), { kind: 'noYear' }), { kind: 'blocked', reason: null }],
     [
       'a taken target of the video',
       answered(chosenMovie(), { ...READY, conflicts: [DESTINATION] }),
-      null,
       { kind: 'blocked', reason: 'Cieľový súbor už existuje. Nič sa neprepíše, preto sa video nedá presunúť.' },
     ],
     [
       'a taken target of subtitles',
       answered(chosenMovie(), { ...READY, conflicts: ['D:\\Filmy\\Pulp Fiction (1994)\\Pulp Fiction (1994).srt'] }),
-      null,
       { kind: 'allowed', previewId: 'p1' },
     ],
-  ])('%s', (_case, state, blocker, decision) => {
-    expect(moveDecision(state, blocker)).toEqual(decision)
+  ])('%s', (_case, state, decision) => {
+    expect(moveDecision(state)).toEqual(decision)
   })
 })
 

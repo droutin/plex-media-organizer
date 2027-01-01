@@ -5,7 +5,7 @@ import { BusyBar } from '../components/BusyBar.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { RunSteps } from '../components/RunSteps.tsx'
 import { delay, followToEnd, waitForRunEnd, type RunEnd } from '../followRun.ts'
-import { followRunState, joinConnection } from '../followRunState.ts'
+import { followRunState } from '../followRunState.ts'
 import { initialRunState, type RunState } from '../runState.ts'
 
 export interface QuitProgressProps {
@@ -68,16 +68,16 @@ async function followActiveRun(update: (change: (current: RunState) => RunState)
   switch (activeRun.kind) {
     case 'planning':
       return followToEnd({
-        connect: joinPlanning,
-        join: joinPlanning,
-        isActive: () => isRunActive((active) => active.kind === 'planning'),
+        connect: joinPlanning(activeRun.id),
+        join: joinPlanning(activeRun.id),
+        isActive: () => isRunActive((active) => active.id === activeRun.id),
         onConnect: () => {},
         onEvent: () => {},
         wait: delay,
       })
     case 'applying':
-      return followRunState(joinConnection('apply'), update)
+      return followRunState('apply', activeRun.id, update)
     case 'undoing':
-      return followRunState(joinConnection('undo'), update)
+      return followRunState('undo', activeRun.id, update)
   }
 }

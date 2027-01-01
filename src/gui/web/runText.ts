@@ -5,7 +5,7 @@ import type { ControlState } from '../../core/runControl.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { PlanAction, PlanStatus } from '../../core/types.ts'
 import { canExclude, countVideos, isVideoItem } from '../../core/planSummary.ts'
-import type { ActiveRun, PlanPlace, PlanRowView, PreparedSlot } from '../protocol.ts'
+import type { ActiveRun, PlanPlace, PlanRowView, PreparedSlot, WaitingRun } from '../protocol.ts'
 import { RUNNING_STEP_LABELS, STATUS_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
@@ -17,6 +17,21 @@ type Steps = PlanItem['steps']
 export type RunSlot = PlanPlace['slot']
 
 export const AUDIO_UNDO_REASON = 'Zmena zvukových stôp sa nedá vrátiť.'
+
+/** What a confirm dialog adds while another operation goes on or waits. */
+export const QUEUE_NOTE = 'Beží iná operácia, táto počká v poradí.'
+
+/** What the page of a run in the queue says about it. */
+export function waitingText(state: WaitingRun['state']): string {
+  switch (state.kind) {
+    case 'waiting':
+      return 'Čaká v poradí.'
+    case 'starting':
+      return 'Overuje sa pred spustením.'
+    case 'failed':
+      return state.reason
+  }
+}
 
 export function isItemExcluded(item: PlanItem, excludedKeys: ReadonlySet<string>): boolean {
   return excludedKeys.has(item.key)
@@ -379,27 +394,18 @@ export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): st
   return `${what} Podrobnosti sú v ${errorsLogPath}.`
 }
 
-/** The question asked before quitting cuts a run short; null when quitting stops no work on disk. */
-export function quitDialogText(activeRun: ActiveRun | null): { title: string; text: string; confirmLabel: string } | null {
-  if (activeRun === null) return null
-  const dialog = (text: string) => ({ title: 'Ukončiť program počas behu?', text, confirmLabel: 'Dokončiť a ukončiť' })
-  switch (activeRun.kind) {
-    case 'planning':
-      return null
-    case 'applying':
-      switch (activeRun.slot) {
-        case 'inbox':
-          return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú na pôvodnom mieste a hotové sa nevrátia.')
-        case 'library':
-          return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.')
-        case 'unmatched':
-          return dialog('Priraďované video sa dokončí a ostane v knižnici.')
-        case 'audio':
-          return dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny.')
-      }
-    case 'undoing':
-      return dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')
-  }
+export interface QuitDialog {
+  title: string
+  text: string
+  confirmLabel: string
+}
+
+/** The question asked before quitting cuts a run short or drops the `waiting` ones; null when it does neither. */
+export function quitDialogText(activeRun: ActiveRun | null, waiting: number): QuitDialog | null {
+  const dropped = waiting === 0 ? '' : `Čakajúce operácie sa nezačnú: ${waiting}.`
+  const cut = cutShortText(activeRun)
+  if (cut !== null) return { title: 'Ukončiť program počas behu?', text: [cut, dropped].filter(Boolean).join(' '), confirmLabel: 'Dokončiť a ukončiť' }
+  return dropped === '' ? null : { title: 'Ukončiť program?', text: dropped, confirmLabel: 'Ukončiť' }
 }
 
 /** Says where the plan of the source folder looked; `folders` is null until the settings arrive. */
@@ -519,4 +525,26 @@ export function missingImagesSentence(images: ReadonlyArray<{ noun: string; imag
 
 export function fileName(path: string): string {
   return path.split(/[\\/]/).at(-1) ?? path
+}
+
+/** What a quit does to the run that goes on; null when it stops no work on disk. */
+function cutShortText(activeRun: ActiveRun | null): string | null {
+  if (activeRun === null) return null
+  switch (activeRun.kind) {
+    case 'planning':
+      return null
+    case 'applying':
+      switch (activeRun.slot) {
+        case 'inbox':
+          return 'Rozpracované video sa dokončí. Ostatné videá ostanú na pôvodnom mieste a hotové sa nevrátia.'
+        case 'library':
+          return 'Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.'
+        case 'unmatched':
+          return 'Priraďované video sa dokončí a ostane v knižnici.'
+        case 'audio':
+          return 'Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny.'
+      }
+    case 'undoing':
+      return 'Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.'
+  }
 }

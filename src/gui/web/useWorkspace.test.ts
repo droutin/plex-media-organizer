@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import type { WaitingRun } from '../protocol.ts'
 import { PICTURE_ITEMS } from './planFixtures.ts'
 
 // the API client reads the page's address as soon as it is imported
@@ -8,19 +9,20 @@ const { processCount, tabsShowing, tabStatusOf } = await import('./useWorkspace.
 test('counts only the videos of the inbox plan in the navigation', () => {
   const folder = { ...PICTURE_ITEMS[0]!, key: 'art', kind: 'folder' as const, from: 'The Bear (2022)' }
   const scan = { kind: 'scanning' as const }
-  const workspace = { inbox: { kind: 'ready' as const, items: [PICTURE_ITEMS[0]!, folder] }, movies: scan, shows: scan, unmatched: scan }
+  const workspace = { inbox: { kind: 'ready' as const, planId: 'p', items: [PICTURE_ITEMS[0]!, folder] }, movies: scan, shows: scan, unmatched: scan }
 
   expect(tabStatusOf('inbox', workspace)).toEqual({ kind: 'ready', count: 1 })
 })
 
-const idle = { isRunning: false, inbox: { kind: 'cancelled' as const }, libraryPlan: null }
-const planning = { kind: 'planning' as const, progress: null, control: 'running' as const }
+const waiting = (id: string, state: WaitingRun['state']): WaitingRun => ({ id, state, what: { kind: 'inbox', videos: 1, excludedKeys: [] } })
+const idle = { isRunning: false, isPlanning: false, waiting: [] }
 
 test.each([
   ['nothing', idle, null],
   ['a run', { ...idle, isRunning: true }, 1],
-  ['the plan of new videos in the making', { ...idle, inbox: planning }, 1],
-  ['a library plan in the making', { ...idle, libraryPlan: { tab: 'movies' as const, overwrite: 'none' as const, plan: planning } }, 1],
+  ['a plan in the making', { ...idle, isPlanning: true }, 1],
+  ['a run and those behind it', { ...idle, isRunning: true, waiting: [waiting('a', { kind: 'starting' }), waiting('b', { kind: 'waiting' })] }, 3],
+  ['no run that could not begin', { ...idle, waiting: [waiting('a', { kind: 'failed', reason: '' })] }, null],
 ])('counts %s at Procesy', (_case, workspace, count) => {
   expect(processCount(workspace)).toBe(count)
 })

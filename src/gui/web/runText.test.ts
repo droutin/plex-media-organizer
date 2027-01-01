@@ -225,25 +225,36 @@ describe('quitDialogText', () => {
 
   test.each<[string, ActiveRun | null, ReturnType<typeof quitDialogText>]>([
     ['nothing runs', null, null],
-    ['a plan is being prepared', { kind: 'planning', slot: 'inbox' }, null],
+    ['a plan is being prepared', { kind: 'planning', id: 'r', slot: 'inbox' }, null],
     [
       'videos are being organized',
-      { kind: 'applying', slot: 'inbox' },
+      { kind: 'applying', id: 'r', slot: 'inbox' },
       dialog('Rozpracované video sa dokončí. Ostatné videá ostanú na pôvodnom mieste a hotové sa nevrátia.'),
     ],
     [
       'library metadata is being written',
-      { kind: 'applying', slot: 'library', tab: 'movies', overwrite: 'none' },
+      { kind: 'applying', id: 'r', slot: 'library', tab: 'movies', overwrite: 'none' },
       dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.'),
     ],
     [
       'audio tracks are being changed',
-      { kind: 'applying', slot: 'audio', tab: 'movies' },
+      { kind: 'applying', id: 'r', slot: 'audio', tab: 'movies' },
       dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny.'),
     ],
-    ['a run is being undone', { kind: 'undoing' }, dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')],
+    ['a run is being undone', { kind: 'undoing', id: 'r' }, dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')],
   ])('asks before quitting only when work would stop: %s', (_name, activeRun, expected) => {
-    expect(quitDialogText(activeRun)).toEqual(expected)
+    expect(quitDialogText(activeRun, 0)).toEqual(expected)
+  })
+
+  test('says how many waiting runs a quit drops, also when nothing on the disk would stop', () => {
+    expect(quitDialogText({ kind: 'undoing', id: 'r' }, 2)?.text).toBe(
+      'Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené. Čakajúce operácie sa nezačnú: 2.',
+    )
+    expect(quitDialogText({ kind: 'planning', id: 'r', slot: 'inbox' }, 1)).toEqual({
+      title: 'Ukončiť program?',
+      text: 'Čakajúce operácie sa nezačnú: 1.',
+      confirmLabel: 'Ukončiť',
+    })
   })
 })
 

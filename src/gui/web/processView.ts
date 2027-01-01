@@ -3,7 +3,8 @@ import type { ProcessDetail, ProcessEntry, ProcessRun } from '../../core/runHist
 import type { PlanAction, RunMode } from '../../core/types.ts'
 import type { UndoRow } from '../../core/undoPlan.ts'
 import { undoRowPath } from '../../core/undoRowPath.ts'
-import type { PreparedPlace, UndoPreview } from '../protocol.ts'
+import type { PreparedPlace, UndoPreview, WaitingRun } from '../protocol.ts'
+import { isPending } from './flow.ts'
 import { STEP_LABELS } from './labels.ts'
 import type { PlanProgress } from './planState.ts'
 import type { PlanColumn } from './planView.ts'
@@ -37,11 +38,11 @@ import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView } from './runView.
 export type ProcessOperation =
   | { kind: 'apply'; slot: RunSlot; state: RunState }
   | { kind: 'undo'; state: RunState }
-  | { kind: 'planning'; place: PreparedPlace; progress: PlanProgress; control: ControlState }
+  | { kind: 'planning'; place: PreparedPlace; runId: string | null; progress: PlanProgress; control: ControlState }
 
 export type ProcessTone = 'active' | 'success' | 'danger' | 'muted'
 
-export type ProcessIcon = RunStatus | 'interrupted' | 'undone'
+export type ProcessIcon = RunStatus | 'waiting' | 'interrupted' | 'undone'
 
 export interface ProcessStatus {
   statusText: string
@@ -66,12 +67,21 @@ interface CardBase extends ProcessStatus, ProcessProgress {
 
 export type RunningCard = CardBase & { kind: 'running'; operation: ProcessOperation['kind']; control: ControlState }
 
+/** A run of the queue: one that waits for its turn, or one that could not begin. */
+export interface WaitingCard extends ProcessStatus {
+  id: string
+  title: string
+  detail: string
+  removeLabel: string
+}
+
 /** `undoButton` is null on a run that is already undone. */
 export type FinishedCard = CardBase & { kind: 'finished'; logPath: string; undoButton: UndoButton | null }
 
 export interface ProcessList {
   subtitle: string
   running: RunningCard | null
+  waiting: WaitingCard[]
   finished: FinishedCard[]
 }
 
@@ -96,7 +106,8 @@ export interface FinishedPanel extends ProcessStatus, ProcessProgress {
   } | null
 }
 
-export const UNDO_BUSY_REASON = 'Vrátiť sa dá, keď skončí to, čo práve beží.'
+const UNDO_RUNNING_REASON = 'Vrátenie tohto behu práve prebieha.'
+const UNDO_WAITING_REASON = 'Vrátenie tohto behu už čaká v poradí.'
 const TAGS_ONLY_REASON = 'Beh zapísal iba tagy, tie sa vrátiť nedajú.'
 const UNREADABLE_REASON = 'Nedá sa prečítať, čo sa už z behu vrátilo. Skús to neskôr.'
 const NOTHING_WRITTEN_REASON = 'Beh nezapísal nič, čo sa dá vrátiť.'
@@ -136,13 +147,17 @@ const STEP_PHRASES: Record<PlanAction, string> = {
   None: 'bez zmeny',
 }
 
-/** The cards of the process page; `entries` come from the newest. */
-export function processList(operation: ProcessOperation | null, entries: readonly ProcessEntry[], now: Date): ProcessList {
+/** The cards of the process page; `waiting` comes from the oldest, `entries` from the newest. */
+export function processList(
+  operation: ProcessOperation | null,
+  waiting: readonly WaitingRun[],
+  entries: readonly ProcessEntry[],
+  now: Date,
+): ProcessList {
   const running = operation === null ? null : runningCard(operation)
-  // making a plan writes nothing, so an undo does not have to wait for it
-  const isBusy = running !== null && running.operation !== 'planning'
-  const finished = entries.map((entry) => finishedCard(entry, isBusy, now))
-  return { subtitle: processSubtitle(running === null ? 0 : 1, finished.length), running, finished }
+  const finished = entries.map((entry) => finishedCard(entry, undoInTheWay(entry.logPath, operation, waiting), now))
+  const subtitle = processSubtitle(running === null ? 0 : 1, waiting.filter(isPending).length, finished.length)
+  return { subtitle, running, waiting: waiting.map(waitingCard), finished }
 }
 
 /** The panel of a finished run. */
@@ -194,12 +209,9 @@ export function undoWorkRows(counts: UndoPreview['counts']): LabelledText[] {
   ]
 }
 
-/** What the dialog says while the undo has to wait for the operation that goes on. */
-export function undoWaitText(operation: ProcessOperation | null): string {
-  if (operation?.kind !== 'planning') return 'Náhľad sa načíta, keď skončí to, čo práve beží.'
-  return operation.control === 'paused'
-    ? 'Príprava plánu je pozastavená. Náhľad sa načíta, keď bude pokračovať a skončí, alebo keď ju zrušíš.'
-    : 'Náhľad sa načíta, keď skončí príprava plánu.'
+/** What the dialog says while the server cannot show what the undo of the run would do. */
+export function undoWaitText(logPath: string, operation: ProcessOperation | null, waiting: readonly WaitingRun[]): string {
+  return undoInTheWay(logPath, operation, waiting) ?? 'Náhľad sa načíta, keď skončí to, čo práve beží.'
 }
 
 /** What the dialog asks before an undo. */
@@ -226,11 +238,52 @@ function runningCard(operation: ProcessOperation): RunningCard | null {
   }
 }
 
-function finishedCard(entry: ProcessEntry, isBusy: boolean, now: Date): FinishedCard {
+function waitingCard({ id, state, what }: WaitingRun): WaitingCard {
+  const card = { id, title: what.kind === 'undo' ? UNDO_TITLES[what.mode] : RUN_TITLES[slotOfWaiting(what.kind)], icon: 'waiting' } as const
+  const detail = waitingDetail(what)
+  switch (state.kind) {
+    case 'waiting':
+      return { ...card, statusText: 'Čaká v poradí', tone: 'muted', detail, removeLabel: 'Zrušiť' }
+    case 'starting':
+      return { ...card, statusText: 'Overuje sa pred spustením', tone: 'active', detail, removeLabel: 'Zrušiť' }
+    case 'failed':
+      return { ...card, statusText: 'Nezačalo sa', tone: 'danger', detail: `${detail}: ${state.reason}`, removeLabel: 'Zavrieť' }
+  }
+}
+
+function slotOfWaiting(kind: Exclude<WaitingRun['what']['kind'], 'undo'>): RunSlot {
+  return kind === 'assign' ? 'unmatched' : kind
+}
+
+/** What the run is about. */
+function waitingDetail(what: WaitingRun['what']): string {
+  switch (what.kind) {
+    case 'inbox':
+    case 'library':
+      return videoCountLabel(what.videos)
+    case 'assign':
+      return fileName(what.source)
+    case 'audio': {
+      const [first] = what.edits
+      return first !== undefined && what.edits.length === 1 ? fileName(first.video) : videoCountLabel(what.edits.length)
+    }
+    case 'undo':
+      return fileName(what.logPath)
+  }
+}
+
+/** Why the run cannot be undone once more right now; null when no undo of it goes on or waits. */
+function undoInTheWay(logPath: string, operation: ProcessOperation | null, waiting: readonly WaitingRun[]): string | null {
+  if (operation?.kind === 'undo' && operation.state.undo?.logPath === logPath) return UNDO_RUNNING_REASON
+  const isWaiting = waiting.some((entry) => isPending(entry) && entry.what.kind === 'undo' && entry.what.logPath === logPath)
+  return isWaiting ? UNDO_WAITING_REASON : null
+}
+
+function finishedCard(entry: ProcessEntry, undoReason: string | null, now: Date): FinishedCard {
   return {
     kind: 'finished',
     logPath: entry.logPath,
-    undoButton: undoButtonOf(entry, isBusy),
+    undoButton: undoButtonOf(entry, undoReason),
     id: entry.logPath,
     title: RUN_TITLES[slotOf(entry.mode)],
     detail: finishedDetail(entry, now),
@@ -239,9 +292,14 @@ function finishedCard(entry: ProcessEntry, isBusy: boolean, now: Date): Finished
   }
 }
 
-function processSubtitle(running: number, finished: number): string {
+function processSubtitle(running: number, waiting: number, finished: number): string {
   const word = finished === 1 ? 'skončený' : isFew(finished) ? 'skončené' : 'skončených'
-  return [running > 0 ? `${running} beží` : '', finished > 0 ? `${finished} ${word}` : ''].filter(Boolean).join(', ')
+  return [
+    running > 0 ? `${running} beží` : '',
+    waiting > 0 ? `${waiting} ${isFew(waiting) ? 'čakajú' : 'čaká'}` : '',
+    finished > 0 ? `${finished} ${word}` : '',
+  ]
+    .filter(Boolean).join(', ')
 }
 
 function slotOf(mode: RunMode): RunSlot {
@@ -404,7 +462,7 @@ function planningCard(progress: PlanProgress, control: ControlState): RunningCar
   }
 }
 
-function undoButtonOf({ undoBlock }: ProcessEntry, isBusy: boolean): UndoButton | null {
+function undoButtonOf({ undoBlock }: ProcessEntry, undoReason: string | null): UndoButton | null {
   switch (undoBlock) {
     case 'undone':
       return null
@@ -417,7 +475,7 @@ function undoButtonOf({ undoBlock }: ProcessEntry, isBusy: boolean): UndoButton 
     case 'unreadable':
       return { kind: 'disabled', reason: UNREADABLE_REASON }
     case null:
-      return isBusy ? { kind: 'disabled', reason: UNDO_BUSY_REASON } : { kind: 'enabled' }
+      return undoReason === null ? { kind: 'enabled' } : { kind: 'disabled', reason: undoReason }
   }
 }
 

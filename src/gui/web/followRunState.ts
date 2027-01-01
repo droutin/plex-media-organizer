@@ -1,38 +1,22 @@
-import type { ApplyEvent, UndoEvent } from '../protocol.ts'
 import { isRunActive, joinApply, joinUndo } from './api.ts'
-import { delay, followToEnd, type Connect, type RunEnd } from './followRun.ts'
+import { delay, followToEnd, type RunEnd } from './followRun.ts'
 import { initialRunState, reduceApply, reduceUndo, type RunState } from './runState.ts'
 
-/** The run to follow and the request that opens it: one that starts the run, or a join. */
-export type RunConnection =
-  | { kind: 'apply'; connect: Connect<ApplyEvent> }
-  | { kind: 'undo'; connect: Connect<UndoEvent> }
-
-export function joinConnection(kind: RunState['kind']): RunConnection {
-  return kind === 'apply' ? { kind, connect: joinApply } : { kind, connect: joinUndo }
-}
-
-/** Follows an apply or undo run and keeps `update` fed with what its events add up to. */
-export function followRunState(run: RunConnection, update: (change: (current: RunState) => RunState) => void): Promise<RunEnd> {
-  const onConnect = () => update((current) => initialRunState(run.kind, current))
-  switch (run.kind) {
-    case 'apply':
-      return followToEnd({
-        connect: run.connect,
-        join: joinApply,
-        isActive: () => isRunActive((active) => active.kind === 'applying'),
-        onConnect,
-        onEvent: (event) => update((current) => reduceApply(current, event)),
-        wait: delay,
-      })
-    case 'undo':
-      return followToEnd({
-        connect: run.connect,
-        join: joinUndo,
-        isActive: () => isRunActive((active) => active.kind === 'undoing'),
-        onConnect,
-        onEvent: (event) => update((current) => reduceUndo(current, event)),
-        wait: delay,
-      })
+/** Follows the apply or undo run `id` and keeps `update` fed with what its events add up to. */
+export function followRunState(kind: RunState['kind'], id: string, update: (change: (current: RunState) => RunState) => void): Promise<RunEnd> {
+  const shared = {
+    isActive: () => isRunActive((active) => active.id === id),
+    onConnect: () => update((current) => initialRunState(kind, current)),
+    wait: delay,
+  }
+  switch (kind) {
+    case 'apply': {
+      const join = joinApply(id)
+      return followToEnd({ ...shared, connect: join, join, onEvent: (event) => update((current) => reduceApply(current, event)) })
+    }
+    case 'undo': {
+      const join = joinUndo(id)
+      return followToEnd({ ...shared, connect: join, join, onEvent: (event) => update((current) => reduceUndo(current, event)) })
+    }
   }
 }

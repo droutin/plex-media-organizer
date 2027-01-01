@@ -2,7 +2,8 @@ import { trackLabel } from '../../core/audioTracks.ts'
 import { audioSuccess, trackCountLabel } from './audioView.ts'
 import type { RunState } from './runState.ts'
 import { fileName, showName, stoppedText } from './runText.ts'
-import type { AudioStart, RunControls } from './useRun.ts'
+import type { RunControls } from './useRun.ts'
+import type { ShownAudio } from './useWorkspace.ts'
 
 /** How an audio run ended, for the row whose videos were in it. */
 export interface AudioResult {
@@ -15,11 +16,10 @@ export interface AudioResult {
 
 const UNSEEN_NOTE = 'Zmena stôp medzitým skončila. Ako dopadla, uvidíš v Procesoch.'
 
-/** The videos of the run; a joined one names them with its first event. */
-export function editedVideos(run: AudioStart | null, { items }: Pick<RunState, 'items'>): string[] {
+/** The videos of the run; one the page only met running names them with its first event. */
+export function editedVideos(run: Pick<ShownAudio, 'videos'> | null, { items }: Pick<RunState, 'items'>): readonly string[] {
   if (run === null) return []
-  if (items.length > 0) return items.map((item) => item.key)
-  return run.kind === 'start' ? run.edits.map((edit) => edit.video) : []
+  return items.length > 0 ? items.map((item) => item.key) : run.videos
 }
 
 /** Null while the run has no result. */

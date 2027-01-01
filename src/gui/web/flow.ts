@@ -1,9 +1,12 @@
-import type { ActiveRun } from '../protocol.ts'
+import type { ActiveRun, Status, WaitingRun } from '../protocol.ts'
 import type { PlanState } from './planState.ts'
 
 export type Tab = 'inbox' | 'movies' | 'shows' | 'unmatched'
 
 type LibraryTab = Exclude<Tab, 'inbox'>
+
+/** The library pages a plan can be made on. */
+type PlanTab = Exclude<LibraryTab, 'unmatched'>
 
 /** What a tab is doing, as the navigation shows it. */
 export type TabStatus = { kind: 'busy' } | { kind: 'none' } | { kind: 'ready'; count: number } | { kind: 'error'; reason: string }
@@ -13,32 +16,159 @@ export const TABS: readonly Tab[] = ['inbox', 'movies', 'shows', 'unmatched']
 /** The scans the GUI starts when it opens; they only read, so they run next to any operation. */
 export const LIBRARY_TABS: readonly LibraryTab[] = ['movies', 'shows', 'unmatched']
 
-/**
- * What the page does when it opens: `inbox` says how the source folder gets its plan, `library` which library
- * plan or run to join, `assign` the run of an assigned video, `audio` the one that changes audio tracks, `open` where the run is
- * shown. Only one operation runs at a time, so the inbox waits for a run that is not its own.
- */
-export interface StartDecision {
-  inbox: 'plan' | 'joinPlanning' | 'joinApply' | 'wait'
-  library: Extract<ActiveRun, { slot: 'library' }> | null
-  assign: Extract<ActiveRun, { slot: 'unmatched' }> | null
-  audio: Extract<ActiveRun, { slot: 'audio' }> | null
-  open: Tab | 'processes' | null
+/** What the server does and what waits for it. */
+export type QueueStatus = Pick<Status, 'activeRun' | 'waiting'>
+
+/** Every place of the page that shows a run. */
+export type PlaceKey = Tab | 'audio' | 'undo'
+
+/** Where the page shows a run; `source` and `videos` are what it works on, unknown until its first event when the page only met it running. */
+export type RunPlace =
+  | { kind: 'inbox' }
+  | { kind: 'library'; tab: PlanTab }
+  | { kind: 'assign'; tab: PlanTab; source: string | null }
+  | { kind: 'audio'; tab: PlanTab; videos: readonly string[] }
+  | { kind: 'undo' }
+
+export function placeKeyOf(place: RunPlace): PlaceKey {
+  switch (place.kind) {
+    case 'inbox':
+    case 'audio':
+    case 'undo':
+      return place.kind
+    case 'library':
+      return place.tab
+    case 'assign':
+      return 'unmatched'
+  }
 }
 
-export function startDecision(run: ActiveRun | null): StartDecision {
-  const nothing = { library: null, assign: null, audio: null }
-  if (run === null) return { ...nothing, inbox: 'plan', open: null }
-  if (run.kind === 'undoing') return { ...nothing, inbox: 'wait', open: 'processes' }
+export function placeOfWaiting({ what }: WaitingRun): RunPlace {
+  switch (what.kind) {
+    case 'inbox':
+    case 'undo':
+      return { kind: what.kind }
+    case 'library':
+      return { kind: what.kind, tab: what.tab }
+    case 'assign':
+      return { kind: what.kind, tab: what.tab, source: what.source }
+    case 'audio':
+      return { kind: what.kind, tab: what.tab, videos: what.edits.map((edit) => edit.video) }
+  }
+}
+
+/** The page that opens with the program: the one of the run or plan that goes on, null when nothing does. */
+export function openedPlace(run: ActiveRun | null): Tab | 'processes' | null {
+  if (run === null) return null
+  if (run.kind === 'undoing') return 'processes'
   switch (run.slot) {
     case 'inbox':
-      return { ...nothing, inbox: run.kind === 'planning' ? 'joinPlanning' : 'joinApply', open: 'inbox' }
-    case 'library':
-      return { ...nothing, inbox: 'wait', library: run, open: run.tab }
     case 'unmatched':
-      return { ...nothing, inbox: 'wait', assign: run, open: 'unmatched' }
+      return run.slot
+    case 'library':
     case 'audio':
-      return { ...nothing, inbox: 'wait', audio: run, open: run.tab }
+      return run.tab
+  }
+}
+
+/** Whether the run is still to begin; a failed one only waits to be dismissed. */
+export function isPending({ state }: WaitingRun): boolean {
+  return state.kind !== 'failed'
+}
+
+/** Whether what the place would start is already on its way, so nothing there may change; a failed run locks nothing. */
+export function isPlaceLocked({ entries, isStarting }: { entries: readonly WaitingRun[]; isStarting: boolean }): boolean {
+  return isStarting || entries.some(isPending)
+}
+
+/** The assign and audio runs of the queue that work on any of the videos. */
+export function waitingWith(waiting: readonly WaitingRun[], videos: readonly string[]): WaitingRun[] {
+  return waiting.filter((entry) => {
+    const place = placeOfWaiting(entry)
+    switch (place.kind) {
+      case 'assign':
+        return place.source !== null && videos.includes(place.source)
+      case 'audio':
+        return place.videos.some((video) => videos.includes(video))
+      case 'inbox':
+      case 'library':
+      case 'undo':
+        return false
+    }
+  })
+}
+
+/** The runs of the queue that belong to one place, oldest first. */
+export function waitingAt(waiting: readonly WaitingRun[], key: PlaceKey): WaitingRun[] {
+  return waiting.filter((entry) => placeKeyOf(placeOfWaiting(entry)) === key)
+}
+
+export type JoinedRun = { id: string; place: RunPlace }
+
+/**
+ * Which runs the page starts to follow after a status: the active one, and those that ended between two statuses.
+ * A place still following a run keeps it; its next run stays in `expected` until then.
+ */
+export function joinDecision(
+  { activeRun, waiting }: QueueStatus,
+  page: {
+    /** Runs the page knew of before it asked for the status, and has not joined. */
+    expected: ReadonlyMap<string, RunPlace>
+    /** Every run the page has ever joined. */
+    joined: ReadonlySet<string>
+    /** Runs the user took out of the queue. */
+    removed: ReadonlySet<string>
+    occupied: ReadonlySet<PlaceKey>
+  },
+): { join: JoinedRun[]; expected: Map<string, RunPlace> } {
+  const activePlace = activeRun === null ? null : placeOfActive(activeRun)
+  const queued = new Set(waiting.map(({ id }) => id))
+  const begun: JoinedRun[] = [...page.expected]
+    .filter(([id]) => !queued.has(id) && id !== activeRun?.id)
+    .map(([id, place]) => ({ id, place }))
+  if (activeRun !== null && activePlace !== null) begun.push({ id: activeRun.id, place: page.expected.get(activeRun.id) ?? activePlace })
+
+  const expected = new Map(waiting.filter((entry) => isPending(entry) && !page.removed.has(entry.id)).map((entry) => [entry.id, placeOfWaiting(entry)]))
+  const occupied = new Set(page.occupied)
+  const join: JoinedRun[] = []
+  for (const run of begun) {
+    if (page.joined.has(run.id) || page.removed.has(run.id)) continue
+    const key = placeKeyOf(run.place)
+    if (occupied.has(key)) expected.set(run.id, run.place)
+    else {
+      occupied.add(key)
+      join.push(run)
+    }
+  }
+  return { join, expected }
+}
+
+/** How the source folder gets its plan: made now, read from the run that waits with it, or made once the queue is empty. */
+export type InboxStep = { kind: 'plan' } | { kind: 'reload'; excludedKeys: readonly string[] } | { kind: 'wait' }
+
+export function inboxStep({ activeRun, waiting }: QueueStatus): InboxStep {
+  const pending = waiting.filter(isPending)
+  for (const { what } of pending) if (what.kind === 'inbox') return { kind: 'reload', excludedKeys: what.excludedKeys }
+  return activeRun !== null || pending.length > 0 ? { kind: 'wait' } : { kind: 'plan' }
+}
+
+function placeOfActive(run: ActiveRun): RunPlace | null {
+  switch (run.kind) {
+    case 'planning':
+      return null
+    case 'undoing':
+      return { kind: 'undo' }
+    case 'applying':
+      switch (run.slot) {
+        case 'inbox':
+          return { kind: 'inbox' }
+        case 'library':
+          return { kind: 'library', tab: run.tab }
+        case 'unmatched':
+          return { kind: 'assign', tab: run.tab, source: null }
+        case 'audio':
+          return { kind: 'audio', tab: run.tab, videos: [] }
+      }
   }
 }
 
@@ -56,24 +186,17 @@ export interface RefreshDecision {
   libraryPlan: 'reload' | 'drop' | 'keep'
 }
 
-/** What to load again once a run has ended, was lost from sight, or did not start because another one is `busy`. */
-export function refreshDecision(
-  run: FollowedRun,
-  end: 'finished' | 'failed' | 'lost' | 'busy',
-  inbox: PlanState['kind'] | 'waiting',
-): RefreshDecision {
+/** What to load again once a run has ended or was lost from sight; a plan owed is made only when nothing else goes on, see {@link inboxStep}. */
+export function refreshDecision(run: FollowedRun, end: 'finished' | 'failed' | 'lost', inbox: PlanState['kind'] | 'waiting'): RefreshDecision {
   switch (end) {
-    case 'busy':
-      return { rescan: [], inbox: 'keep', libraryPlan: 'keep' }
     case 'lost':
-      return { rescan: [], inbox: inbox === 'waiting' ? 'plan' : 'keep', libraryPlan: 'keep' }
+      return { rescan: [], inbox: 'keep', libraryPlan: 'keep' }
     case 'finished':
     case 'failed': {
       const touched = tabsTouchedBy(run)
       const rescan = LIBRARY_TABS.filter((tab) => touched.includes(tab))
       const libraryPlan = run.kind === 'libraryApply' ? 'drop' : 'reload'
-      if (touched.includes('inbox') || inbox === 'waiting') return { rescan, inbox: 'plan', libraryPlan }
-      return { rescan, inbox: inbox === 'ready' ? 'reload' : 'keep', libraryPlan }
+      return { rescan, inbox: touched.includes('inbox') ? 'plan' : inbox === 'ready' ? 'reload' : 'keep', libraryPlan }
     }
   }
 }

@@ -10,27 +10,30 @@ import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { Line, Lines, PanelFrame, TagTable, usePanelClose } from '../components/PlanDetailParts.tsx'
 import { PosterThumb } from '../components/PosterThumb.tsx'
+import type { PlaceQueue } from '../components/QueueNotices.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Tabs } from '../components/Tabs.tsx'
+import { isPending, isPlaceLocked, waitingWith } from '../flow.ts'
 import { groupTagsSummary, groupTagsView, videoTagsSummary, videoTagsView, type GroupTagsView } from '../libraryTags.ts'
 import type { LibraryImage, LibraryInfo, LibraryKind, LibraryNfo } from '../libraryView.ts'
 import { useRuns } from '../RunsProvider.tsx'
-import { fileName, missingImagesSentence, missingSentence, ofText } from '../runText.ts'
+import { fileName, missingImagesSentence, missingSentence, ofText, QUEUE_NOTE } from '../runText.ts'
 import type { TagQueue, TagReading } from '../tagQueue.ts'
 import { useImageCache } from '../useImageCache.ts'
-import type { AudioStart } from '../useRun.ts'
 import { useVideoTags } from '../useVideoTags.ts'
+import type { ShownAudio } from '../useWorkspace.ts'
 import { AudioTab } from './AudioTab.tsx'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
 /** The run that changes audio tracks and what the panel does with it. */
 export interface AudioRunProps {
   /** Kept after its end, until its result is closed. */
-  run: AudioStart | null
+  run: ShownAudio | null
   isGoing: boolean
-  /** Whether any operation keeps the tracks from being changed. */
-  isBlocked: boolean
-  onStart: (edits: AudioEdit[]) => void
+  /** The audio runs of the queue, of every video. */
+  queue: PlaceQueue
+  /** Resolves to false when the edits were refused. */
+  onStart: (edits: AudioEdit[]) => Promise<boolean>
   onClose: () => void
 }
 
@@ -79,15 +82,17 @@ export function LibraryDetail({ id, info, tags, audio, onAudioEditing, onClose, 
   const isRunOfRow = editedVideos(audio.run, controls.state).some((video) => info.videos.includes(video))
   const isRunGoing = isRunOfRow && audio.isGoing
   const result = isRunOfRow && !audio.isGoing ? audioResult(controls) : null
+  const queue = { ...audio.queue, entries: waitingWith(audio.queue.entries, info.videos) }
+  const isLocked = isPlaceLocked(queue)
   // after the run the keys of the draft may name other tracks; a run that was refused leaves the draft alone
-  const isDraftUsed = isRunGoing && controls.state.startedAt !== null && audioDraft.draft !== EMPTY_DRAFT
+  const isDraftUsed = ((isRunGoing && controls.state.startedAt !== null) || queue.entries.some(isPending)) && audioDraft.draft !== EMPTY_DRAFT
   if (audioDraft.id !== id || isDraftUsed) setAudioDraft({ id, draft: EMPTY_DRAFT })
 
   const { draft } = audioDraft
   const tracks = audioReadings(info.videos, readings)
   const edits = tracks.kind === 'ready' ? audioEdits(tracks.videos, draft) : []
   const hasEdits = edits.length > 0
-  const canSave = tab === 'audio' && hasEdits && !audio.isBlocked
+  const canSave = tab === 'audio' && hasEdits && !isLocked
   const question = canSave && tracks.kind === 'ready' ? removalConfirm(tracks, draft, info.title) : null
   // an operation that came in the way must not leave the question to pop up after it
   if (isConfirming && question === null) setIsConfirming(false)
@@ -123,7 +128,10 @@ export function LibraryDetail({ id, info, tags, audio, onAudioEditing, onClose, 
   function save() {
     setIsConfirming(false)
     closeRef.current?.focus()
-    audio.onStart(edits)
+    void audio.onStart(edits).then((isQueued) => {
+      // a short run may be over before the page sees it go on
+      if (isQueued) setAudioDraft((current) => (current.draft === draft ? { ...current, draft: EMPTY_DRAFT } : current))
+    })
   }
 
   return (
@@ -153,6 +161,7 @@ export function LibraryDetail({ id, info, tags, audio, onAudioEditing, onClose, 
         <ConfirmModal title={question.title} confirmLabel={question.confirmLabel} isDanger onConfirm={save} onCancel={() => setIsConfirming(false)}>
           <p>{question.text}</p>
           <p className="muted">{question.note}</p>
+          {queue.isBusy && <p className="muted">{QUEUE_NOTE}</p>}
         </ConfirmModal>
       )}
     </>
@@ -167,7 +176,7 @@ export function LibraryDetail({ id, info, tags, audio, onAudioEditing, onClose, 
         draft={draft}
         run={isRunGoing ? controls : null}
         result={result}
-        isBlocked={audio.isBlocked}
+        queue={queue}
         onChange={changeDraft}
       />
     )

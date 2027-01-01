@@ -10,14 +10,16 @@ import { PageHeader } from './PageHeader.tsx'
 export interface PlanningProgressProps {
   title: string
   subtitle?: string
+  /** Null until the plan can be paused and cancelled. */
+  runId: string | null
   progress: PlanProgress
   control: ControlState
   onError: (error: unknown) => void
 }
 
-export function PlanningProgress({ title, subtitle, progress, control, onError }: PlanningProgressProps) {
+export function PlanningProgress({ title, subtitle, runId, progress, control, onError }: PlanningProgressProps) {
   const { label, detail, announcement, bar } = planningProgress(progress, control)
-  const { pause, resume, cancel } = planControls(onError)
+  const { pause, resume, cancel } = planControls(runId, onError)
   const isPaused = control === 'paused'
   const isEnding = control === 'cancelling'
   const isUnknownLength = isEnding || bar === null
@@ -38,13 +40,13 @@ export function PlanningProgress({ title, subtitle, progress, control, onError }
         }
         action={
           <div className="actions">
-            <Button icon={X} disabled={isEnding} onClick={cancel}>
+            <Button icon={X} disabled={isEnding || runId === null} onClick={cancel}>
               Zrušiť
             </Button>
             <Button
               kind={isPaused ? 'primary' : 'normal'}
               icon={isPaused ? Play : Pause}
-              disabled={isEnding}
+              disabled={isEnding || runId === null}
               onClick={isPaused ? resume : pause}
             >
               {isPaused ? 'Pokračovať' : 'Pozastaviť'}

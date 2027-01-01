@@ -30,7 +30,6 @@ import {
   type RunSlot,
   type RunStatus,
 } from '../runText.ts'
-import { UNDO_BUSY_REASON } from '../processView.ts'
 import { ACTION_COLUMNS, COLUMN_LABELS, PLAN_COLUMNS, runView, type RunView } from '../runView.ts'
 import type { RunControls } from '../useRun.ts'
 
@@ -40,8 +39,7 @@ export type RunPanelProps = {
   run: RunControls
   now: Date
 } & (
-  /** `onUndo` is null while another run goes on. */
-  | { onUndo: ((logPath: string) => void) | null; onDone: () => void }
+  | { onUndo: (logPath: string) => void; onDone: () => void }
   /** On the process page, where the run is steered from its card. */
   | { footer: ReactNode; onClose: () => void }
   /** On the page of unrecognized videos: the name of the one video, whose run is steered from the process page. */
@@ -199,9 +197,7 @@ export function RunPanel(props: RunPanelProps) {
           <Button
             key="undo"
             icon={Undo2}
-            disabled={onUndo === null}
-            title={onUndo === null ? UNDO_BUSY_REASON : undefined}
-            onClick={() => onUndo?.(outcome.logPath)}
+            onClick={() => onUndo(outcome.logPath)}
           >
             Vrátiť
           </Button>

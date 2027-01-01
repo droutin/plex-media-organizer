@@ -11,13 +11,13 @@ import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
-import { ProcessCard, type ProcessControls } from '../components/ProcessCard.tsx'
+import { ProcessCard, WaitingProcessCard, type ProcessControls } from '../components/ProcessCard.tsx'
 import { TABS, type Tab } from '../flow.ts'
 import { delay } from '../followRun.ts'
 import { planControls } from '../planControls.ts'
 import { processList, undoConfirm, undoFile, undoWaitText, type RunningCard } from '../processView.ts'
 import { useRuns, type Runs } from '../RunsProvider.tsx'
-import type { RunSlot } from '../runText.ts'
+import { QUEUE_NOTE, type RunSlot } from '../runText.ts'
 import type { Workspace } from '../useWorkspace.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 import { FinishedDetail, RunningDetail, type RunningProcess } from './ProcessDetail.tsx'
@@ -44,18 +44,17 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
   // the log of a finished run or the kind of the running operation; null follows the running one, else the newest
   const [selected, setSelected] = useState<string | null>(undoOf ?? null)
   const [isPanelOpen, setPanelOpen] = useState(false)
-  const [undoTarget, setUndoTarget] = useState(workspace.isRunning ? null : (undoOf ?? null))
+  const [undoTarget, setUndoTarget] = useState(undoOf ?? null)
   // the run or undo that went on last while the page is open; `undone` is the run an undo was of
   const lastRun = useRef<{ undone: string | null } | null>(null)
   const side = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const follow = () => void workspace.followActiveRun().catch(onError)
-    follow()
+    workspace.requestSync()
     // another tab may have started or finished a run meanwhile
     const catchUp = () => {
-      follow()
+      workspace.requestSync()
       setAttempt((count) => count + 1)
     }
     window.addEventListener('focus', catchUp)
@@ -83,7 +82,8 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
 
   const now = new Date()
   const entries = list.kind === 'loading' ? [] : list.entries
-  const { subtitle, running: runningCard, finished } = processList(running?.operation ?? null, entries, now)
+  const { subtitle, running: runningCard, waiting, finished } = processList(running?.operation ?? null, workspace.waiting, entries, now)
+  const isUndoStarting = workspace.starting.has('undo')
   // the plan made after a run does not take the panel from its result
   const isFollowed = runningCard?.operation !== 'planning' || lastRun.current === null
   const chosen = finished.find((card) => card.id === selected)
@@ -121,7 +121,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
       const { isEnding, lostMessage, pause, resume, cancel } = process.run
       return { isEnding: isEnding || lostMessage !== null, pause, resume, cancel }
     }
-    return { isEnding: card.control === 'cancelling', ...planControls(onError) }
+    return { isEnding: card.control === 'cancelling' || process.operation.runId === null, ...planControls(process.operation.runId, onError) }
   }
 
   return (
@@ -132,8 +132,9 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
         <UndoDialog
           key={undoTarget}
           logPath={undoTarget}
-          waitText={undoWaitText(running?.operation ?? null)}
-          onBusy={() => void workspace.followActiveRun().catch(onError)}
+          waitText={undoWaitText(undoTarget, running?.operation ?? null, workspace.waiting)}
+          isQueueBusy={workspace.isBusy}
+          onBusy={workspace.requestSync}
           onConfirm={(logPath) => {
             setUndoTarget(null)
             setSelected(null)
@@ -157,7 +158,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
         Skúsiť znova
       </Button>
     )
-    if (runningCard === null) {
+    if (runningCard === null && waiting.length === 0) {
       switch (list.kind) {
         case 'loading':
           return (
@@ -192,6 +193,18 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
               </ul>
             </>
           )}
+          {waiting.length > 0 && (
+            <>
+              <h2>Čaká</h2>
+              <ul aria-label="Čaká">
+                {waiting.map((card) => (
+                  <li key={card.id}>
+                    <WaitingProcessCard card={card} onRemove={() => void workspace.removeWaiting(card.id)} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {list.kind === 'loading' && <BusyBar label="Načítavam procesy…" />}
           {list.kind === 'error' && (
             <Notice tone="danger" role="alert" action={retry}>
@@ -204,7 +217,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
               <ul aria-label="Skončené">
                 {finished.map((card) => (
                   <li key={card.id}>
-                    <ProcessCard card={card} isSelected={card.id === selectedId} onSelect={() => select(card.id)} onUndo={() => setUndoTarget(card.logPath)} />
+                    <ProcessCard card={card} isSelected={card.id === selectedId} onSelect={() => select(card.id)} isUndoLocked={isUndoStarting} onUndo={() => setUndoTarget(card.logPath)} />
                   </li>
                 ))}
               </ul>
@@ -216,7 +229,7 @@ export function ProcessesScreen({ workspace, undoOf, onOpen, onError }: Processe
             <RunningDetail card={runningCard} process={running} now={now} onOpen={onOpen} onClose={closePanel} />
           )}
           {shown !== undefined && shownEntry !== undefined && (
-            <FinishedDetail key={shown.id} card={shown} entry={shownEntry} now={now} onUndo={() => setUndoTarget(shown.logPath)} onClose={closePanel} />
+            <FinishedDetail key={shown.id} card={shown} entry={shownEntry} now={now} isUndoLocked={isUndoStarting} onUndo={() => setUndoTarget(shown.logPath)} onClose={closePanel} />
           )}
         </div>
       </div>
@@ -240,12 +253,12 @@ function runningProcess(workspace: Workspace, runs: Runs): RunningProcess | null
   }
   if (libraryPlan?.plan.kind === 'planning') {
     const { tab, overwrite, plan } = libraryPlan
-    const { progress, control } = plan
-    return { operation: { kind: 'planning', place: { slot: 'library', tab, overwrite }, progress, control }, tab }
+    const { runId, progress, control } = plan
+    return { operation: { kind: 'planning', place: { slot: 'library', tab, overwrite }, runId, progress, control }, tab }
   }
   if (inbox.kind === 'planning') {
-    const { progress, control } = inbox
-    return { operation: { kind: 'planning', place: { slot: 'inbox' }, progress, control }, tab: 'inbox' }
+    const { runId, progress, control } = inbox
+    return { operation: { kind: 'planning', place: { slot: 'inbox' }, runId, progress, control }, tab: 'inbox' }
   }
   return null
 }
@@ -258,6 +271,8 @@ type Preview =
 interface UndoDialogProps {
   logPath: string
   waitText: string
+  /** The undo will have to wait for its turn. */
+  isQueueBusy: boolean
   /** Called when the preview has to wait for another operation. */
   onBusy: () => void
   onConfirm: (logPath: string) => void
@@ -265,7 +280,7 @@ interface UndoDialogProps {
 }
 
 /** Loads the preview of an undo and asks for it with every file it touches. */
-function UndoDialog({ logPath, waitText, onBusy, onConfirm, onCancel }: UndoDialogProps) {
+function UndoDialog({ logPath, waitText, isQueueBusy, onBusy, onConfirm, onCancel }: UndoDialogProps) {
   const [state, setState] = useState<Preview>({ kind: 'loading', isBlocked: false })
 
   useEffect(() => {
@@ -316,6 +331,7 @@ function UndoDialog({ logPath, waitText, onBusy, onConfirm, onCancel }: UndoDial
         <>
           {texts !== null && <p>{texts.text}</p>}
           {texts !== null && texts.note !== '' && <p className="muted">{texts.note}</p>}
+          {canUndo && isQueueBusy && <p className="muted">{QUEUE_NOTE}</p>}
           {preview.rows.length === 0 ? (
             <p className="muted">Niet čo vrátiť.</p>
           ) : (

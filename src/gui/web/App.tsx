@@ -7,7 +7,8 @@ import { Button } from './components/Button.tsx'
 import { EmptyState } from './components/EmptyState.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { Notice } from './components/Notice.tsx'
-import { startDecision, TABS, type FollowedRun, type StartDecision, type Tab } from './flow.ts'
+import type { PlaceQueue } from './components/QueueNotices.tsx'
+import { isPending, TABS, waitingAt, type FollowedRun, type openedPlace, type PlaceKey, type Tab } from './flow.ts'
 import { TAB_LABELS } from './labels.ts'
 import { quitDialogText, unfinishedRunText } from './runText.ts'
 import { RunsProvider } from './RunsProvider.tsx'
@@ -30,7 +31,7 @@ export function App() {
   const [quitDialog, setQuitDialog] = useState<ReturnType<typeof quitDialogText>>(null)
   const showError = useCallback((error: unknown) => setBannerMessage(errorMessage(error)), [])
   const open = useCallback((next: Screen) => setScreen((current) => navigate(current, next)), [])
-  const openPlace = useCallback((place: NonNullable<StartDecision['open']>) => {
+  const openPlace = useCallback((place: NonNullable<ReturnType<typeof openedPlace>>) => {
     if (place === 'processes') {
       open({ kind: 'processes' })
       return
@@ -44,11 +45,11 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     Promise.all([getStatus(), getConfig()]).then(
-      ([{ unfinishedRun, errorsLogPath, activeRun, quitting }, { exists }]) => {
+      ([{ unfinishedRun, errorsLogPath, activeRun, waiting, quitting }, { exists }]) => {
         if (cancelled) return
         if (unfinishedRun !== null) setStartupNotice(unfinishedRunText(unfinishedRun, errorsLogPath))
         if (quitting) requestQuit()
-        else if (exists) start(activeRun)
+        else if (exists) start({ activeRun, waiting })
         else open({ kind: 'settings', firstRun: true })
       },
       (error: unknown) => {
@@ -67,7 +68,8 @@ export function App() {
 
   async function askToQuit() {
     try {
-      const dialog = quitDialogText((await getStatus()).activeRun)
+      const { activeRun, waiting } = await getStatus()
+      const dialog = quitDialogText(activeRun, waiting.filter(isPending).length)
       if (dialog === null) requestQuit()
       else setQuitDialog(dialog)
     } catch (error) {
@@ -78,10 +80,10 @@ export function App() {
   function quitFailed(error: unknown) {
     workspace.setQuitting(false)
     setScreen({ kind: 'tabs' })
-    void workspace.requestFailed(error)
+    workspace.requestFailed(error)
   }
 
-  /** Takes the run that did not start or failed off its page. */
+  /** Takes the run that failed off its page. */
   function closeRun(run: FollowedRun) {
     switch (run.kind) {
       case 'inboxApply':
@@ -103,11 +105,11 @@ export function App() {
   }
 
   const runCallbacks: FollowedRunCallbacks = {
-    onFinished: (run) => workspace.refreshAfter(run, 'finished'),
-    onLost: (run) => workspace.refreshAfter(run, 'lost'),
-    onError: (run, error) => {
+    onFinished: (run, id) => workspace.refreshAfter(run, id, 'finished'),
+    onLost: (run, id) => workspace.refreshAfter(run, id, 'lost'),
+    onError: (run, id, error) => {
       closeRun(run)
-      workspace.runFailed(run, error)
+      workspace.runFailed(run, id, error)
     },
   }
 
@@ -205,6 +207,15 @@ export function App() {
     open({ kind: 'processes', undoOf: logPath })
   }
 
+  function queueOf(key: PlaceKey): PlaceQueue {
+    return {
+      entries: waitingAt(workspace.waiting, key),
+      isStarting: workspace.starting.has(key),
+      isBusy: workspace.isBusy,
+      onRemove: (id) => void workspace.removeWaiting(id),
+    }
+  }
+
   function renderTab(tab: Tab) {
     switch (tab) {
       case 'inbox':
@@ -214,11 +225,12 @@ export function App() {
             selected={workspace.inboxSelected}
             onSelectedChange={workspace.selectInbox}
             run={workspace.applyRuns.inbox}
+            queue={queueOf('inbox')}
             onPlan={workspace.planInbox}
             onApply={(excludedKeys) => workspace.startApply('inbox', excludedKeys)}
             onRunClosed={() => workspace.closeApply('inbox')}
             onError={showError}
-            onUndo={workspace.isRunning ? null : openUndoOf}
+            onUndo={openUndoOf}
           />
         )
       case 'movies':
@@ -230,9 +242,11 @@ export function App() {
             libraryPlan={workspace.libraryPlan}
             viewMode={workspace.libraryViewMode}
             onViewModeChange={workspace.setLibraryViewMode}
-            isRunning={workspace.isRunning}
+            activeRunId={workspace.activeRunId}
+            runEnds={workspace.runEnds}
             onSelectedChange={workspace.selectLibrary}
             run={workspace.applyRuns[tab]}
+            queue={queueOf(tab)}
             lastOutputs={workspace.lastOutputs}
             onPlan={(request) => workspace.planLibrary(tab, request)}
             onCancelPlan={() => void workspace.cancelLibraryPlan()}
@@ -241,11 +255,11 @@ export function App() {
             onApply={(excludedKeys) => workspace.startApply(tab, excludedKeys)}
             onRunClosed={() => workspace.closeApply(tab)}
             onError={showError}
-            onUndo={workspace.isRunning ? null : openUndoOf}
+            onUndo={openUndoOf}
             audio={{
               run: workspace.audioRun,
               isGoing: workspace.isAudioGoing,
-              isBlocked: processCount(workspace) !== null,
+              queue: queueOf('audio'),
               onStart: (edits) => workspace.startAudio(tab, edits),
               onClose: workspace.closeAudio,
             }}
@@ -257,7 +271,8 @@ export function App() {
             scan={workspace.unmatched}
             run={workspace.applyRuns.unmatched}
             runEnds={workspace.runEnds}
-            blocker={workspace.isRunning ? 'run' : processCount(workspace) === null ? null : 'planning'}
+            activeRunId={workspace.activeRunId}
+            queue={queueOf('unmatched')}
             onRescan={workspace.rescan.unmatched}
             onMove={workspace.startAssign}
             onRunClosed={() => workspace.closeApply('unmatched')}
@@ -275,10 +290,11 @@ export function App() {
         return (
           <SettingsForm
             firstRun={screen.firstRun}
-            isRunning={workspace.isRunning}
+            blocker={workspace.isRunning ? 'run' : workspace.isWaiting ? 'waiting' : null}
             onSaved={() => {
               if (screen.firstRun) exitSettings()
-              workspace.start(null)
+              // only runs that could not begin are left in a queue that lets the settings be saved
+              workspace.start({ activeRun: null, waiting: workspace.waiting })
             }}
             onError={showError}
           />

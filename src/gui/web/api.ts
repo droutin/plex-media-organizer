@@ -19,13 +19,14 @@ import {
   processDetailSchema,
   processEntrySchema,
   readEvents,
+  startedRunSchema,
   statusSchema,
   tmdbTitlesSchema,
   undoEventSchema,
   undoPreviewSchema,
   videoTagsSchema,
   type ActiveRun,
-  type ApplyEvent,
+  type ApplyRequest,
   type AssignPreview,
   type AssignSearchRequest,
   type AudioApplyRequest,
@@ -38,8 +39,8 @@ import {
   type PlanItems,
   type PlanSlot,
   type PreparedSlot,
+  type StartedRun,
   type Status,
-  type UndoEvent,
   type UndoPreview,
 } from '../protocol.ts'
 import type { ProcessDetail, ProcessEntry } from '../../core/runHistory.ts'
@@ -76,12 +77,9 @@ export async function closePlan(slot: PlanSlot): Promise<void> {
   await request('POST', '/api/plan/close', { slot })
 }
 
-export async function startApply(
-  slot: PlanSlot,
-  excludedKeys: string[],
-  onEvent: (event: ApplyEvent) => void,
-): Promise<void> {
-  await stream('POST', '/api/apply', { slot, excludedKeys }, applyEventSchema, onEvent)
+/** Puts the run of the plan under review in the queue, as do {@link startAssign}, {@link startAudio} and {@link startUndo}. */
+export async function startApply(plan: ApplyRequest): Promise<StartedRun> {
+  return startRun('/api/apply', plan)
 }
 
 export async function fetchPlanDetail(slot: PreparedSlot, source: string): Promise<PlanItemDetail> {
@@ -97,12 +95,12 @@ export async function previewAssign(assignment: Assignment, signal: AbortSignal)
 }
 
 /** Runs the plan of the preview; refused with `wrong-state` once that preview is out of date. */
-export async function startAssign(previewId: string, onEvent: (event: ApplyEvent) => void): Promise<void> {
-  await stream('POST', '/api/assign/apply', { previewId }, applyEventSchema, onEvent)
+export async function startAssign(previewId: string): Promise<StartedRun> {
+  return startRun('/api/assign/apply', { previewId })
 }
 
-export async function startAudio(audio: AudioApplyRequest, onEvent: (event: ApplyEvent) => void): Promise<void> {
-  await stream('POST', '/api/audio/apply', audio, applyEventSchema, onEvent)
+export async function startAudio(audio: AudioApplyRequest): Promise<StartedRun> {
+  return startRun('/api/audio/apply', audio)
 }
 
 export async function scanLibrary(tab: 'movies'): Promise<LibraryScanResult<MovieNode>>
@@ -148,16 +146,22 @@ export async function previewUndo(logPath: string): Promise<UndoPreview> {
   return undoPreviewSchema.parse(await (await request('POST', '/api/undo/preview', { logPath })).json())
 }
 
-export async function startUndo(logPath: string, onEvent: (event: UndoEvent) => void): Promise<void> {
-  await stream('POST', '/api/undo/apply', { logPath }, undoEventSchema, onEvent)
+export async function startUndo(logPath: string): Promise<StartedRun> {
+  return startRun('/api/undo/apply', { logPath })
+}
+
+/** Takes a run out of the queue before it begins, or dismisses one that could not begin. */
+export async function removeWaitingRun(id: string): Promise<void> {
+  await request('POST', '/api/run/waiting/remove', { id })
 }
 
 const joinRun =
-  <E>(schema: z.ZodType<E>): Connect<E> =>
+  <E>(schema: z.ZodType<E>) =>
+  (run: string): Connect<E> =>
   (onEvent) =>
-    stream('GET', '/api/run/events', undefined, schema, onEvent)
+    stream('GET', `/api/run/events?run=${encodeURIComponent(run)}`, undefined, schema, onEvent)
 
-/** Each joins the active run and gets its events from the start; the caller knows from the status which kind it is. */
+/** Each joins one run, also one that has ended not long ago, and gets its events from the start; the caller knows which kind it is. */
 export const joinPlanning = joinRun(planEventSchema)
 export const joinApply = joinRun(applyEventSchema)
 export const joinUndo = joinRun(undoEventSchema)
@@ -173,16 +177,16 @@ export async function isRunActive(isSame: (run: ActiveRun) => boolean): Promise<
   }
 }
 
-export async function pauseRun(): Promise<void> {
-  await request('POST', '/api/run/pause')
+export async function pauseRun(run: string): Promise<void> {
+  await request('POST', '/api/run/pause', { run })
 }
 
-export async function resumeRun(): Promise<void> {
-  await request('POST', '/api/run/resume')
+export async function resumeRun(run: string): Promise<void> {
+  await request('POST', '/api/run/resume', { run })
 }
 
-export async function cancelRun(): Promise<void> {
-  await request('POST', '/api/run/cancel')
+export async function cancelRun(run: string): Promise<void> {
+  await request('POST', '/api/run/cancel', { run })
 }
 
 /** Holds the tab's presence socket open; resolves when it closes, be it refused, cut or aborted. */
@@ -204,6 +208,10 @@ export async function leavePresence(connection: string): Promise<void> {
 
 export async function quit(): Promise<void> {
   await request('POST', '/api/quit')
+}
+
+async function startRun(path: string, body: unknown): Promise<StartedRun> {
+  return startedRunSchema.parse(await (await request('POST', path, body)).json())
 }
 
 async function stream<E>(

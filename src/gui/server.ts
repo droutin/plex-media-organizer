@@ -19,14 +19,14 @@ import {
   planRequestSchema,
   preparedSlotSchema,
   presenceLeaveRequestSchema,
+  runControlRequestSchema,
   undoRequestSchema,
   videoRequestSchema,
-  type ApplyEvent,
+  waitingRemoveRequestSchema,
   type ErrorCode,
   type ErrorMessage,
   type PlanEvent,
   type RunEvent,
-  type UndoEvent,
 } from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 import { TabPresence, type TabConnection } from './tabPresence.ts'
@@ -118,11 +118,11 @@ export function createGuiFetchHandler(
         return Response.json(await session.saveConfig(await parseBody(request, configDraftSchema)))
       case 'POST /api/plan': {
         const plan = await parseBody(request, planRequestSchema)
-        return streamRun<PlanEvent>((emit, gone) => session.buildInboxPlan(plan, emit, gone))
+        return streamPlan((emit, gone) => session.buildInboxPlan(plan, emit, gone))
       }
       case 'POST /api/library/plan': {
         const plan = await parseBody(request, libraryPlanRequestSchema)
-        return streamRun<PlanEvent>((emit, gone) => session.buildLibraryPlan(plan, emit, gone))
+        return streamPlan((emit, gone) => session.buildLibraryPlan(plan, emit, gone))
       }
       case 'POST /api/plan/close': {
         const { slot } = await parseBody(request, planCloseRequestSchema)
@@ -132,10 +132,8 @@ export function createGuiFetchHandler(
         const { slot, source } = await parseBody(request, planDetailRequestSchema)
         return Response.json(session.planDetail(slot, source))
       }
-      case 'POST /api/apply': {
-        const { slot, excludedKeys } = await parseBody(request, applyRequestSchema)
-        return streamRun<ApplyEvent>((emit, gone) => session.apply(slot, excludedKeys, emit, gone))
-      }
+      case 'POST /api/apply':
+        return Response.json(session.apply(await parseBody(request, applyRequestSchema)))
       case 'POST /api/assign/search': {
         const { kind, query } = await parseBody(request, assignSearchRequestSchema)
         return Response.json(await session.searchTmdb(kind, query))
@@ -146,12 +144,10 @@ export function createGuiFetchHandler(
       }
       case 'POST /api/assign/apply': {
         const { previewId } = await parseBody(request, assignApplyRequestSchema)
-        return streamRun<ApplyEvent>((emit, gone) => session.applyAssign(previewId, emit, gone))
+        return Response.json(session.applyAssign(previewId))
       }
-      case 'POST /api/audio/apply': {
-        const audio = await parseBody(request, audioApplyRequestSchema)
-        return streamRun<ApplyEvent>((emit, gone) => session.applyAudio(audio, emit, gone))
-      }
+      case 'POST /api/audio/apply':
+        return Response.json(await session.applyAudio(await parseBody(request, audioApplyRequestSchema)))
       case 'GET /api/library/image':
         return imageResponse(session, url.searchParams.get('path'))
       case 'POST /api/library/tags': {
@@ -179,20 +175,25 @@ export function createGuiFetchHandler(
       }
       case 'POST /api/undo/apply': {
         const { logPath } = await parseBody(request, undoRequestSchema)
-        return streamRun<UndoEvent>((emit, gone) => session.applyUndo(logPath, emit, gone))
+        return Response.json(session.applyUndo(logPath))
       }
       case 'GET /api/run/events': {
+        const run = url.searchParams.get('run')
+        if (run === null) throw new SessionError('bad-request', 'Chýba parameter run.')
         const stream = eventStream<RunEvent>()
-        return stream.response(session.followRun(stream.emit, stream.gone))
+        return stream.response(session.followRun(run, stream.emit, stream.gone))
       }
       case 'POST /api/run/pause':
-        session.pauseRun()
+        session.pauseRun((await parseBody(request, runControlRequestSchema)).run)
         return new Response(null, { status: 204 })
       case 'POST /api/run/resume':
-        session.resumeRun()
+        session.resumeRun((await parseBody(request, runControlRequestSchema)).run)
         return new Response(null, { status: 204 })
       case 'POST /api/run/cancel':
-        session.cancelRun()
+        session.cancelRun((await parseBody(request, runControlRequestSchema)).run)
+        return new Response(null, { status: 204 })
+      case 'POST /api/run/waiting/remove':
+        session.removeWaiting((await parseBody(request, waitingRemoveRequestSchema)).id)
         return new Response(null, { status: 204 })
       case 'POST /api/presence/leave': {
         const { connection } = await parseBody(request, presenceLeaveRequestSchema)
@@ -346,13 +347,11 @@ async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> 
 }
 
 /**
- * Answers with the HTTP error status when the run rejects before its first event, because the
+ * Answers with the HTTP error status when the plan rejects before its first event, because the
  * status line is gone once streaming starts. A later rejection becomes the stream's last event.
  */
-async function streamRun<E extends RunEvent>(
-  start: (emit: (event: E) => void, gone: AbortSignal) => Promise<void>,
-): Promise<Response> {
-  const stream = eventStream<E>()
+async function streamPlan(start: (emit: (event: PlanEvent) => void, gone: AbortSignal) => Promise<void>): Promise<Response> {
+  const stream = eventStream<PlanEvent>()
   const running = start(stream.emit, stream.gone)
   const rejected = await Promise.race([
     running.then(
@@ -431,6 +430,7 @@ function statusOf(code: ErrorCode): number {
     case 'busy':
     case 'wrong-state':
     case 'config-missing':
+    case 'plan-changed':
       return 409
     case 'bad-request':
     case 'unknown-source':

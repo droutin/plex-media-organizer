@@ -12,12 +12,13 @@ test.each<[string, Partial<ConfigDraft>, number]>([
 })
 
 test.each<[string, Parameters<typeof settingsSubtitle>[0]]>([
-  ['Všetko je uložené', { firstRun: false, isRunning: false, changes: 0 }],
-  ['1 neuložená zmena', { firstRun: false, isRunning: false, changes: 1 }],
-  ['2 neuložené zmeny', { firstRun: false, isRunning: false, changes: 2 }],
-  ['5 neuložených zmien', { firstRun: false, isRunning: false, changes: 5 }],
-  ['Beží operácia', { firstRun: false, isRunning: true, changes: 2 }],
-  ['Prvé spustenie', { firstRun: true, isRunning: false, changes: 2 }],
+  ['Všetko je uložené', { firstRun: false, blocker: null, changes: 0 }],
+  ['1 neuložená zmena', { firstRun: false, blocker: null, changes: 1 }],
+  ['2 neuložené zmeny', { firstRun: false, blocker: null, changes: 2 }],
+  ['5 neuložených zmien', { firstRun: false, blocker: null, changes: 5 }],
+  ['Beží operácia', { firstRun: false, blocker: 'run', changes: 2 }],
+  ['Operácia čaká v poradí', { firstRun: false, blocker: 'waiting', changes: 1 }],
+  ['Prvé spustenie', { firstRun: true, blocker: null, changes: 2 }],
 ])('says "%s" under the title', (subtitle, state) => {
   expect(settingsSubtitle(state)).toBe(subtitle)
 })

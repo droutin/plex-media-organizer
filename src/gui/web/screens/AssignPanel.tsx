@@ -1,5 +1,6 @@
 import { Check, CircleCheck, Film, RefreshCw, Search, Settings } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
+import type { Assignment } from '../../../core/assignPlan.ts'
 import { errorMessage } from '../../../core/errors.ts'
 import type { ConfigDraft } from '../../../core/configFields.ts'
 import type { UnmatchedNode } from '../../../core/library/libraryTypes.ts'
@@ -18,7 +19,6 @@ import {
   refusalText,
   titleRows,
   type AssignAction,
-  type AssignBlocker,
   type AssignFailure,
   type AssignKind,
   type AssignState,
@@ -27,19 +27,21 @@ import {
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { Line, Lines, PanelFrame, usePanelClose } from '../components/PlanDetailParts.tsx'
-import { fileName } from '../runText.ts'
-import type { AssignStart } from '../useRun.ts'
+import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
+import { isPlaceLocked } from '../flow.ts'
+import { fileName, QUEUE_NOTE } from '../runText.ts'
 import { useSlashFocus } from '../useSlashFocus.ts'
+import type { ShownAssign } from '../useWorkspace.ts'
 
 export interface AssignPanelProps {
   node: UnmatchedNode
   state: AssignState
   /** Null until the settings arrive. */
   config: ConfigDraft | null
-  /** The operation the move has to wait for. */
-  blocker: AssignBlocker | null
+  /** The runs of the queue that assign this video. */
+  queue: PlaceQueue
   onChange: (action: AssignAction) => void
-  onMove: (tab: AssignStart['tab'], previewId: string) => void
+  onMove: (tab: ShownAssign['tab'], previewId: string) => void
   onOpenSettings: () => void
   onCancel: () => void
   onClose: () => void
@@ -55,7 +57,7 @@ const KINDS: ReadonlyArray<{ id: AssignKind; label: string }> = [
 
 /** Finds the movie or the episode a video is on TMDb and shows where the video would go. */
 export function AssignPanel(props: AssignPanelProps) {
-  const { node, state, config, blocker, onChange, onOpenSettings } = props
+  const { node, state, config, queue, onChange, onOpenSettings } = props
   const closeRef = usePanelClose(props.onClose)
   const field = useRef<HTMLInputElement>(null)
   const reasonId = useId()
@@ -81,7 +83,7 @@ export function AssignPanel(props: AssignPanelProps) {
     if (state.preview.kind !== 'loading' || media === null) return
     const { previewRound: round } = state
     return requestAfterPause(
-      (signal) => previewAssign({ video: node.path, media }, signal),
+      (signal) => previewAgainOnce({ video: node.path, media }, signal),
       (preview) => onChange({ type: 'previewed', round, preview }),
       (failure) => onChange({ type: 'previewFailed', round, failure }),
     )
@@ -92,7 +94,7 @@ export function AssignPanel(props: AssignPanelProps) {
   const titles = titleRows(state)
   const notes = numberFields(state)
   const hint = nextStepHint(state)
-  const decision = moveDecision(state, blocker)
+  const decision = moveDecision(state)
   const blockedReason = decision.kind === 'blocked' ? decision.reason : null
   const answer = preview.kind === 'answered' ? preview.answer : null
   const refusal = answer === null ? null : refusalText(answer)
@@ -108,7 +110,7 @@ export function AssignPanel(props: AssignPanelProps) {
           <Button
             kind="primary"
             icon={Check}
-            disabled={decision.kind === 'blocked'}
+            disabled={decision.kind === 'blocked' || isPlaceLocked(queue)}
             aria-describedby={reasonId}
             onClick={() => {
               if (decision.kind === 'allowed') props.onMove(ASSIGN_TABS[state.kind], decision.previewId)
@@ -119,6 +121,7 @@ export function AssignPanel(props: AssignPanelProps) {
         </>
       }
     >
+      <QueueNotices {...queue} />
       <div className="assign-search">
         <div className="plan-filters" role="group" aria-label="Čo je to za video">
           {KINDS.map(({ id, label }) => (
@@ -193,7 +196,8 @@ export function AssignPanel(props: AssignPanelProps) {
       {answer?.kind === 'ready' && <Preview preview={answer} config={config} />}
       <div id={reasonId} role="status">
         {hint !== null && <p className="muted small">{hint}</p>}
-        {blockedReason !== null && <Notice tone={blocker === null ? 'warning' : 'info'}>{blockedReason}</Notice>}
+        {blockedReason !== null && <Notice tone="warning">{blockedReason}</Notice>}
+        {decision.kind === 'allowed' && queue.isBusy && <p className="muted small">{QUEUE_NOTE}</p>}
       </div>
     </PanelFrame>
   )
@@ -272,6 +276,16 @@ function Preview({ preview, config }: { preview: Extract<AssignPreview, { kind: 
       <p className="muted small">{previewNote(config, companions)}</p>
     </>
   )
+}
+
+/** A run that began or ended meanwhile drops the preview, so that refusal is not worth a word unless it comes twice. */
+async function previewAgainOnce(assignment: Assignment, signal: AbortSignal): Promise<AssignPreview> {
+  try {
+    return await previewAssign(assignment, signal)
+  } catch (error) {
+    if (!hasApiCode(error, 'wrong-state')) throw error
+    return previewAssign(assignment, signal)
+  }
 }
 
 /** Sends the request once the user pauses; the returned cleanup drops it, answer included. */

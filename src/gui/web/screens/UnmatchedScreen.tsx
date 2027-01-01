@@ -8,19 +8,19 @@ import {
   initialAssign,
   parentFolder,
   type AssignAction,
-  type AssignBlocker,
   type AssignState,
 } from '../assignView.ts'
 import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
+import type { PlaceQueue } from '../components/QueueNotices.tsx'
 import { ScanWarnings } from '../components/ScanWarnings.tsx'
+import { isPending, waitingWith } from '../flow.ts'
 import { TAB_LABELS } from '../labels.ts'
 import { useRuns } from '../RunsProvider.tsx'
 import { fileName, videoCountLabel, videoName } from '../runText.ts'
 import { useGridKeys } from '../useGridKeys.ts'
-import type { AssignStart } from '../useRun.ts'
-import type { ScanState } from '../useWorkspace.ts'
+import type { ScanState, ShownAssign } from '../useWorkspace.ts'
 import { AssignPanel } from './AssignPanel.tsx'
 import { RunPanel } from './RunPanel.tsx'
 import { AssignResultPanel, sizeLabel, UnmatchedDetail } from './UnmatchedDetail.tsx'
@@ -29,19 +29,21 @@ import { useConfigDraft } from '../useConfigDraft.ts'
 export interface UnmatchedScreenProps {
   scan: ScanState<UnmatchedNode[]>
   /** The run on the screen, kept until its result is closed. */
-  run: AssignStart | null
-  /** Counts the ends of runs; the server drops the preview at each. */
+  run: ShownAssign | null
+  /** The server drops the preview whenever a run begins or ends: this counts the ends, `activeRunId` changes with both. */
   runEnds: number
-  /** The operation a move has to wait for. */
-  blocker: AssignBlocker | null
+  activeRunId: string | null
+  /** The assign runs of the queue, of every video. */
+  queue: PlaceQueue
   onRescan: () => void
-  onMove: (tab: AssignStart['tab'], previewId: string) => void
+  /** Resolves once the run is in the queue or was refused. */
+  onMove: (tab: ShownAssign['tab'], source: string, previewId: string) => Promise<boolean>
   onRunClosed: () => void
   onOpen: (page: 'settings' | 'processes') => void
 }
 
 /** The page of unrecognized videos: their list, why each is here, and its assignment. It stays mounted, so what was chosen on it is kept. */
-export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove, onRunClosed, onOpen }: UnmatchedScreenProps) {
+export function UnmatchedScreen({ scan, run, runEnds, activeRunId, queue, onRescan, onMove, onRunClosed, onOpen }: UnmatchedScreenProps) {
   const config = useConfigDraft(scan.kind)
   const controls = useRuns().unmatched
   const [opened, setOpened] = useState<UnmatchedNode | null>(null)
@@ -61,18 +63,20 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
     if (node === null) setAssign(null)
     else changeAssign({ type: 'refreshed' })
   }
-  useEffect(() => changeAssign({ type: 'refreshed' }), [runEnds])
+  useEffect(() => changeAssign({ type: 'refreshed' }), [runEnds, activeRunId])
 
   const result = run === null ? null : assignResult(controls)
   const isRunGoing = run !== null && result === null
-  // after a reload only the run knows which video it moves
   const runVideo = run === null ? undefined : controls.state.items.find(isVideoItem)
-  const activeId = runVideo?.key ?? opened?.id ?? null
+  // after a reload only the run knows which video it moves
+  const runSource = runVideo?.key ?? run?.source ?? null
+  // the run of one video must not take the panel from another one the user works on
+  const isRunShown = run !== null && (opened === null || opened.id === runSource)
+  const activeId = (isRunShown ? runSource : null) ?? opened?.id ?? null
 
   const openVideo = useCallback(
     (id: string) => {
-      if (isRunGoing) return
-      if (run !== null) onRunClosed()
+      if (run !== null && !isRunGoing) onRunClosed()
       setOpened(view?.find((node) => node.id === id) ?? null)
       setAssign(null)
     },
@@ -163,7 +167,7 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
                 }
               />
             ) : (
-              <UnmatchedTable nodes={scan.view} activeId={activeId} isLocked={isRunGoing} onOpen={openVideo} />
+              <UnmatchedTable nodes={scan.view} activeId={activeId} onOpen={openVideo} />
             )}
           </>
         )
@@ -171,9 +175,9 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
   }
 
   function sidePanel(): ReactNode {
-    if (run !== null) {
+    if (run !== null && isRunShown) {
       if (result === null) {
-        const name = runVideo === undefined ? fileName(opened?.path ?? '') : videoName(runVideo)
+        const name = runVideo === undefined ? fileName(runSource ?? '') : videoName(runVideo)
         return <RunPanel slot="unmatched" run={controls} now={new Date()} video={name} />
       }
       const stayed = result.kind === 'stayed' ? view?.find((node) => node.id === result.source) : undefined
@@ -188,8 +192,9 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
       )
     }
     if (opened === null) return null
-    if (assign === null) {
-      return <UnmatchedDetail node={opened} config={config} onAssign={() => setAssign(initialAssign(opened.titleGuess))} onClose={closePanel} />
+    const ownQueue = { ...queue, entries: waitingWith(queue.entries, [opened.path]) }
+    if (assign === null || ownQueue.entries.some(isPending)) {
+      return <UnmatchedDetail node={opened} config={config} queue={ownQueue} onAssign={() => setAssign(initialAssign(opened.titleGuess))} onClose={closePanel} />
     }
     return (
       <AssignPanel
@@ -197,14 +202,20 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
         node={opened}
         state={assign}
         config={config}
-        blocker={blocker}
+        queue={ownQueue}
         onChange={changeAssign}
-        onMove={onMove}
+        onMove={(tab, previewId) => void move(tab, opened.path, previewId)}
         onOpenSettings={() => onOpen('settings')}
         onCancel={() => setAssign(null)}
         onClose={closePanel}
       />
     )
+  }
+
+  /** The server holds the preview no more, whether the run was taken or refused. */
+  async function move(tab: ShownAssign['tab'], source: string, previewId: string) {
+    await onMove(tab, source, previewId)
+    changeAssign({ type: 'refreshed' })
   }
 
   /** Goes from a result back to the choice; after a reload there is none and it starts anew. */
@@ -218,7 +229,7 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
     const rows = page.current
     const row = rows?.querySelector<HTMLElement>('[data-row][aria-current]') ?? rows?.querySelector<HTMLElement>('[data-row]')
     row?.focus()
-    if (run !== null) onRunClosed()
+    if (run !== null && !isRunGoing) onRunClosed()
     setOpened(null)
     setAssign(null)
   }
@@ -227,13 +238,11 @@ export function UnmatchedScreen({ scan, run, runEnds, blocker, onRescan, onMove,
 interface UnmatchedTableProps {
   nodes: readonly UnmatchedNode[]
   activeId: string | null
-  /** While the run goes on its panel stays, so no row opens. */
-  isLocked: boolean
   onOpen: (id: string) => void
 }
 
 // the page redraws with every event of a run, the list does not
-const UnmatchedTable = memo(function UnmatchedTable({ nodes, activeId, isLocked, onOpen }: UnmatchedTableProps) {
+const UnmatchedTable = memo(function UnmatchedTable({ nodes, activeId, onOpen }: UnmatchedTableProps) {
   const items = useMemo(() => nodes.map(({ id }) => ({ id, depth: 0, isExpandable: false })), [nodes])
   const keys = useGridKeys({ items, columns: 1, onToggleExpanded: onOpen, onToggleSelected: onOpen, onOpen })
   return (
@@ -249,7 +258,7 @@ const UnmatchedTable = memo(function UnmatchedTable({ nodes, activeId, isLocked,
         return (
           <div
             key={node.id}
-            className={`plan-row${isLocked ? '' : ' plan-row-clickable'}`}
+            className="plan-row plan-row-clickable"
             role="row"
             data-row
             tabIndex={node.id === keys.tabbableId ? 0 : -1}

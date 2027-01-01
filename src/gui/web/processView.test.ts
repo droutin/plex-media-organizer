@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { ProcessDetail, ProcessEntry, ProcessRun, ProcessUndo } from '../../core/runHistory.ts'
-import type { UndoPreview } from '../protocol.ts'
+import type { UndoPreview, WaitingRun } from '../protocol.ts'
 import { audioEdit, audioRun, pictureKey, pictureRun, startAudioStep } from './planFixtures.ts'
-import { finishedPanel, processList, undoConfirm, undoWaitText, undoWorkRows, type ProcessOperation, type UndoButton } from './processView.ts'
+import { finishedPanel, processList, undoConfirm, undoWorkRows, type ProcessOperation, type UndoButton } from './processView.ts'
 import { initialRunState, reduceApply, reduceUndo } from './runState.ts'
 
 const NOW = new Date(2026, 11, 31, 15, 0)
@@ -30,7 +30,7 @@ function counts(overrides: Partial<UndoPreview['counts']> = {}): UndoPreview['co
 }
 
 function card(overrides: Partial<ProcessEntry>) {
-  return processList(null, [entry(overrides)], NOW).finished[0]!
+  return processList(null, [], [entry(overrides)], NOW).finished[0]!
 }
 
 describe('finished card', () => {
@@ -89,18 +89,49 @@ describe('running card', () => {
     ['an apply run', { kind: 'apply', slot: 'inbox', state: step }, { title: 'Usporiadať videá', statusText: 'Prebieha', detail: 'The Mentalist S01E07, zápis tagov', countText: '0 z 12 videí' }],
     ['a change of audio tracks', { kind: 'apply', slot: 'audio', state: audio }, { title: 'Zmeniť zvukové stopy', detail: 'The Bear S03E01, zmena zvukových stôp', countText: '0 z 1 videa' }],
     ['an undo', { kind: 'undo', state: undo }, { title: 'Vrátiť zápis metadát', countText: '0 z 56 krokov', percentText: '0 %' }],
-    ['a paused plan', { kind: 'planning', place: { slot: 'inbox' }, progress: { done: 2, total: 4 }, control: 'paused' }, { title: 'Príprava plánu', statusText: 'Pozastavené', countText: '2 zo 4 titulov', percentText: '50 %' }],
+    ['a paused plan', { kind: 'planning', place: { slot: 'inbox' }, runId: 'r', progress: { done: 2, total: 4 }, control: 'paused' }, { title: 'Príprava plánu', statusText: 'Pozastavené', countText: '2 zo 4 titulov', percentText: '50 %' }],
   ])('shows %s', (_, operation, expected) => {
-    expect(processList(operation, [], NOW).running).toMatchObject(expected)
+    expect(processList(operation, [], [], NOW).running).toMatchObject(expected)
   })
 
-  test.each<[string, ProcessOperation, UndoButton['kind']]>([
-    ['an apply run', { kind: 'apply', slot: 'inbox', state: step }, 'disabled'],
-    ['an undo', { kind: 'undo', state: undo }, 'disabled'],
-    ['making a plan', { kind: 'planning', place: { slot: 'inbox' }, progress: null, control: 'running' }, 'enabled'],
-  ])('leaves Vrátiť of a finished run right during %s', (_, operation, kind) => {
-    expect(processList(operation, [entry()], NOW).finished[0]!.undoButton?.kind).toBe(kind)
+  const undoOf = (logPath: string, state: WaitingRun['state']): WaitingRun => ({ id: 'u', state, what: { kind: 'undo', logPath, mode: 'Apply' } })
+  const { logPath } = entry()
+
+  test.each<[string, ProcessOperation | null, WaitingRun[], UndoButton]>([
+    ['an apply run', { kind: 'apply', slot: 'inbox', state: step }, [], { kind: 'enabled' }],
+    ['its own undo', { kind: 'undo', state: undo }, [], { kind: 'disabled', reason: 'Vrátenie tohto behu práve prebieha.' }],
+    ['the wait of its undo', null, [undoOf(logPath, { kind: 'waiting' })], { kind: 'disabled', reason: 'Vrátenie tohto behu už čaká v poradí.' }],
+    ['the wait of another undo', null, [undoOf('D:\\logs\\b.csv', { kind: 'waiting' })], { kind: 'enabled' }],
+    ['the list of an undo that could not begin', null, [undoOf(logPath, { kind: 'failed', reason: '' })], { kind: 'enabled' }],
+  ])('leaves Vrátiť of a finished run right during %s', (_, operation, waiting, button) => {
+    expect(processList(operation, waiting, [entry()], NOW).finished[0]!.undoButton).toEqual(button)
   })
+})
+
+const WAITING: WaitingRun['state'] = { kind: 'waiting' }
+const inboxRun = (state: WaitingRun['state']): WaitingRun => ({ id: 'i', state, what: { kind: 'inbox', videos: 3, excludedKeys: [] } })
+
+test.each<[string, WaitingRun, object]>([
+  ['new videos', inboxRun(WAITING), { title: 'Usporiadať videá', statusText: 'Čaká v poradí', detail: '3 videá', removeLabel: 'Zrušiť' }],
+  [
+    'an undo being checked',
+    { id: 'u', state: { kind: 'starting' }, what: { kind: 'undo', logPath: 'D:\\logs\\a.csv', mode: 'Tag' } },
+    { title: 'Vrátiť zápis metadát', statusText: 'Overuje sa pred spustením', detail: 'a.csv', removeLabel: 'Zrušiť' },
+  ],
+  [
+    'an audio change that could not begin',
+    { id: 'a', state: { kind: 'failed', reason: 'Video zmizlo.' }, what: { kind: 'audio', tab: 'shows', edits: [audioEdit(1, { mainId: 2, removedIds: [] })] } },
+    { title: 'Zmeniť zvukové stopy', tone: 'danger', detail: 'The Bear (2022) E01.mkv: Video zmizlo.', removeLabel: 'Zavrieť' },
+  ],
+])('shows in the queue %s', (_, run, expected) => {
+  expect(processList(null, [run], [], NOW).waiting).toMatchObject([expected])
+})
+
+test('counts the runs that wait, not those that could not begin', () => {
+  const subtitle = (...waiting: WaitingRun[]) => processList(null, waiting, [], NOW).subtitle
+  const runs = (count: number) => Array.from({ length: count }, () => inboxRun(WAITING))
+  expect([1, 2, 5].map((count) => subtitle(...runs(count)))).toEqual(['1 čaká', '2 čakajú', '5 čaká'])
+  expect(subtitle(inboxRun({ kind: 'failed', reason: '' }))).toBe('')
 })
 
 test.each<[number, boolean, string]>([
@@ -110,9 +141,9 @@ test.each<[number, boolean, string]>([
   [5, false, '5 skončených'],
   [0, true, '1 beží'],
 ])('counts %i finished runs in the subtitle, one running: %p', (finished, isRunning, subtitle) => {
-  const operation: ProcessOperation | null = isRunning ? { kind: 'planning', place: { slot: 'inbox' }, progress: null, control: 'running' } : null
+  const operation: ProcessOperation | null = isRunning ? { kind: 'planning', place: { slot: 'inbox' }, runId: 'r', progress: null, control: 'running' } : null
   const entries = Array.from({ length: finished }, () => entry())
-  expect(processList(operation, entries, NOW).subtitle).toBe(subtitle)
+  expect(processList(operation, [], entries, NOW).subtitle).toBe(subtitle)
 })
 
 test.each<[Partial<UndoPreview['counts']>, string, string]>([
@@ -129,14 +160,6 @@ test('lists only the work an undo has', () => {
     { label: 'Zmazanie', text: '34 súborov' },
     { label: 'Tagy', text: 'Ostanú v súboroch' },
   ])
-})
-
-test.each<[string, ProcessOperation | null, RegExp]>([
-  ['a run of another tab', null, /čo práve beží/],
-  ['a plan', { kind: 'planning', place: { slot: 'inbox' }, progress: null, control: 'running' }, /skončí príprava plánu/],
-  ['a paused plan', { kind: 'planning', place: { slot: 'inbox' }, progress: null, control: 'paused' }, /je pozastavená/],
-])('says that an undo waits for %s', (_, operation, text) => {
-  expect(undoWaitText(operation)).toMatch(text)
 })
 
 test.each<[string, Partial<ProcessEntry>, string]>([

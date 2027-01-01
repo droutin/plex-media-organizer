@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { PlanItem } from '../../core/planItems.ts'
-import { inboxSelectionAfter, libraryPlanAfter, libraryPlanOf, PLANNING_STARTED, planStateAfter, type InboxState, type LibraryPlan, type LibraryPlanChange } from './planState.ts'
+import { inboxSelectionAfter, libraryPlanAfter, libraryPlanOf, PLANNING_STARTED, planStateAfter, selectionWithout, type InboxState, type LibraryPlan, type LibraryPlanChange } from './planState.ts'
 
 function item(key: string): PlanItem {
   return {
@@ -27,11 +27,11 @@ describe('inboxSelectionAfter', () => {
   const heatUnticked = { items: [heat, alien], selected: new Set(['alien']) }
 
   test.each<[string, InboxState, string[]]>([
-    ['keeps the choice while the plan is made again', { kind: 'planning', progress: null, control: 'running' }, ['alien']],
+    ['keeps the choice while the plan is made again', PLANNING_STARTED, ['alien']],
     ['keeps the choice while the plan waits for another run', { kind: 'waiting' }, ['alien']],
     ['keeps the choice when planning fails', { kind: 'error', message: 'offline' }, ['alien']],
     ['keeps the choice when planning is cancelled', { kind: 'cancelled' }, ['alien']],
-    ['keeps an unticked video unticked in the new plan and ticks a new one', { kind: 'ready', items: [heat, dune] }, ['dune']],
+    ['keeps an unticked video unticked in the new plan and ticks a new one', { kind: 'ready', planId: 'p2', items: [heat, dune] }, ['dune']],
   ])('%s', (_case, state, ticked) => {
     expect([...inboxSelectionAfter(heatUnticked, state).selected]).toEqual(ticked)
   })
@@ -39,15 +39,25 @@ describe('inboxSelectionAfter', () => {
 
 test('a new library plan starts with everything ticked', () => {
   const items = [heat, alien]
-  expect(libraryPlanOf({ kind: 'ready', items })).toEqual({ kind: 'ready', items, selected: new Set(['heat', 'alien']) })
+  expect(libraryPlanOf({ kind: 'ready', planId: 'p1', items })).toEqual({ kind: 'ready', planId: 'p1', items, selected: new Set(['heat', 'alien']) })
+})
+
+test('a plan read again for a waiting run has the choice it was confirmed with', () => {
+  expect([...selectionWithout(['heat'], [heat, alien]).selected]).toEqual(['alien'])
+})
+
+test('a plan can be steered by the id of its first event while it goes on', () => {
+  const started = planStateAfter(PLANNING_STARTED, { type: 'started', runId: 'r1' })
+
+  expect(planStateAfter(started, { type: 'progress', done: 1, total: 5 })).toMatchObject({ kind: 'planning', runId: 'r1' })
 })
 
 describe('libraryPlanAfter', () => {
   const items = [heat, alien]
   const reloaded = [heat, alien, dune]
-  const ready: LibraryPlan = { kind: 'ready', items, selected: new Set(['alien']) }
+  const ready: LibraryPlan = { kind: 'ready', planId: 'p1', items, selected: new Set(['alien']) }
   const closing: LibraryPlan = { ...ready, kind: 'closing' }
-  const planning: LibraryPlan = { kind: 'planning', progress: null, control: 'running' }
+  const planning: LibraryPlan = PLANNING_STARTED
 
   test.each<[string, LibraryPlan, LibraryPlanChange, LibraryPlan]>([
     ['takes over what the user ticked', ready, { type: 'selected', selected: new Set() }, { ...ready, selected: new Set() }],
@@ -56,10 +66,10 @@ describe('libraryPlanAfter', () => {
     [
       'keeps an unticked video unticked after a reload',
       ready,
-      { type: 'reloaded', items: reloaded },
-      { ...ready, items: reloaded, selected: new Set(['alien', 'dune']) },
+      { type: 'reloaded', planId: 'p2', items: reloaded },
+      { ...ready, planId: 'p2', items: reloaded, selected: new Set(['alien', 'dune']) },
     ],
-    ['ignores a late reload while another plan is made', planning, { type: 'reloaded', items: reloaded }, planning],
+    ['ignores a late reload while another plan is made', planning, { type: 'reloaded', planId: 'p2', items: reloaded }, planning],
   ])('%s', (_case, plan, change, expected) => {
     expect(libraryPlanAfter(plan, change)).toEqual(expected)
   })
@@ -70,5 +80,5 @@ test('a paused plan stays paused while lookups already sent report progress', ()
 
   const state = planStateAfter(paused, { type: 'progress', done: 2, total: 5 })
 
-  expect(state).toEqual({ kind: 'planning', progress: { done: 2, total: 5 }, control: 'paused' })
+  expect(state).toEqual({ kind: 'planning', runId: null, progress: { done: 2, total: 5 }, control: 'paused' })
 })

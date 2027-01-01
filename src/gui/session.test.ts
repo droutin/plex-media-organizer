@@ -20,7 +20,19 @@ import { openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import { TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
 import { TmdbMovieDetailsSchema, TmdbSeasonSchema, TmdbTvDetailsSchema } from '../core/tmdbSchemas.ts'
 import type { NfoPayload } from '../core/types.ts'
-import type { ApplyEvent, AudioApplyRequest, LibraryPlanRequest, PlanEvent, RunEvent, UndoEvent } from './protocol.ts'
+import {
+  applyEventSchema,
+  undoEventSchema,
+  type ApplyEvent,
+  type ApplyRequest,
+  type AudioApplyRequest,
+  type LibraryPlanRequest,
+  type PlanEvent,
+  type PreparedSlot,
+  type RunEvent,
+  type StartedRun,
+  type UndoEvent,
+} from './protocol.ts'
 import { GuiSession, SessionError } from './session.ts'
 
 let dir: string
@@ -88,10 +100,40 @@ const planned = (events: PlanEvent[]) => events.flatMap((event) => (event.type =
 const applyRowsOf = (events: ApplyEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
 const undoRowsOf = (events: UndoEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
 
+/** Follows a started run to its end; one that is still being checked is joined as soon as it begins. */
+async function follow(target: GuiSession, { id }: StartedRun, emit: (event: RunEvent) => void): Promise<void> {
+  while (target.status().waiting.some((entry) => entry.id === id && entry.state.kind !== 'failed')) await setTimeout(1)
+  await target.followRun(id, emit)
+}
+
+const asApply = (emit: (event: ApplyEvent) => void) => (event: RunEvent) => emit(applyEventSchema.parse(event))
+
+async function runPlan(target: GuiSession, slot: PreparedSlot, excludedKeys: string[], emit: (event: ApplyEvent) => void): Promise<void> {
+  await follow(target, target.apply({ slot, planId: target.planItems(slot).planId, excludedKeys }), asApply(emit))
+}
+
+async function runAssign(target: GuiSession, previewId: string, emit: (event: ApplyEvent) => void): Promise<void> {
+  await follow(target, target.applyAssign(previewId), asApply(emit))
+}
+
+async function runAudio(target: GuiSession, request: AudioApplyRequest, emit: (event: ApplyEvent) => void): Promise<void> {
+  await follow(target, await target.applyAudio(request), asApply(emit))
+}
+
+async function runUndo(target: GuiSession, logPath: string, emit: (event: UndoEvent) => void): Promise<void> {
+  await follow(target, target.applyUndo(logPath), (event) => emit(undoEventSchema.parse(event)))
+}
+
+function activeId(target: GuiSession): string {
+  const { activeRun } = target.status()
+  if (activeRun === null) throw new Error('expected an active run')
+  return activeRun.id
+}
+
 async function planAndApply(target: GuiSession, excluded: string[] = []): Promise<ApplyEvent[]> {
   await target.buildInboxPlan({ refresh: false }, () => undefined)
   const apply = collector<ApplyEvent>()
-  await target.apply('inbox', excluded, apply.emit)
+  await runPlan(target, 'inbox', excluded, apply.emit)
   return apply.events
 }
 
@@ -143,8 +185,7 @@ describe('buildInboxPlan', () => {
 
     await target.buildInboxPlan({ refresh: false }, plan.emit)
 
-    expect(plan.events).toHaveLength(1)
-    expect(plan.events[0]).toMatchObject({ type: 'error', code: 'internal' })
+    expect(plan.events).toMatchObject([{ type: 'started' }, { type: 'error', code: 'internal' }])
     expect(logged).toHaveBeenCalledTimes(1)
     expect(logged.mock.calls[0]?.[0]).toBeInstanceOf(Error)
     expect(await target.closePlan('inbox')).toBe('nothing-to-save')
@@ -163,7 +204,7 @@ test('a plan that breaks for its own reason after a cancel reports the error', a
       cache: fakeTmdbCache(),
       client: fakeTmdbClient({
         searchMovie: async () => {
-          target.cancelRun()
+          target.cancelRun(activeId(target))
           throw new Error('cache je poškodená')
         },
       }),
@@ -183,7 +224,7 @@ describe('apply', () => {
     const target = await session()
     await target.buildInboxPlan({ refresh: false }, () => undefined)
     const logLinesSeen: number[] = []
-    await target.apply('inbox', [], (event) => {
+    await runPlan(target, 'inbox', [], (event) => {
       if (event.type !== 'row') return
       const [logName] = readdirSync(join(dir, 'logs')).filter((name) => name.endsWith('-apply.csv'))
       logLinesSeen.push(readFileSync(join(dir, 'logs', logName!), 'utf8').trimEnd().split('\r\n').length)
@@ -201,7 +242,7 @@ describe('apply', () => {
 
   test('is rejected with wrong-state before any plan exists', async () => {
     const target = await session()
-    await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    expect(() => target.apply({ slot: 'inbox', planId: 'none', excludedKeys: [] })).toThrow(expect.objectContaining({ code: 'wrong-state' }))
   })
 
   test('emits rows in order, moves files, skips the excluded source in the log and refuses a second apply', async () => {
@@ -210,7 +251,7 @@ describe('apply', () => {
     const excluded = join(dir, 'inbox', 'Heat.1995.mkv')
     const apply = collector<ApplyEvent>()
 
-    await target.apply('inbox', [excluded], apply.emit)
+    await runPlan(target, 'inbox', [excluded], apply.emit)
 
     const rows = applyRowsOf(apply.events)
     expect(rows.map((event) => event.index)).toEqual([0, 1, 2])
@@ -223,14 +264,38 @@ describe('apply', () => {
     expect(done.logPath.endsWith('-apply.csv')).toBe(true)
     const log = await readRunLog(done.logPath)
     expect(log.find((row) => row.source === excluded)?.status).toBe('Skipped')
-    await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    expect(() => target.apply({ slot: 'inbox', planId: 'none', excludedKeys: [] })).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+  })
+
+  test('leaves the subtitles of an excluded video where they are', async () => {
+    for (const name of ['Alien.1979.srt', 'Heat.1995.srt']) await writeFile(join(dir, 'inbox', name), '')
+    const target = await session()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+    const apply = collector<ApplyEvent>()
+
+    await runPlan(target, 'inbox', [join(dir, 'inbox', 'Heat.1995.mkv')], apply.emit)
+
+    expect((await readdir(join(dir, 'inbox'))).sort()).toEqual(['Heat.1995.mkv', 'Heat.1995.srt'])
+    const subtitle = applyRowsOf(apply.events).find(({ row }) => row.source.endsWith('Heat.1995.srt'))
+    expect(subtitle?.row).toMatchObject({ status: 'Skipped', reason: 'Vylúčené používateľom v náhľade.' })
+  })
+
+  test('refuses a plan other than the one the user confirmed', async () => {
+    const target = await session()
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+    const { planId } = target.planItems('inbox')
+    await target.buildInboxPlan({ refresh: false }, () => undefined)
+
+    expect(() => target.apply({ slot: 'inbox', planId, excludedKeys: [] })).toThrow(expect.objectContaining({ code: 'plan-changed' }))
+    expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
   })
 
   test('rejects an excluded source missing from the plan and changes nothing', async () => {
     const target = await session()
     await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    const rejection = target.apply('inbox', ['C:\\nowhere\\ghost.mkv'], () => undefined)
+    const rejection = runPlan(target, 'inbox', ['C:\\nowhere\\ghost.mkv'], () => undefined)
 
     await expect(rejection).rejects.toMatchObject({ code: 'unknown-source' })
     await expect(rejection).rejects.toThrow('ghost.mkv')
@@ -269,7 +334,7 @@ describe('apply', () => {
     let logPath = ''
     const apply = collector<ApplyEvent>()
 
-    await target.apply('inbox', [], (event) => {
+    await runPlan(target, 'inbox', [], (event) => {
       // A run log that turns read-only mid-run makes the final save fail as well as the writer cleanup.
       if (event.type === 'row' && logPath === '') {
         const [name] = readdirSync(join(dir, 'logs')).filter((file) => file.endsWith('-apply.csv'))
@@ -315,7 +380,8 @@ describe('apply', () => {
     await target.buildInboxPlan({ refresh: false }, () => undefined)
     const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
 
-    await target.apply('inbox', [], () => { throw new Error('client gone') })
+    await runPlan(target, 'inbox', [], () => { throw new Error('client gone') })
+    await target.whenIdle()
 
     expect(warned).toHaveBeenCalledTimes(1)
     expect(await exists(join(dir, 'Movies', 'Inception (2010)', 'Inception (2010).mkv'))).toBe(true)
@@ -388,7 +454,7 @@ describe('closePlan', () => {
     const closing = target.closePlan('inbox')
     const apply = collector<ApplyEvent>()
 
-    await expect(target.apply('inbox', [], apply.emit)).rejects.toMatchObject({ code: 'busy' })
+    await expect(runPlan(target, 'inbox', [], apply.emit)).rejects.toMatchObject({ code: 'busy' })
     expect(await closing).toBe('saved')
   })
 
@@ -411,7 +477,7 @@ describe('closePlan', () => {
 
     await rm(join(dir, 'logs'))
     const apply = collector<ApplyEvent>()
-    await target.apply('inbox', [], apply.emit)
+    await runPlan(target, 'inbox', [], apply.emit)
     expect(apply.events.at(-1)?.type).toBe('done')
   })
 
@@ -482,6 +548,7 @@ describe('status', () => {
       errorsLogPath: join(logs, 'plexmo-errors.log'),
       unfinishedRun: { kind: 'run', label: 'Usporiadať', runId: 'r1', total: 3, logPath: 'x.csv', startedAt: new Date(2026, 10, 9, 18, 30).toISOString() },
       activeRun: null,
+      waiting: [],
       quitting: false,
     })
     const first = target.status().unfinishedRun
@@ -511,7 +578,7 @@ describe('undo', () => {
     const logPath = await applyDoneLog(target)
     await target.previewUndo(logPath)
     crashLog.events.length = 0
-    await target.applyUndo(logPath, () => undefined)
+    await runUndo(target, logPath, () => undefined)
     expect(crashLog.events.filter((event) => !event.startsWith('step'))).toEqual([
       'started undo Vrátiť beh 3',
       'finished Moved: 3',
@@ -532,7 +599,7 @@ describe('undo', () => {
     expect(preview).toMatchObject({ logPath, mode: 'Apply', counts: { moves: 3, videos: 3, subtitles: 0, deletes: 0, restores: 0, retainedTagWrites: 0 } })
 
     const undo = collector<UndoEvent>()
-    await target.applyUndo(logPath, undo.emit)
+    await runUndo(target, logPath, undo.emit)
 
     expect(undoRowsOf(undo.events).map((event) => event.index)).toEqual([0, 1, 2])
     expect(undo.events.at(-1)).toMatchObject({ type: 'done', summary: { moved: 3, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
@@ -552,14 +619,14 @@ describe('undo', () => {
 
   test('applyUndo is rejected outside undo review', async () => {
     const target = await session()
-    await expect(target.applyUndo('run.csv', () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runUndo(target, 'run.csv', () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
   })
 
   test('applyUndo refuses a log other than the previewed one and moves nothing', async () => {
     const target = await session()
     await target.previewUndo(await applyDoneLog(target))
 
-    await expect(target.applyUndo(join(dir, 'logs', 'other.csv'), () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runUndo(target, join(dir, 'logs', 'other.csv'), () => undefined)).rejects.toMatchObject({ code: 'wrong-state' })
 
     for (const name of MOVIES) expect(await exists(join(dir, 'inbox', name))).toBe(false)
   })
@@ -578,7 +645,7 @@ describe('run records', () => {
     const [first] = target.planItems('inbox').items
     let recordAtDone = ''
 
-    await target.apply('inbox', [first!.key], (event) => {
+    await runPlan(target, 'inbox', [first!.key], (event) => {
       // read at once, so a record written after the event would not be there
       if (event.type === 'done') recordAtDone = readFileSync(event.logPath.replace('.csv', '.json'), 'utf8')
     })
@@ -596,8 +663,8 @@ describe('run records', () => {
     const target = await session()
     await target.buildInboxPlan({ refresh: false }, () => undefined)
 
-    await target.apply('inbox', [], (event) => {
-      if (event.type === 'row' && event.index === 0) target.cancelRun()
+    await runPlan(target, 'inbox', [], (event) => {
+      if (event.type === 'row' && event.index === 0) target.cancelRun(activeId(target))
     })
 
     expect((await only(target)).run).toMatchObject({ kind: 'stopped', videosTotal: 3, videosFinished: 1 })
@@ -628,7 +695,7 @@ describe('run records', () => {
       'a stopped undo',
       async () => undefined,
       (event, target) => {
-        if (event.type === 'row' && event.index === 0) target.cancelRun()
+        if (event.type === 'row' && event.index === 0) target.cancelRun(activeId(target))
       },
       { undo: { kind: 'done', isStopped: true }, undoBlock: null },
     ],
@@ -649,7 +716,7 @@ describe('run records', () => {
     await target.previewUndo(logPath)
     await before(target)
 
-    await target.applyUndo(logPath, (event) => onEvent(event, target))
+    await runUndo(target, logPath, (event) => onEvent(event, target))
 
     expect(await only(target)).toMatchObject({ run: { kind: 'done' }, ...expected })
     logged.mockRestore()
@@ -659,12 +726,12 @@ describe('run records', () => {
     const target = await session()
     const logPath = await applyDoneLog(target)
     await target.previewUndo(logPath)
-    await target.applyUndo(logPath, (event) => {
-      if (event.type === 'row' && event.index === 0) target.cancelRun()
+    await runUndo(target, logPath, (event) => {
+      if (event.type === 'row' && event.index === 0) target.cancelRun(activeId(target))
     })
 
     expect((await target.previewUndo(logPath)).counts).toMatchObject({ moves: 2, videos: 2 })
-    await target.applyUndo(logPath, () => undefined)
+    await runUndo(target, logPath, () => undefined)
 
     expect(await only(target)).toMatchObject({ undo: { kind: 'done', summary: { moved: 3, conflicts: 0 } }, undoBlock: 'undone' })
     await expect(target.previewUndo(logPath)).rejects.toMatchObject({ code: 'wrong-state' })
@@ -678,7 +745,7 @@ describe('run records', () => {
     crashLog.runStep = () => {
       throw new Error('disk on fire')
     }
-    await target.applyUndo(logPath, () => undefined)
+    await runUndo(target, logPath, () => undefined)
 
     expect((await target.previewUndo(logPath)).counts.moves).toBe(2)
     logged.mockRestore()
@@ -690,17 +757,17 @@ describe('run records', () => {
     const record = logPath.replace('.csv', '.json')
     await target.previewUndo(logPath)
     let atKill = ''
-    await target.applyUndo(logPath, (event) => {
+    await runUndo(target, logPath, (event) => {
       if (event.type !== 'row' || event.index !== 0) return
       atKill = readFileSync(record, 'utf8')
-      target.cancelRun()
+      target.cancelRun(activeId(target))
     })
     // what a kill after the first step leaves: the start of the undo, and a line cut in half
     writeFileSync(record, atKill)
     appendFileSync(logPath.replace('.csv', '.undone'), 'move:C:')
 
     expect((await target.previewUndo(logPath)).counts.moves).toBe(2)
-    await target.applyUndo(logPath, () => undefined)
+    await runUndo(target, logPath, () => undefined)
     expect(await only(target)).toMatchObject({ undoBlock: 'undone' })
   })
 
@@ -721,7 +788,7 @@ describe('run records', () => {
     const library = join(dir, 'movies')
     await rename(library, `${library}-away`)
     await target.previewUndo(logPath)
-    await target.applyUndo(logPath, () => undefined)
+    await runUndo(target, logPath, () => undefined)
 
     expect(await only(target)).toMatchObject({ undo: { kind: 'done', summary: { moved: 0 } }, undoBlock: null })
   })
@@ -734,12 +801,12 @@ describe('run records', () => {
     let listed: ReturnType<typeof only> | null = null
     let following: Promise<void> | null = null
 
-    await target.applyUndo(logPath, (event) => {
+    await runUndo(target, logPath, (event) => {
       if (event.type !== 'row' || event.index !== 0) return
-      following = target.followRun(joined.emit)
-      target.pauseRun()
+      following = target.followRun(activeId(target), joined.emit)
+      target.pauseRun(activeId(target))
       listed = only(target)
-      void listed.finally(() => target.resumeRun())
+      void listed.finally(() => target.resumeRun(activeId(target)))
     })
     await following
 
@@ -771,7 +838,7 @@ describe('pausing a plan in preparation', () => {
     const planning = target.buildInboxPlan({ refresh: false }, (event) => {
       events.push(event)
       if (event.type === 'progress' && event.done === 0) {
-        target.pauseRun()
+        target.pauseRun(activeId(target))
         paused.resolve()
       }
     })
@@ -785,10 +852,10 @@ describe('pausing a plan in preparation', () => {
     expect(searched).toEqual([])
     expect(target.isBusy()).toBe(false)
     const joined = collector<RunEvent>()
-    const following = target.followRun(joined.emit)
+    const following = target.followRun(activeId(target), joined.emit)
     expect(joined.events).toContainEqual({ type: 'control', state: 'paused' })
 
-    target.resumeRun()
+    target.resumeRun(activeId(target))
     await Promise.all([planning, following])
 
     expect(searched).toHaveLength(MOVIES.length)
@@ -800,18 +867,18 @@ describe('pausing a plan in preparation', () => {
     const events: PlanEvent[] = []
     const planning = target.buildInboxPlan({ refresh: false }, (event) => events.push(event))
     while (target.status().activeRun === null) await setTimeout(1)
-    target.pauseRun()
+    target.pauseRun(activeId(target))
     await setTimeout(50)
-    expect(events).toEqual([{ type: 'control', state: 'paused' }])
+    expect(events).toEqual([{ type: 'started', runId: activeId(target) }, { type: 'control', state: 'paused' }])
 
-    target.resumeRun()
+    target.resumeRun(activeId(target))
     await planning
 
     expect(events.at(-1)?.type).toBe('plan')
   })
 
   test.each<[string, (target: GuiSession) => void]>([
-    ['cancel', (target) => target.cancelRun()],
+    ['cancel', (target) => target.cancelRun(activeId(target))],
     ['quit', (target) => void target.requestQuit()],
   ])('%s ends a paused plan', async (_case, end) => {
     const { target, events, planning } = await pausedPlanning()
@@ -831,12 +898,12 @@ test('is busy while a plan is prepared or a run goes on, not while the run is pa
   const whileReviewing = target.isBusy()
   const whileApplying: boolean[] = []
 
-  await target.apply('inbox', [], (event) => {
+  await runPlan(target, 'inbox', [], (event) => {
     if (event.type !== 'row' || event.index !== 0) return
     whileApplying.push(target.isBusy())
-    target.pauseRun()
+    target.pauseRun(activeId(target))
     whileApplying.push(target.isBusy())
-    target.resumeRun()
+    target.resumeRun(activeId(target))
   })
 
   expect([whilePlanning, whileReviewing, ...whileApplying]).toEqual([true, false, true, false])
@@ -850,7 +917,7 @@ describe('requestQuit', () => {
     let disposedWhenQuitResolved = -1
     const apply = collector<ApplyEvent>()
 
-    await target.apply('inbox', [], (event) => {
+    await runPlan(target, 'inbox', [], (event) => {
       apply.emit(event)
       if (event.type === 'row' && event.index === 0) {
         quit = target.requestQuit().then(() => { disposedWhenQuitResolved = disposed })
@@ -895,9 +962,9 @@ describe('requestQuit', () => {
     const quit = target.requestQuit()
 
     const refused = { code: 'wrong-state', message: 'Program sa ukončuje.' }
-    await expect(target.apply('inbox', [], () => undefined)).rejects.toMatchObject(refused)
+    await expect(runPlan(target, 'inbox', [], () => undefined)).rejects.toMatchObject(refused)
     await quit
-    await expect(target.applyUndo('run.csv', () => undefined)).rejects.toMatchObject(refused)
+    await expect(runUndo(target, 'run.csv', () => undefined)).rejects.toMatchObject(refused)
     await expect(target.buildInboxPlan({ refresh: false }, () => undefined)).rejects.toMatchObject(refused)
     await expect(target.saveConfig(draft())).rejects.toMatchObject(refused)
     await expect(target.clearTmdbCache()).rejects.toMatchObject(refused)
@@ -959,7 +1026,7 @@ describe('requestQuit', () => {
     let quit: Promise<void> | null = null
     const undo = collector<UndoEvent>()
 
-    await target.applyUndo(logPath, (event) => {
+    await runUndo(target, logPath, (event) => {
       undo.emit(event)
       if (event.type === 'row' && event.index === 0) quit = target.requestQuit()
     })
@@ -1025,7 +1092,7 @@ describe('config', () => {
   test('saveConfig is busy while a run writes', async () => {
     const target = await session()
     await target.buildInboxPlan({ refresh: false }, () => undefined)
-    const running = target.apply('inbox', [], () => undefined)
+    const running = runPlan(target, 'inbox', [], () => undefined)
     await expect(target.saveConfig(draft())).rejects.toMatchObject({ code: 'busy' })
     await running
   })
@@ -1081,7 +1148,7 @@ describe('assign', () => {
     expect(preview).toMatchObject({ source: review(`${VIDEO}.mkv`), destination: `${MATRIX()}.mkv`, conflicts: [], companions: 1, episodeCount: null, episodeName: null })
 
     const apply = collector<ApplyEvent>()
-    await target.applyAssign(preview.previewId, apply.emit)
+    await runAssign(target, preview.previewId, apply.emit)
 
     expect(readFileSync(`${MATRIX()}.mkv`, 'utf8')).toBe('video')
     expect(readFileSync(`${MATRIX()}.srt`, 'utf8')).toBe('subtitle')
@@ -1090,7 +1157,7 @@ describe('assign', () => {
     expect((await target.processes()).map((run) => [run.logPath, run.mode])).toEqual([[done.logPath, 'Assign']])
 
     expect((await target.previewUndo(done.logPath)).mode).toBe('Assign')
-    await target.applyUndo(done.logPath, nothing)
+    await runUndo(target, done.logPath, nothing)
     expect(readFileSync(review(`${VIDEO}.mkv`), 'utf8')).toBe('video')
     expect(readFileSync(review(`${VIDEO}.srt`), 'utf8')).toBe('subtitle')
   })
@@ -1102,7 +1169,7 @@ describe('assign', () => {
     await writeFile(`${MATRIX()}.mkv`, 'older')
 
     const apply = collector<ApplyEvent>()
-    await target.applyAssign(previewId, apply.emit)
+    await runAssign(target, previewId, apply.emit)
 
     expect(readFileSync(`${MATRIX()}.mkv`, 'utf8')).toBe('older')
     expect(readFileSync(review(`${VIDEO}.mkv`), 'utf8')).toBe('video')
@@ -1169,7 +1236,7 @@ describe('assign', () => {
 
     await planAndApply(target)
 
-    await expect(target.applyAssign(previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runAssign(target, previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
     expect(await exists(review(`${VIDEO}.mkv`))).toBe(true)
   })
 
@@ -1180,19 +1247,19 @@ describe('assign', () => {
     const first = await readyPreview(target)
     const previewOther = () => target.previewAssign({ video: review('other.mkv'), media: EPISODE })
     let during: ReturnType<typeof previewOther> | null = null
-    await target.applyAssign(first.previewId, (event) => {
+    await runAssign(target, first.previewId, (event) => {
       if (event.type !== 'row' || event.index !== 0) return
-      target.pauseRun()
+      target.pauseRun(activeId(target))
       during = previewOther()
-      void during.finally(() => target.resumeRun())
+      void during.finally(() => target.resumeRun(activeId(target)))
     })
     const early = await during!
     if (early.kind !== 'ready') throw new Error(`expected a ready preview, got ${early.kind}`)
 
-    await expect(target.applyAssign(early.previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runAssign(target, early.previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
     const again = await previewOther()
     if (again.kind !== 'ready') throw new Error(`expected a ready preview, got ${again.kind}`)
-    await target.applyAssign(again.previewId, nothing)
+    await runAssign(target, again.previewId, nothing)
 
     expect(readFileSync(again.destination, 'utf8')).toBe('other')
   })
@@ -1209,14 +1276,14 @@ describe('assign', () => {
     const preview = await target.previewAssign({ video: review(`${VIDEO}.mkv`), media: EPISODE })
     if (preview.kind !== 'ready') throw new Error(`expected a ready preview, got ${preview.kind}`)
     const apply = collector<ApplyEvent>()
-    await target.applyAssign(preview.previewId, apply.emit)
+    await runAssign(target, preview.previewId, apply.emit)
     const done = apply.events.at(-1)
     if (done?.type !== 'done') throw new Error('expected a done event')
     await writeFile(other, '')
 
     const undoPreview = await target.previewUndo(done.logPath)
     const undo = collector<UndoEvent>()
-    await target.applyUndo(done.logPath, undo.emit)
+    await runUndo(target, done.logPath, undo.emit)
 
     const showNfo = join(dirname(dirname(other)), 'tvshow.nfo')
     const episodeNfo = preview.destination.replace('.mkv', '.nfo')
@@ -1232,8 +1299,8 @@ describe('assign', () => {
     const older = await readyPreview(target)
     await readyPreview(target)
 
-    await expect(target.applyAssign(older.previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
-    await expect(target.applyAssign('foreign', nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runAssign(target, older.previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runAssign(target, 'foreign', nothing)).rejects.toMatchObject({ code: 'wrong-state' })
     expect(await exists(review(`${VIDEO}.mkv`))).toBe(true)
   })
 
@@ -1270,7 +1337,7 @@ describe('assign', () => {
     expect(await target.closePlan('unmatched')).toBe('nothing-to-save')
 
     expect(await exists(join(dir, 'logs'))).toBe(false)
-    await expect(target.applyAssign(previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
+    await expect(runAssign(target, previewId, nothing)).rejects.toMatchObject({ code: 'wrong-state' })
   })
 })
 
@@ -1323,10 +1390,10 @@ describe('library flow', () => {
     const look = () => void seen.add(JSON.stringify(target.status().activeRun))
 
     await target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), (event) => event.type === 'progress' && look())
-    await target.apply('library', [], (event) => event.type === 'row' && look())
+    await runPlan(target, 'library', [], (event) => event.type === 'row' && look())
 
     const place = { slot: 'library', tab: 'movies', overwrite: 'none' }
-    expect([...seen].map((run) => JSON.parse(run))).toEqual([{ kind: 'planning', ...place }, { kind: 'applying', ...place }])
+    expect([...seen].map((run) => JSON.parse(run))).toMatchObject([{ kind: 'planning', ...place }, { kind: 'applying', ...place }])
   })
 
   test('a library plan does not close the inbox plan', async () => {
@@ -1349,21 +1416,12 @@ describe('library flow', () => {
     expect(target.planItems('inbox').items).toHaveLength(MOVIES.length)
   })
 
-  test('apply is refused while another run is active', async () => {
-    const target = await sessionWithBothPlans()
-
-    const running = target.apply('library', [], nothing)
-
-    await expect(target.apply('inbox', [], nothing)).rejects.toMatchObject({ code: 'busy' })
-    await running
-  })
-
   test('inbox plan rows are revalidated after a library run', async () => {
     const target = await sessionWithBothPlans()
     const heat = join(dir, 'inbox', 'Heat.1995.mkv')
     await rm(heat)
 
-    await target.apply('library', [], nothing)
+    await runPlan(target, 'library', [], nothing)
 
     expect(target.planDetail('inbox', heat).row.status).toBe('Conflict')
     expect(target.planDetail('inbox', join(dir, 'inbox', 'Alien.1979.mkv')).row.status).toBe('Planned')
@@ -1377,7 +1435,7 @@ describe('library flow', () => {
     await target.previewUndo(logPath)
     const nfo = MATRIX_VIDEO().replace('.mkv', '.nfo')
 
-    await target.applyUndo(logPath, (event) => {
+    await runUndo(target, logPath, (event) => {
       if (event.type === 'row' && event.index === 0) writeFileSync(nfo, '<movie/>')
     })
 
@@ -1465,9 +1523,9 @@ describe('library flow', () => {
     const late = collector<RunEvent>()
     let following: Promise<void> | null = null
 
-    await target.apply('library', excluded, (event) => {
+    await runPlan(target, 'library', excluded, (event) => {
       run.emit(event)
-      if (event.type === 'step') following ??= target.followRun(late.emit)
+      if (event.type === 'step') following ??= target.followRun(activeId(target), late.emit)
     })
     await following
 
@@ -1499,7 +1557,7 @@ describe('library flow', () => {
     await target.buildLibraryPlan({ tab: 'shows', videos: episodes, overwrite: 'all', refresh: false, outputs: ALL_OUTPUTS }, nothing)
     const run = collector<ApplyEvent>()
 
-    await target.apply('library', [episodes[0]!], run.emit)
+    await runPlan(target, 'library', [episodes[0]!], run.emit)
 
     const rows = applyRowsOf(run.events).map((event) => event.row)
     const images = rows.filter((row) => row.action === 'SaveArtwork')
@@ -1569,19 +1627,19 @@ describe('library flow', () => {
     await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
   })
 
-  test('a client that joined a library plan without metadata output gets the error, the one that started it only the rejection', async () => {
+  test('a client that joined a library plan without metadata output gets the error once, the one that started it from the rejection', async () => {
     const target = await librarySession({ config: { writeNfo: false } })
     await target.scanLibrary('movies')
     const started = collector<PlanEvent>()
     const joined = collector<RunEvent>()
 
     const rejection = target.buildLibraryPlan(libraryPlan([MATRIX_VIDEO()]), started.emit)
-    const following = target.followRun(joined.emit)
+    const following = target.followRun(activeId(target), joined.emit)
 
     await expect(rejection).rejects.toMatchObject({ code: 'tag-not-configured' })
     await following
-    expect(joined.events).toEqual([{ type: 'error', code: 'tag-not-configured', message: expect.any(String) }])
-    expect(started.events).toEqual([])
+    expect(joined.events).toMatchObject([{ type: 'started' }, { type: 'error', code: 'tag-not-configured' }])
+    expect(started.events).toMatchObject([{ type: 'started' }])
   })
 
   describe('choosing the outputs of a library plan', () => {
@@ -1751,13 +1809,13 @@ describe('applyAudio', () => {
     const apply = collector<ApplyEvent>()
     const places = new Set<string>()
 
-    await target.applyAudio({ tab: 'shows', edits: [removal(EPISODE().toUpperCase())] }, (event) => {
+    await runAudio(target, { tab: 'shows', edits: [removal(EPISODE().toUpperCase())] }, (event) => {
       apply.emit(event)
       if (event.type === 'row') places.add(JSON.stringify(target.status().activeRun))
     })
 
     expect(edits).toEqual([removal(EPISODE())])
-    expect([...places]).toEqual([JSON.stringify({ kind: 'applying', slot: 'audio', tab: 'shows' })])
+    expect([...places].map((place) => JSON.parse(place))).toMatchObject([{ kind: 'applying', slot: 'audio', tab: 'shows' }])
     expect(apply.events[0]).toMatchObject({
       type: 'started',
       items: [{ key: EPISODE(), episode: { show: 'Show (2020)', season: 1, episode: 2, episodeEnd: null }, steps: [{ action: 'EditAudio', count: 1 }] }],
@@ -1785,7 +1843,7 @@ describe('applyAudio', () => {
     const { target, edits } = await audioSession()
     const apply = collector<ApplyEvent>()
 
-    await expect(target.applyAudio(request(), apply.emit)).rejects.toMatchObject({ code })
+    await expect(runAudio(target, request(), apply.emit)).rejects.toMatchObject({ code })
 
     expect(apply.events).toEqual([])
     expect(edits).toEqual([])
@@ -1845,18 +1903,26 @@ describe('library video reads', () => {
     expect(await target.nfoText(movieNfo())).toBe('<movie><title>Heat</title></movie>')
   })
 
-  test('a run stops a hanging read before it writes and refuses new reads', async () => {
-    const target = await scanned()
-    await target.buildInboxPlan({ refresh: false }, () => undefined)
+  test('a run stops a hanging read before it writes and then refuses only the videos it works on', async () => {
+    const isOther = (path: string) => path === thumb().replace('.jpg', '.mkv')
+    const target = await scanned({
+      ...hangingReader(),
+      tags: async (tools, path, isEpisode, signal) => (isOther(path) ? { kind: 'unsupported' } : hangingReader().tags(tools, path, isEpisode, signal)),
+    })
     const hanging = target.videoTags(movie()).catch((error: unknown) => error)
     // lets the read get past the config load
     await setTimeout(50)
 
-    const running = target.apply('inbox', [], () => undefined)
+    const track: AudioTrack = { id: 1, number: 2, language: 'cze', codec: 'AAC', channels: 2, name: '', isDefault: true, isCommentary: false, isDescribed: false, isEnabled: true }
+    const tracks = [track, { ...track, id: 2, number: 3, isDefault: false }]
+    const { id } = await target.applyAudio({ tab: 'movies', edits: [{ video: movie(), tracks, mainId: 2, removedIds: [] }] })
+    target.pauseRun(id)
 
-    await expect(target.videoTags(movie())).rejects.toMatchObject({ code: 'busy' })
+    await expect(target.videoTags(movie().toUpperCase())).rejects.toMatchObject({ code: 'busy' })
+    expect(await target.videoTags(thumb().replace('.jpg', '.mkv'))).toEqual({ kind: 'unsupported' })
     expect(await hanging).toMatchObject({ code: 'busy' })
-    await running
+    target.resumeRun(id)
+    await target.whenIdle()
   })
 
   /** A reader whose tag reads never end, like a helper program Windows cannot end. */
@@ -1876,7 +1942,7 @@ describe('library video reads', () => {
 
     jest.useFakeTimers()
     try {
-      const running = target.apply('inbox', [], (event) => events.push(event))
+      const running = runPlan(target, 'inbox', [], (event) => events.push(event))
       jest.advanceTimersByTime(10_000)
       await running
       const quitting = target.requestQuit()
@@ -1899,5 +1965,341 @@ describe('library video reads', () => {
     await target.requestQuit()
 
     expect(await hanging).toMatchObject({ code: 'busy' })
+  })
+})
+
+describe('queue', () => {
+  const [SOLARIS, RAN] = ['Solaris (1972)', 'Ran (1985)'] as const
+  const library = (name: string) => join(dir, 'Movies', name, `${name}.mkv`)
+  const review = () => join(dir, 'Review', 'pulp_cz_final.mkv')
+  const matrix = () => TmdbMovieDetailsSchema.parse(loadJsonFixture('tmdb-movie-603.json'))
+  const nothing = () => undefined
+
+  function audio(name: string): AudioApplyRequest {
+    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
+    const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
+    return { tab: 'movies', edits: [{ video: library(name), tracks, mainId: 2, removedIds: [] }] }
+  }
+
+  /** Two library movies whose audio can change, three inbox movies and one unrecognized video; `edited` names the changed videos. */
+  async function queueSession(options: { client?: Partial<TmdbClient>; beforeWriter?: () => void } = {}) {
+    for (const path of [library(SOLARIS), library(RAN), review()]) {
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, '')
+    }
+    await saveConfigDraft(configPath(), draft({ unmatchedPath: join(dir, 'Review') }))
+    const edited: string[] = []
+    const target = new GuiSession({
+      configPath: configPath(),
+      planOptions: { client: fakeTmdbClient({ getMovieDetails: async () => matrix(), ...options.client }), cache: fakeTmdbCache() },
+      createWriter: () => {
+        options.beforeWriter?.()
+        return fakeMetadataWriter({
+          editAudio: async ({ video }) => {
+            edited.push(basename(video, '.mkv'))
+            return { status: 'Written', reason: '', backupPath: null }
+          },
+        })
+      },
+      crashLog,
+    })
+    await target.scanLibrary('movies')
+    await target.scanLibrary('unmatched')
+    return { target, edited }
+  }
+
+  /** Starts an audio run and pauses it before its first step. */
+  async function pausedAudio(target: GuiSession, name: string = SOLARIS): Promise<string> {
+    const { id } = await target.applyAudio(audio(name))
+    target.pauseRun(id)
+    return id
+  }
+
+  async function previewMatrix(target: GuiSession): Promise<string> {
+    const preview = await target.previewAssign({ video: review(), media: { kind: 'movie', tmdbId: 603 } })
+    if (preview.kind !== 'ready') throw new Error(`expected a ready preview, got ${preview.kind}`)
+    return preview.previewId
+  }
+
+  const waitingStates = (target: GuiSession) => target.status().waiting.map(({ id, state }) => [id, state.kind])
+
+  test.each<[string, (target: GuiSession, id: string) => void]>([
+    ['finished', (target, id) => target.resumeRun(id)],
+    ['stopped', (target, id) => target.cancelRun(id)],
+    [
+      'failed',
+      (target, id) => {
+        crashLog.runStep = () => {
+          crashLog.runStep = nothing
+          throw new Error('disk on fire')
+        }
+        target.resumeRun(id)
+      },
+    ],
+  ])('the next run waits for a paused one and starts by itself once that one is %s', async (_case, end) => {
+    const logged = spyOn(console, 'error').mockImplementation(nothing)
+    const { target, edited } = await queueSession()
+    await target.buildInboxPlan({ refresh: false }, nothing)
+    const first = target.apply({ slot: 'inbox', planId: target.planItems('inbox').planId, excludedKeys: [] })
+    target.pauseRun(first.id)
+    const second = await target.applyAudio(audio(RAN))
+    await setTimeout(30)
+    expect(waitingStates(target)).toEqual([[second.id, 'waiting']])
+    expect(edited).toEqual([])
+
+    end(target, first.id)
+    await target.whenIdle()
+
+    expect(edited).toEqual([RAN])
+    expect(target.status().waiting).toEqual([])
+    logged.mockRestore()
+  })
+
+  test('the controls of an ended run leave the next one alone, and its events can still be followed', async () => {
+    const { target } = await queueSession()
+    const first = await target.applyAudio(audio(SOLARIS))
+    await target.whenIdle()
+    const second = await pausedAudio(target, RAN)
+
+    for (const control of [() => target.pauseRun(first.id), () => target.resumeRun(first.id), () => target.cancelRun(first.id)]) {
+      expect(control).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+    }
+    expect(target.isBusy()).toBe(false)
+    const ended = collector<RunEvent>()
+    await target.followRun(first.id, ended.emit)
+    expect([ended.events.at(0)?.type, ended.events.at(-1)?.type]).toEqual(['started', 'done'])
+    expect(() => target.followRun('unknown', nothing)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+
+    target.resumeRun(second)
+    const next = collector<RunEvent>()
+    await target.followRun(second, next.emit)
+    expect(next.events.at(-1)).toMatchObject({ type: 'done', cancelled: false })
+  })
+
+  test('two runs within one second keep a log each', async () => {
+    const { target } = await queueSession()
+    await target.applyAudio(audio(SOLARIS))
+    await target.applyAudio(audio(RAN))
+    await target.whenIdle()
+
+    const sources = await Promise.all((await target.processes()).map(async ({ logPath }) => (await readRunLog(logPath)).map((row) => row.source)))
+    expect(sources.map(([source]) => source).sort()).toEqual([library(RAN), library(SOLARIS)])
+  })
+
+  test.each<[string, (target: GuiSession) => Promise<{ start: () => StartedRun | Promise<StartedRun>; change: () => Promise<void> }>, string]>([
+    [
+      'an inbox plan whose videos are gone',
+      async (target) => {
+        await target.buildInboxPlan({ refresh: false }, nothing)
+        const { planId } = target.planItems('inbox')
+        return {
+          start: () => target.apply({ slot: 'inbox', planId, excludedKeys: [join(dir, 'inbox', MOVIES[0]!)] }),
+          change: async () => {
+            for (const name of MOVIES.slice(1)) await rm(join(dir, 'inbox', name))
+          },
+        }
+      },
+      'Súbory sa medzitým zmenili a z výberu už niet čo spracovať.',
+    ],
+    [
+      'an assigned video whose target got taken',
+      async (target) => ({
+        start: async () => target.applyAssign(await previewMatrix(target)),
+        change: async () => {
+          await mkdir(dirname(library('The Matrix (1999)')), { recursive: true })
+          await writeFile(library('The Matrix (1999)'), 'older')
+        },
+      }),
+      'Priradenie by teraz dopadlo inak než v náhľade, pozri si ho znova.',
+    ],
+    [
+      'an undo whose step was finished meanwhile',
+      async (target) => {
+        const logPath = await applyDoneLog(target)
+        await target.previewUndo(logPath)
+        const alien = join(dir, 'Movies', 'Alien (1979)', 'Alien (1979).mkv')
+        return { start: () => target.applyUndo(logPath), change: async () => appendFileSync(logPath.replace('.csv', '.undone'), `move:${alien}\n`) }
+      },
+      'Vrátenie by teraz dopadlo inak než v náhľade, pozri si ho znova.',
+    ],
+  ])('does not run %s, says why and goes on with the next run', async (_case, prepare, reason) => {
+    const warned = spyOn(console, 'warn').mockImplementation(nothing)
+    const { target, edited } = await queueSession()
+    const { start, change } = await prepare(target)
+    const held = await pausedAudio(target)
+    const stale = await start()
+    await target.applyAudio(audio(RAN))
+    await change()
+    const videos = async () => (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.mkv')).sort()
+    const before = await videos()
+
+    target.resumeRun(held)
+    await target.whenIdle()
+
+    expect(target.status().waiting).toMatchObject([{ id: stale.id, state: { kind: 'failed', reason } }])
+    expect(edited).toEqual([SOLARIS, RAN])
+    expect(await videos()).toEqual(before)
+    target.removeWaiting(stale.id)
+    expect(target.status().waiting).toEqual([])
+    warned.mockRestore()
+  })
+
+  test('a run that breaks before its start does not block the next one', async () => {
+    const warned = spyOn(console, 'warn').mockImplementation(nothing)
+    let isBroken = true
+    const { target, edited } = await queueSession({
+      beforeWriter: () => {
+        if (isBroken) throw new Error('chýba program')
+      },
+    })
+    const broken = await target.applyAudio(audio(SOLARIS))
+    isBroken = false
+    await target.applyAudio(audio(RAN))
+    await target.whenIdle()
+
+    expect(target.status().waiting).toMatchObject([{ id: broken.id, state: { kind: 'failed', reason: 'chýba program' } }])
+    expect(edited).toEqual([RAN])
+    warned.mockRestore()
+  })
+
+  test('a run taken out of the queue never begins', async () => {
+    const { target, edited } = await queueSession()
+    const held = await pausedAudio(target)
+    const { id } = await target.applyAudio(audio(RAN))
+
+    target.removeWaiting(id)
+    target.resumeRun(held)
+    await target.whenIdle()
+
+    expect(edited).toEqual([SOLARIS])
+    expect(() => target.removeWaiting(id)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+  })
+
+  /** An assigned video whose check before its start waits for `answer`. */
+  async function checkedAssign() {
+    const checking = Promise.withResolvers<void>()
+    const answered = Promise.withResolvers<void>()
+    let asked = 0
+    const { target, edited } = await queueSession({
+      client: {
+        getMovieDetails: async () => {
+          asked += 1
+          if (asked === 2) {
+            checking.resolve()
+            await answered.promise
+          }
+          return matrix()
+        },
+      },
+    })
+    const held = await pausedAudio(target)
+    const { id } = target.applyAssign(await previewMatrix(target))
+    target.resumeRun(held)
+    await checking.promise
+    return { target, edited, id, answer: () => answered.resolve() }
+  }
+
+  test('a run taken out while it is being checked never begins and the next one does', async () => {
+    const { target, edited, id, answer } = await checkedAssign()
+    await target.applyAudio(audio(RAN))
+    expect(waitingStates(target)[0]).toEqual([id, 'starting'])
+    expect(target.isBusy()).toBe(true)
+
+    target.removeWaiting(id)
+    await target.whenIdle()
+    answer()
+    await setTimeout(30)
+
+    expect(edited).toEqual([SOLARIS, RAN])
+    expect(await exists(review())).toBe(true)
+  })
+
+  test('a preview of an assigned video and the check of a waiting one do not disturb each other', async () => {
+    const { target, answer } = await checkedAssign()
+    const previewId = await previewMatrix(target)
+    answer()
+    while (target.status().waiting.length > 0) await setTimeout(0)
+    await target.whenIdle()
+    expect(await exists(library('The Matrix (1999)'))).toBe(true)
+
+    // the run has moved the video, so what was previewed before it is over
+    expect(() => target.applyAssign(previewId)).toThrow(expect.objectContaining({ code: 'wrong-state' }))
+  })
+
+  test('a run started while a plan is being closed begins after it', async () => {
+    const { target } = await queueSession()
+    const logPath = await applyDoneLog(target)
+    await target.buildInboxPlan({ refresh: false }, nothing)
+    await target.previewUndo(logPath)
+
+    const closing = target.closePlan('inbox')
+    const { id } = target.applyUndo(logPath)
+    expect(waitingStates(target)).toEqual([[id, 'waiting']])
+
+    expect(await closing).toBe('saved')
+    await target.whenIdle()
+    expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
+  })
+
+  test('settings are not saved while a run waits, and no run joins the queue while they are saved', async () => {
+    const { target, edited } = await queueSession()
+    const planning = target.buildInboxPlan({ refresh: false }, nothing)
+    const planId = activeId(target)
+    target.pauseRun(planId)
+    await target.applyAudio(audio(RAN))
+    await expect(target.saveConfig(draft())).rejects.toMatchObject({ code: 'busy' })
+    target.resumeRun(planId)
+    await planning
+    await target.whenIdle()
+    expect(edited).toEqual([RAN])
+
+    const saving = target.saveConfig(draft())
+    await expect(target.applyAudio(audio(SOLARIS))).rejects.toMatchObject({ code: 'busy' })
+    expect(await saving).toEqual({ kind: 'saved' })
+  })
+
+  test('refuses to queue the same plan or the same undo twice', async () => {
+    const { target } = await queueSession()
+    const logPath = await applyDoneLog(target)
+    await target.previewUndo(logPath)
+    await writeFile(join(dir, 'inbox', MOVIES[0]!), '')
+    await target.buildInboxPlan({ refresh: false }, nothing)
+    const plan: ApplyRequest = { slot: 'inbox', planId: target.planItems('inbox').planId, excludedKeys: [] }
+    const held = await pausedAudio(target)
+    target.apply(plan)
+    target.applyUndo(logPath)
+
+    expect(() => target.apply(plan)).toThrow(expect.objectContaining({ code: 'busy' }))
+    expect(() => target.applyUndo(logPath)).toThrow(expect.objectContaining({ code: 'busy' }))
+    await expect(target.previewUndo(logPath)).rejects.toMatchObject({ code: 'busy' })
+    target.resumeRun(held)
+    await target.whenIdle()
+  })
+
+  test('an undo is previewed during another run and waits for its turn', async () => {
+    const { target } = await queueSession()
+    const logPath = await applyDoneLog(target)
+    const held = await pausedAudio(target)
+
+    await target.previewUndo(logPath)
+    target.applyUndo(logPath)
+    target.resumeRun(held)
+    await target.whenIdle()
+
+    expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES)
+  })
+
+  test('quitting drops the waiting runs and records them', async () => {
+    const { target, edited } = await queueSession()
+    await pausedAudio(target)
+    await target.applyAudio(audio(RAN))
+
+    await target.requestQuit()
+
+    expect(edited).toEqual([])
+    expect(target.status().waiting).toEqual([])
+    expect(crashLog.events.filter((event) => event.startsWith('INFO'))).toEqual([
+      `INFO Čakajúca operácia sa nezačala, program sa ukončuje: Zmeniť zvukové stopy, ${library(RAN)}.`,
+    ])
   })
 })

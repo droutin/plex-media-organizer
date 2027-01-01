@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PlanItem } from '../../../core/planItems.ts'
 import type { LibraryPlanRequest, PlanOutputs } from '../../protocol.ts'
 import { fetchVideoTags } from '../api.ts'
-import { ApiError } from '../apiError.ts'
 import { Button } from '../components/Button.tsx'
 import { EmptyState } from '../components/EmptyState.tsx'
 import { LibraryGrid } from '../components/LibraryGrid.tsx'
@@ -12,6 +11,7 @@ import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { PlanningProgress } from '../components/PlanningProgress.tsx'
 import { PlanToolbar } from '../components/PlanToolbar.tsx'
+import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
 import { ScanWarnings } from '../components/ScanWarnings.tsx'
 import { ViewSwitch, type LibraryViewMode } from '../components/ViewSwitch.tsx'
 import { TAB_LABELS } from '../labels.ts'
@@ -21,8 +21,7 @@ import { itemCountLabel, librarySubtitle, writeLabel } from '../runText.ts'
 import { createTagQueue, type TagQueue } from '../tagQueue.ts'
 import { expandedDefault } from '../tree.ts'
 import { useImageCache } from '../useImageCache.ts'
-import type { ApplyStart } from '../useRun.ts'
-import type { LibraryPlanState, ScanState } from '../useWorkspace.ts'
+import type { LibraryPlanState, ScanState, ShownRun } from '../useWorkspace.ts'
 import { LibraryDetail, type AudioRunProps } from './LibraryDetail.tsx'
 import { OutputsModal } from './OutputsModal.tsx'
 import { PlanRunView, usePlanViewState, type PlanRunViewProps } from './PlanRunView.tsx'
@@ -33,12 +32,15 @@ export interface LibraryScreenProps {
   libraryPlan: LibraryPlanState | null
   viewMode: LibraryViewMode
   onViewModeChange: (viewMode: LibraryViewMode) => void
-  /** Whether any run is on, wherever it is shown. */
-  isRunning: boolean
+  /** The operation the server is busy with; each one may hold other videos. */
+  activeRunId: string | null
+  /** Counts the ends of runs. */
+  runEnds: number
   /** The selection in the plan. */
   onSelectedChange: (selected: ReadonlySet<string>) => void
   /** The run on the screen, or null while the library or its plan is. */
-  run: ApplyStart | null
+  run: ShownRun | null
+  queue: PlaceQueue
   /** The outputs chosen for the previous library plan in this session. */
   lastOutputs: PlanOutputs | null
   onPlan: (request: LibraryPlanRequest) => void
@@ -48,8 +50,8 @@ export interface LibraryScreenProps {
   onApply: (excludedKeys: string[]) => void
   onRunClosed: () => void
   onError: (error: unknown) => void
-  /** Opens the undo dialog of the run that wrote this log; null while another run goes on. */
-  onUndo: ((logPath: string) => void) | null
+  /** Opens the undo dialog of the run that wrote this log. */
+  onUndo: (logPath: string) => void
   audio: AudioRunProps
 }
 
@@ -58,7 +60,7 @@ const NO_KEYS: ReadonlySet<string> = new Set()
 
 /** A library page: its titles, then their plan and the run over it. It stays mounted, so what was chosen on it is kept. */
 export function LibraryScreen(props: LibraryScreenProps) {
-  const { tab, scan, libraryPlan, run, isRunning, onError } = props
+  const { tab, scan, libraryPlan, run, queue, onError } = props
   const title = TAB_LABELS[tab]
   const view = scan.kind === 'ready' ? scan.view : null
   const [query, setQuery] = useState('')
@@ -71,17 +73,8 @@ export function LibraryScreen(props: LibraryScreenProps) {
   const page = useRef<HTMLDivElement>(null)
   const loadImage = useImageCache(view)
 
-  const running = useRef(isRunning)
-  running.current = isRunning
-  const [tags] = useState(() =>
-    createTagQueue((video, signal) =>
-      // a run writes into the videos; the queue repeats a busy read after it
-      running.current ? Promise.reject(new ApiError('busy', 409, 'Práve beží beh.')) : fetchVideoTags(video, signal),
-    ),
-  )
-  useEffect(() => {
-    if (!isRunning) tags.resume()
-  }, [isRunning])
+  const [tags] = useState(() => createTagQueue(fetchVideoTags))
+  useEffect(() => tags.resume(), [props.activeRunId])
   useEffect(() => {
     if (scan.kind === 'scanning') tags.forget()
   }, [scan])
@@ -114,6 +107,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
         viewState={planViewState}
         onViewStateChange={changePlanViewState}
         run={run}
+        queue={queue}
         confirm={{
           label: (counts) => writeLabel(counts.taken),
           title: () => 'Zapísať metadáta?',
@@ -164,7 +158,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
   function planState(plan: LibraryPlanState['plan']) {
     switch (plan.kind) {
       case 'planning':
-        return <PlanningProgress title={title} subtitle="Pripravujem plán" progress={plan.progress} control={plan.control} onError={onError} />
+        return <PlanningProgress title={title} subtitle="Pripravujem plán" runId={plan.runId} progress={plan.progress} control={plan.control} onError={onError} />
       case 'closing':
         return (
           <>
@@ -213,6 +207,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
         <>
           <PageHeader title={title} subtitle={subtitle} />
           <div className="library-notices">
+            <QueueNotices {...queue} />
             <ScanWarnings warnings={warnings} />
           </div>
           <EmptyState
@@ -223,7 +218,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
         </>
       )
     }
-    const disabled = selected.size === 0 || libraryPlan !== null || isRunning || hasAudioEdits
+    const disabled = selected.size === 0 || libraryPlan !== null || queue.isBusy || hasAudioEdits
     const unsavedReason = hasAudioEdits ? 'Najprv ulož alebo zahoď zmeny zvukových stôp.' : null
     const opened = openedId === null ? undefined : view.infos.get(openedId)
     const shared: LibraryRowsProps = {
@@ -241,7 +236,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
     }
     return (
       <div className="inbox" ref={page}>
-        <EditedVideosReader tags={tags} isRunning={isRunning} />
+        <EditedVideosReader tags={tags} runEnds={props.runEnds} />
         <PageHeader
           title={title}
           subtitle={subtitle}
@@ -271,6 +266,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
           <div className="inbox-main">
             <div className="inbox-table">
               <div className="library-notices">
+                <QueueNotices {...queue} />
                 <ScanWarnings warnings={warnings} />
                 {libraryPlan !== null && <Notice tone="info">Najprv dokonči alebo zruš plán na stránke {TAB_LABELS[libraryPlan.tab]}.</Notice>}
               </div>
@@ -326,7 +322,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
 }
 
 /** Has the videos of an audio run read again after it; a component of its own, so the events of runs leave the titles alone. */
-function EditedVideosReader({ tags, isRunning }: { tags: TagQueue; isRunning: boolean }) {
+function EditedVideosReader({ tags, runEnds }: { tags: TagQueue; runEnds: number }) {
   const { state, hasEndedUnseen } = useRuns().audio
   // a run that failed as a whole is gone from the page once it has ended
   const edited = useRef<string[]>([])
@@ -334,11 +330,10 @@ function EditedVideosReader({ tags, isRunning }: { tags: TagQueue; isRunning: bo
     if (state.items.length > 0) edited.current = state.items.map((item) => item.key)
   }, [state.items])
   useEffect(() => {
-    if (isRunning) return
     // which videos an unseen run changed is not known
     tags.forget(hasEndedUnseen ? undefined : edited.current)
     edited.current = []
-  }, [isRunning, hasEndedUnseen])
+  }, [runEnds, hasEndedUnseen])
   return null
 }
 

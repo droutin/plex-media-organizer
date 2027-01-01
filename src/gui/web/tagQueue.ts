@@ -13,7 +13,7 @@ export interface TagQueue {
   snapshot(video: string): TagReading
   /** Grows with every change, a stable snapshot for a subscriber of many videos. */
   revision(): number
-  /** Repeats the reads that a run held up; call when the run has ended. */
+  /** Repeats the reads that a run held up; call when the run has ended or another one has begun. */
   resume(): void
   /** Drops what is remembered about videos that may have changed, all of them without an argument. */
   forget(videos?: readonly string[]): void
@@ -87,7 +87,7 @@ export function createTagQueue(read: (video: string, signal: AbortSignal) => Pro
     snapshot: (video) => readings.get(video) ?? READING,
     revision: () => revision,
     resume() {
-      // a read still on its way was asked during the run and may yet answer busy
+      // a read still on its way was asked during the earlier run and may yet answer busy
       for (const video of [...running.keys()]) stop(video)
       for (const [video, reading] of [...readings]) {
         if (reading !== BUSY) continue

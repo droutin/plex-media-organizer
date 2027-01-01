@@ -192,7 +192,18 @@ export const presenceLeaveRequestSchema = presenceSchema
 
 export const planCloseRequestSchema = z.object({ slot: planSlotSchema })
 
-export const applyRequestSchema = z.object({ slot: preparedSlotSchema, excludedKeys: z.array(z.string()) })
+/** The plan is named, so a run never applies another plan than the one on the screen. */
+export const applyRequestSchema = z.object({ slot: preparedSlotSchema, planId: z.string(), excludedKeys: z.array(z.string()) })
+export type ApplyRequest = z.infer<typeof applyRequestSchema>
+
+/** The answer to every request that starts a run: the run has this id from the queue to its end. */
+export const startedRunSchema = z.object({ id: z.string() })
+export type StartedRun = z.infer<typeof startedRunSchema>
+
+/** Pauses, resumes or cancels the named run and no other. */
+export const runControlRequestSchema = z.object({ run: z.string() })
+
+export const waitingRemoveRequestSchema = z.object({ id: z.string() })
 
 /** A run log to show, preview or undo; the undo names it so it never runs another log's preview. */
 export const undoRequestSchema = z.object({ logPath: z.string() })
@@ -414,7 +425,7 @@ export const videoTagsSchema = z.discriminatedUnion('kind', [
 
 export const errorCodeSchema = z.enum([
   'busy', 'wrong-state', 'config-missing', 'tag-not-configured', 'bad-request', 'unknown-source', 'unknown-log',
-  'tmdb-off', 'tmdb-failed', 'internal',
+  'plan-changed', 'tmdb-off', 'tmdb-failed', 'internal',
 ])
 export type ErrorCode = z.infer<typeof errorCodeSchema>
 
@@ -424,8 +435,8 @@ export type ErrorMessage = z.infer<typeof errorMessageSchema>
 
 const planSummarySchema = z.array(z.tuple([planStatusSchema, z.number()]))
 
-/** The items of a plan held in one slot. */
-export const planItemsSchema = z.object({ mode: runModeSchema, items: z.array(planItemSchema) })
+/** The items of a plan held in one slot; `planId` changes with every plan prepared for it. */
+export const planItemsSchema = z.object({ planId: z.string(), mode: runModeSchema, items: z.array(planItemSchema) })
 export type PlanItems = z.infer<typeof planItemsSchema>
 
 const stepActivitySchema = z.discriminatedUnion('kind', [
@@ -442,6 +453,8 @@ const controlStatesComplete: AssertComplete<ControlState, typeof CONTROL_STATES>
 const controlEventSchema = z.object({ type: z.literal('control'), state: z.enum(CONTROL_STATES) })
 
 export const planEventSchema = z.discriminatedUnion('type', [
+  /** The first event of a plan in preparation: the id it is paused and cancelled by. */
+  z.object({ type: z.literal('started'), runId: z.string() }),
   z.object({ type: z.literal('progress'), done: z.number(), total: z.number() }),
   planItemsSchema.extend({ type: z.literal('plan') }),
   controlEventSchema,
@@ -533,11 +546,35 @@ const planPlaceSchema = z.discriminatedUnion('slot', [
 export type PlanPlace = z.infer<typeof planPlaceSchema>
 
 const activeRunSchema = z.union([
-  z.intersection(z.object({ kind: z.literal('planning') }), preparedPlaceSchema),
-  z.intersection(z.object({ kind: z.literal('applying') }), planPlaceSchema),
-  z.object({ kind: z.literal('undoing') }),
+  z.intersection(z.object({ kind: z.literal('planning'), id: z.string() }), preparedPlaceSchema),
+  z.intersection(z.object({ kind: z.literal('applying'), id: z.string() }), planPlaceSchema),
+  z.object({ kind: z.literal('undoing'), id: z.string() }),
 ])
 export type ActiveRun = z.infer<typeof activeRunSchema>
+
+/** A run in the queue: what the user confirmed, and whether it waits, is being checked or could not begin. */
+const waitingRunSchema = z.object({
+  id: z.string(),
+  state: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('waiting') }),
+    z.object({ kind: z.literal('starting') }),
+    z.object({ kind: z.literal('failed'), reason: z.string() }),
+  ]),
+  what: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('inbox'), videos: z.number(), excludedKeys: z.array(z.string()) }),
+    z.object({
+      kind: z.literal('library'),
+      tab: planTabSchema,
+      overwrite: guiOverwriteSchema,
+      videos: z.number(),
+      excludedKeys: z.array(z.string()),
+    }),
+    z.object({ kind: z.literal('assign'), tab: planTabSchema, source: z.string(), destination: z.string() }),
+    z.object({ kind: z.literal('audio'), tab: planTabSchema, edits: z.array(audioEditSchema) }),
+    z.object({ kind: z.literal('undo'), logPath: z.string(), mode: runModeSchema }),
+  ]),
+})
+export type WaitingRun = z.infer<typeof waitingRunSchema>
 
 export const undoPreviewSchema = z.object({
   logPath: z.string(),
@@ -573,11 +610,12 @@ export const processDetailSchema = z.object({
   problems: z.array(z.object({ file: z.string(), action: planActionSchema, reason: z.string() })),
 }) satisfies z.ZodType<ProcessDetail>
 
-/** What the page shows on start: a run going on now, a run that never finished and where errors are written. */
+/** What the page shows on start: a run going on now, the ones behind it (oldest first), a run that never finished and where errors are written. */
 export const statusSchema = z.object({
   errorsLogPath: z.string(),
   unfinishedRun: unfinishedRunSchema.nullable(),
   activeRun: activeRunSchema.nullable(),
+  waiting: z.array(waitingRunSchema),
   quitting: z.boolean(),
 })
 export type Status = z.infer<typeof statusSchema>

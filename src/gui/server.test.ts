@@ -24,6 +24,7 @@ import {
   planItemsSchema,
   presenceSchema,
   readEvents,
+  startedRunSchema,
   statusSchema,
   undoEventSchema,
   undoPreviewSchema,
@@ -134,6 +135,19 @@ async function planThroughApi(handler: (request: Request) => Promise<Response>) 
   await collect(response, planEventSchema)
 }
 
+const eventsOf = (handler: Handler, id: string) => call(handler, `/api/run/events?run=${id}`)
+
+/** Starts a run and answers the stream of its events. */
+async function runThroughApi(handler: Handler, path: string, payload: unknown): Promise<Response> {
+  const { id } = startedRunSchema.parse(await (await call(handler, path, post(path, payload))).json())
+  return eventsOf(handler, id)
+}
+
+async function applyInbox(handler: Handler): Promise<Response> {
+  const { planId } = planItemsSchema.parse(await (await call(handler, '/api/plan/inbox/items')).json())
+  return runThroughApi(handler, '/api/apply', { slot: 'inbox', planId, excludedKeys: [] })
+}
+
 describe('guard', () => {
   test('rejects a request without the token', async () => {
     const response = await call(handlerFor(await configuredSession()), '/api/config', { token: null })
@@ -154,7 +168,7 @@ describe('guard', () => {
     await planThroughApi(handler)
 
     const response = await call(handler, '/api/apply', {
-      ...post('/api/apply', { slot: 'inbox', excludedKeys: [] }),
+      ...post('/api/apply', { slot: 'inbox', planId: 'none', excludedKeys: [] }),
       host: `evil.example:${PORT}`,
     })
 
@@ -178,7 +192,7 @@ describe('status', () => {
   test('answers the errors log path and no unfinished run', async () => {
     const response = await call(handlerFor(newSession()), '/api/status')
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexmo-errors.log', unfinishedRun: null, activeRun: null, quitting: false })
+    expect(await response.json()).toEqual({ errorsLogPath: 'C:\\nowhere\\plexmo-errors.log', unfinishedRun: null, activeRun: null, waiting: [], quitting: false })
   })
 })
 
@@ -211,13 +225,13 @@ describe('config', () => {
 })
 
 describe('plan', () => {
-  test('streams progress events, then the plan', async () => {
+  test('streams the id of the run, progress events, then the plan', async () => {
     const response = await call(handlerFor(await configuredSession()), '/api/plan', post('/api/plan', { refresh: false }))
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/x-ndjson')
     const events = await collect(response, planEventSchema)
-    expect(events.at(0)?.type).toBe('progress')
+    expect(events.slice(0, 2)).toMatchObject([{ type: 'started' }, { type: 'progress' }])
     expect(events.at(-1)?.type).toBe('plan')
   })
 
@@ -321,17 +335,19 @@ describe('apply', () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'library', excludedKeys: [] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'library', planId: 'none', excludedKeys: [] }))
 
     expect(response.status).toBe(409)
     expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
   })
 
   test('answers unknown-source for an excluded key outside the plan', async () => {
-    const handler = handlerFor(await configuredSession())
+    const session = await configuredSession()
+    const handler = handlerFor(session)
     await planThroughApi(handler)
+    const { planId } = session.planItems('inbox')
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: ['nowhere.mkv'] }))
+    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', planId, excludedKeys: ['nowhere.mkv'] }))
 
     expect(response.status).toBe(400)
     expect(await errorOf(response)).toMatchObject({ code: 'unknown-source' })
@@ -341,7 +357,7 @@ describe('apply', () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
 
-    const events = await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
+    const events = await collect(await applyInbox(handler), applyEventSchema)
 
     expect(events.filter((event) => event.type === 'row')).toHaveLength(MOVIES.length)
     expect(events.at(-1)?.type).toBe('done')
@@ -353,7 +369,7 @@ describe('apply', () => {
     await planThroughApi(handler)
     const warned = spyOn(console, 'info').mockImplementation(() => undefined)
 
-    const response = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] }))
+    const response = await applyInbox(handler)
     if (response.body === null) throw new Error('response has no body')
     const reader = response.body.getReader()
     await reader.read()
@@ -369,8 +385,8 @@ describe('apply', () => {
 
 describe('following and steering a run', () => {
   const statusOf = async (handler: Handler) => statusSchema.parse(await (await call(handler, '/api/status')).json())
-  const command = async (handler: Handler, name: 'pause' | 'resume' | 'cancel') =>
-    (await call(handler, `/api/run/${name}`, { method: 'POST' })).status
+  const command = async (handler: Handler, run: string, name: 'pause' | 'resume' | 'cancel') =>
+    (await call(handler, `/api/run/${name}`, post('', { run }))).status
   const rowsOf = (events: ApplyEvent[]) => events.flatMap((event) => (event.type === 'row' ? [event] : []))
 
   /** An apply of three movies with an NFO and images each, held inside the NFO step of the first one. */
@@ -401,15 +417,16 @@ describe('following and steering a run', () => {
     })
     const handler = handlerFor(session)
     await planThroughApi(handler)
-    const started = await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] }))
+    const started = await applyInbox(handler)
     await entered.promise
-    return { session, handler, started, release: () => gate.resolve() }
+    const id = session.status().activeRun?.id ?? ''
+    return { session, handler, id, started, release: () => gate.resolve() }
   }
 
   test('a client that joins mid-run gets the finished rows, the current step and the rest of the run', async () => {
-    const { handler, started, release } = await heldApply()
-    expect((await statusOf(handler)).activeRun).toEqual({ kind: 'applying', slot: 'inbox' })
-    const joined = await call(handler, '/api/run/events')
+    const { handler, id, started, release } = await heldApply()
+    expect((await statusOf(handler)).activeRun).toEqual({ kind: 'applying', id, slot: 'inbox' })
+    const joined = await eventsOf(handler, id)
     release()
 
     const [first, second] = await Promise.all([collect(started, applyEventSchema), collect(joined, applyEventSchema)])
@@ -428,8 +445,8 @@ describe('following and steering a run', () => {
   })
 
   test('a client that leaves does not disturb the run or the other clients', async () => {
-    const { handler, started, release } = await heldApply()
-    const joined = await call(handler, '/api/run/events')
+    const { handler, id, started, release } = await heldApply()
+    const joined = await eventsOf(handler, id)
     const spies = [spyOn(console, 'warn'), spyOn(console, 'error')].map((spy) => spy.mockImplementation(() => undefined))
     const informed = spyOn(console, 'info').mockImplementation(() => undefined)
     await started.body?.cancel()
@@ -442,10 +459,10 @@ describe('following and steering a run', () => {
   })
 
   test('a paused run waits, shows the pause to a client that joins and goes on after resume', async () => {
-    const { handler, started, release } = await heldApply()
-    expect(await command(handler, 'pause')).toBe(204)
+    const { handler, id, started, release } = await heldApply()
+    expect(await command(handler, id, 'pause')).toBe(204)
     release()
-    const joined = await call(handler, '/api/run/events')
+    const joined = await eventsOf(handler, id)
     if (joined.body === null) throw new Error('response has no body')
     const events = readEvents(joined.body, applyEventSchema)
     const seen: ApplyEvent[] = []
@@ -454,15 +471,15 @@ describe('following and steering a run', () => {
     await Bun.sleep(20)
     expect(await readdir(join(dir, 'inbox'))).toEqual(MOVIES.slice(1))
 
-    expect(await command(handler, 'resume')).toBe(204)
+    expect(await command(handler, id, 'resume')).toBe(204)
     expect((await collect(started, applyEventSchema)).at(-1)).toMatchObject({ type: 'done', cancelled: false })
   })
 
   test('cancelling a paused run finishes its video, leaves the others in the inbox and saves the log', async () => {
-    const { handler, started, release } = await heldApply()
-    await command(handler, 'pause')
-    expect(await command(handler, 'cancel')).toBe(204)
-    expect(await command(handler, 'pause')).toBe(409)
+    const { handler, id, started, release } = await heldApply()
+    await command(handler, id, 'pause')
+    expect(await command(handler, id, 'cancel')).toBe(204)
+    expect(await command(handler, id, 'pause')).toBe(409)
     release()
 
     const events = await collect(started, applyEventSchema)
@@ -478,8 +495,8 @@ describe('following and steering a run', () => {
   })
 
   test('quitting during a pause cancels the run and then ends', async () => {
-    const { session, handler, started, release } = await heldApply()
-    await command(handler, 'pause')
+    const { session, handler, id, started, release } = await heldApply()
+    await command(handler, id, 'pause')
     release()
     await session.requestQuit()
     expect((await collect(started, applyEventSchema)).at(-1)).toMatchObject({ type: 'done', cancelled: true })
@@ -498,9 +515,11 @@ describe('following and steering a run', () => {
     const handler = handlerFor(await configuredSession(client))
     const planning = await call(handler, '/api/plan', post('/api/plan', { refresh: false }))
     await entered.promise
-    expect((await statusOf(handler)).activeRun).toEqual({ kind: 'planning', slot: 'inbox' })
-    expect(await command(handler, 'pause')).toBe(204)
-    expect(await command(handler, 'cancel')).toBe(204)
+    const { activeRun } = await statusOf(handler)
+    expect(activeRun).toMatchObject({ kind: 'planning', slot: 'inbox' })
+    const id = activeRun?.id ?? ''
+    expect(await command(handler, id, 'pause')).toBe(204)
+    expect(await command(handler, id, 'cancel')).toBe(204)
     gate.resolve()
 
     expect((await collect(planning, planEventSchema)).at(-1)).toEqual({ type: 'cancelled' })
@@ -508,13 +527,14 @@ describe('following and steering a run', () => {
     expect((await statusOf(handler)).activeRun).toBeNull()
   })
 
-  test.each([
-    ['GET', '/api/run/events'],
-    ['POST', '/api/run/pause'],
-    ['POST', '/api/run/resume'],
-    ['POST', '/api/run/cancel'],
-  ])('%s %s answers wrong-state while nothing runs', async (method, path) => {
-    const response = await call(handlerFor(await configuredSession()), path, { method })
+  test.each<[string, CallOptions]>([
+    ['/api/run/events?run=x', {}],
+    ['/api/run/pause', post('', { run: 'x' })],
+    ['/api/run/resume', post('', { run: 'x' })],
+    ['/api/run/cancel', post('', { run: 'x' })],
+    ['/api/run/waiting/remove', post('', { id: 'x' })],
+  ])('%s answers wrong-state for a run that is not there', async (path, options) => {
+    const response = await call(handlerFor(await configuredSession()), path, options)
     expect(response.status).toBe(409)
     expect(await errorOf(response)).toMatchObject({ code: 'wrong-state' })
   })
@@ -542,12 +562,12 @@ describe('undo', () => {
   test('previews and applies an undo of an apply log', async () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
-    await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
+    await collect(await applyInbox(handler), applyEventSchema)
 
     const [log] = processEntrySchema.array().parse(await (await call(handler, '/api/processes')).json())
     if (log === undefined) throw new Error('expected an undoable log')
     const preview = await call(handler, '/api/undo/preview', post('/api/undo/preview', { logPath: log.logPath }))
-    const events = await collect(await call(handler, '/api/undo/apply', post('/api/undo/apply', { logPath: log.logPath })), undoEventSchema)
+    const events = await collect(await runThroughApi(handler, '/api/undo/apply', { logPath: log.logPath }), undoEventSchema)
 
     expect(undoPreviewSchema.parse(await preview.json()).counts.moves).toBe(MOVIES.length)
     expect(events.at(-1)).toMatchObject({ type: 'done', summary: { moved: MOVIES.length, deleted: 0, restored: 0, skipped: 0, conflicts: 0 }, cancelled: false })
@@ -557,7 +577,7 @@ describe('undo', () => {
   test('lists the runs and answers the detail of one', async () => {
     const handler = handlerFor(await configuredSession())
     await planThroughApi(handler)
-    await collect(await call(handler, '/api/apply', post('/api/apply', { slot: 'inbox', excludedKeys: [] })), applyEventSchema)
+    await collect(await applyInbox(handler), applyEventSchema)
 
     const [entry] = processEntrySchema.array().parse(await (await call(handler, '/api/processes')).json())
     const response = await call(handler, '/api/processes/detail', post('/api/processes/detail', { logPath: entry!.logPath }))
@@ -723,8 +743,7 @@ describe('library', () => {
     await saveConfigDraft(configPath(), draft({ writeNfo: true }))
     const events = await collect(await call(handler, '/api/library/plan', post('/api/library/plan', request)), planEventSchema)
 
-    expect(refused.status).toBe(400)
-    expect(await errorOf(refused)).toMatchObject({ code: 'tag-not-configured' })
+    expect((await collect(refused, planEventSchema)).slice(1)).toMatchObject([{ type: 'error', code: 'tag-not-configured' }])
     expect(events.at(-1)).toMatchObject({ type: 'plan', mode: 'Tag' })
   })
 
@@ -733,13 +752,43 @@ describe('library', () => {
     await call(handler, '/api/library/movies')
     const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
     const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
-    const send = () => call(handler, '/api/audio/apply', post('', { tab: 'movies', edits: [{ video: video(), tracks, mainId: 2, removedIds: [] }] }))
+    const edits = [{ video: video(), tracks, mainId: 2, removedIds: [] }]
+    const send = () => call(handler, '/api/audio/apply', post('', { tab: 'movies', edits }))
 
     const responses = await Promise.all([send(), send()])
 
     expect(responses.map((response) => response.status).sort()).toEqual([200, 409])
-    const started = responses.find((response) => response.ok)
-    expect((await collect(started!, applyEventSchema)).at(-1)).toMatchObject({ type: 'done', finishedVideos: 1 })
+    const { id } = startedRunSchema.parse(await responses.find((response) => response.ok)!.json())
+    expect((await collect(await eventsOf(handler, id), applyEventSchema)).at(-1)).toMatchObject({ type: 'done', finishedVideos: 1 })
+  })
+
+  test('status lists what each waiting run will do, and the list can be emptied', async () => {
+    const entered = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const searchMovie: TmdbClient['searchMovie'] = async () => {
+      entered.resolve()
+      await gate.promise
+      return []
+    }
+    await mkdir(movieFolder(), { recursive: true })
+    await writeFile(video(), '')
+    await saveConfigDraft(configPath(), draft({ writeNfo: true }))
+    const handler = handlerFor(newSession(fakeTmdbClient({ searchMovie })))
+    const statusOf = async () => statusSchema.parse(await (await call(handler, '/api/status')).json())
+    await call(handler, '/api/library/movies')
+    const track = { language: 'cze', codec: 'AAC', channels: 2, name: '', isCommentary: false, isDescribed: false, isEnabled: true }
+    const tracks = [{ ...track, id: 1, number: 2, isDefault: true }, { ...track, id: 2, number: 3, isDefault: false }]
+    const edits = [{ video: video(), tracks, mainId: 2, removedIds: [] }]
+    const planning = call(handler, '/api/plan', post('', { refresh: false }))
+    await entered.promise
+
+    const { id } = startedRunSchema.parse(await (await call(handler, '/api/audio/apply', post('', { tab: 'movies', edits }))).json())
+
+    expect((await statusOf()).waiting).toEqual([{ id, state: { kind: 'waiting' }, what: { kind: 'audio', tab: 'movies', edits } }])
+    expect((await call(handler, '/api/run/waiting/remove', post('', { id }))).status).toBe(204)
+    expect((await statusOf()).waiting).toEqual([])
+    gate.resolve()
+    await collect(await planning, planEventSchema)
   })
 
   test('DELETE /api/tmdb-cache clears the cache', async () => {

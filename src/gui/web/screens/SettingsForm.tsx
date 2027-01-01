@@ -9,19 +9,18 @@ import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Tabs } from '../components/Tabs.tsx'
-import { changeCount, firstProblemField, settingsSubtitle, unshownProblemText } from '../settingsView.ts'
+import { changeCount, firstProblemField, SAVE_BLOCKER_TEXTS, settingsSubtitle, unshownProblemText, type SaveBlocker } from '../settingsView.ts'
 import { ConfirmModal } from './ConfirmModal.tsx'
 
 export interface SettingsFormProps {
   firstRun: boolean
-  /** A run that writes goes on, so the settings cannot be saved. */
-  isRunning: boolean
+  blocker: SaveBlocker | null
   /** Called once the settings are on the disk. */
   onSaved: () => void
   onError: (error: unknown) => void
 }
 
-export function SettingsForm({ firstRun, isRunning, onSaved, onError }: SettingsFormProps) {
+export function SettingsForm({ firstRun, blocker, onSaved, onError }: SettingsFormProps) {
   const [saved, setSaved] = useState<ConfigDraft | null>(null)
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
   const [problems, setProblems] = useState<readonly ConfigProblem[]>([])
@@ -116,7 +115,7 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onError }: Settings
     <form className="settings" noValidate onSubmit={(event) => void submit(event)}>
       <PageHeader
         title="Nastavenia"
-        subtitle={settingsSubtitle({ firstRun, isRunning, changes })}
+        subtitle={settingsSubtitle({ firstRun, blocker, changes })}
         actions={
           <>
             {saving && <BusyBar label="Ukladám nastavenia…" />}
@@ -125,7 +124,7 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onError }: Settings
                 Zahodiť zmeny
               </Button>
             )}
-            <Button type="submit" kind="primary" icon={Check} disabled={saving || isRunning || (!firstRun && changes === 0)}>
+            <Button type="submit" kind="primary" icon={Check} disabled={saving || blocker !== null || (!firstRun && changes === 0)}>
               {firstRun ? 'Uložiť a pokračovať' : 'Uložiť'}
             </Button>
           </>
@@ -133,10 +132,10 @@ export function SettingsForm({ firstRun, isRunning, onSaved, onError }: Settings
       />
       <Tabs label="Časti nastavení" idBase="settings" tabs={CONFIG_TABS} active={tab} onChange={setTab} />
       <div className="settings-body">
-        {(firstRun || isRunning) && (
+        {(firstRun || blocker !== null) && (
           <div className="settings-notice">
             <Notice tone="info">
-              {isRunning ? 'Kým beží operácia, nastavenia sa nedajú uložiť.' : 'Pred prvým behom skontroluj priečinky a ulož nastavenia.'}
+              {blocker !== null ? SAVE_BLOCKER_TEXTS[blocker].notice : 'Pred prvým behom skontroluj priečinky a ulož nastavenia.'}
             </Notice>
           </div>
         )}

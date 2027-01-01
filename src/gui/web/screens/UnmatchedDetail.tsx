@@ -5,8 +5,10 @@ import { filedText, parentFolder, sourceFolderText, unmatchedReasonText, type As
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { Line, Lines, PanelFrame, usePanelClose } from '../components/PlanDetailParts.tsx'
+import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
+import { isPlaceLocked } from '../flow.ts'
 import { fileName } from '../runText.ts'
-import type { AssignStart } from '../useRun.ts'
+import type { ShownAssign } from '../useWorkspace.ts'
 
 const MEGABYTE = 1024 * 1024
 
@@ -18,12 +20,14 @@ export interface UnmatchedDetailProps {
   node: UnmatchedNode
   /** Null until the settings arrive. */
   config: ConfigDraft | null
+  /** The runs of the queue that assign this video. */
+  queue: PlaceQueue
   onAssign: () => void
   onClose: () => void
 }
 
 /** Why a video was not recognized and what to do with it. */
-export function UnmatchedDetail({ node, config, onAssign, onClose }: UnmatchedDetailProps) {
+export function UnmatchedDetail({ node, config, queue, onAssign, onClose }: UnmatchedDetailProps) {
   const closeRef = usePanelClose(onClose)
   const name = fileName(node.path)
   const extension = name.slice(name.lastIndexOf('.'))
@@ -34,11 +38,12 @@ export function UnmatchedDetail({ node, config, onAssign, onClose }: UnmatchedDe
       onClose={onClose}
       closeRef={closeRef}
       footer={
-        <Button kind="primary" icon={Search} onClick={onAssign}>
+        <Button kind="primary" icon={Search} disabled={isPlaceLocked(queue)} onClick={onAssign}>
           Priradiť film alebo epizódu
         </Button>
       }
     >
+      <QueueNotices {...queue} />
       <section>
         <h3>Prečo je tu</h3>
         <p className="muted">{unmatchedReasonText(node.reason, config)}</p>
@@ -68,7 +73,7 @@ export function UnmatchedDetail({ node, config, onAssign, onClose }: UnmatchedDe
 
 export interface AssignResultPanelProps {
   result: AssignResult
-  tab: AssignStart['tab']
+  tab: ShownAssign['tab']
   /** Null while the list does not have the video that stayed. */
   onAssignAgain: (() => void) | null
   onOpenProcesses: () => void

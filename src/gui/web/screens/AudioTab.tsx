@@ -2,7 +2,6 @@ import { RefreshCw, Trash2, Volume2 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { currentVideoPart, removesTracks, type AudioResult } from '../audioRun.ts'
 import {
-  AUDIO_BUSY_NOTICE,
   audioCards,
   audioNotice,
   chooseMain,
@@ -16,6 +15,8 @@ import {
 } from '../audioView.ts'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
+import { QueueNotices, type PlaceQueue } from '../components/QueueNotices.tsx'
+import { isPlaceLocked } from '../flow.ts'
 import { controlText, currentStepView, RUN_STATUS_TEXTS, runStatus } from '../runText.ts'
 import { runView } from '../runView.ts'
 import type { RunControls } from '../useRun.ts'
@@ -27,25 +28,26 @@ export interface AudioTabProps {
   /** The run that changes videos of this row now. */
   run: RunControls | null
   result: AudioResult | null
-  /** Whether an operation keeps the tracks from being changed. */
-  isBlocked: boolean
+  /** The runs of the queue that change videos of this row. */
+  queue: PlaceQueue
   onChange: (draft: AudioDraft) => void
 }
 
 /** The audio tracks of a row and their changes, or the run that writes them. */
-export function AudioTab({ readings, draft, run, result, isBlocked, onChange }: AudioTabProps) {
+export function AudioTab({ readings, draft, run, result, queue, onChange }: AudioTabProps) {
   if (run !== null) return <AudioRun run={run} />
   const ready = readings.kind === 'ready' ? readings : null
-  const notice = isBlocked ? AUDIO_BUSY_NOTICE : ready === null ? readingsNotice(readings) : audioNotice(ready, draft)
+  const notice = ready === null ? readingsNotice(readings) : audioNotice(ready, draft)
   return (
     <>
       {result !== null && <Result result={result} />}
+      <QueueNotices {...queue} />
       {notice !== null && (
         <Notice tone={notice.tone} role="status">
           {notice.text}
         </Notice>
       )}
-      {ready !== null && <Tracks videos={ready.videos} draft={draft} isLocked={isBlocked} onChange={onChange} />}
+      {ready !== null && <Tracks videos={ready.videos} draft={draft} isLocked={isPlaceLocked(queue)} onChange={onChange} />}
     </>
   )
 }

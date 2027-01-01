@@ -106,13 +106,15 @@ export interface FinishedDetailProps {
   card: FinishedCard
   entry: ProcessEntry
   now: Date
+  /** An undo was asked for just now. */
+  isUndoLocked: boolean
   onUndo: () => void
   onClose: () => void
 }
 
 type Loaded = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; detail: RunDetail }
 
-export function FinishedDetail({ card, entry, now, onUndo, onClose }: FinishedDetailProps) {
+export function FinishedDetail({ card, entry, now, isUndoLocked, onUndo, onClose }: FinishedDetailProps) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -135,7 +137,7 @@ export function FinishedDetail({ card, entry, now, onUndo, onClose }: FinishedDe
   const { undoButton } = card
   const footer =
     undoButton === null ? undefined : (
-      <Button icon={Undo2} disabled={undoButton.kind === 'disabled'} title={undoButton.kind === 'disabled' ? undoButton.reason : undefined} onClick={onUndo}>
+      <Button icon={Undo2} disabled={undoButton.kind === 'disabled' || isUndoLocked} title={undoButton.kind === 'disabled' ? undoButton.reason : undefined} onClick={onUndo}>
         Vrátiť
       </Button>
     )

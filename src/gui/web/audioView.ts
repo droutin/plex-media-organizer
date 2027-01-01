@@ -78,7 +78,7 @@ export const EMPTY_DRAFT: AudioDraft = { main: null, removed: new Set() }
 
 const BLOCKED_REASON = 'Vo videu sú dve rovnaké stopy, uprav ich pri jednom videu.'
 
-export const AUDIO_BUSY_NOTICE: TagNotice = { tone: 'info', text: 'Kým beží operácia, stopy sa nedajú meniť.' }
+const AUDIO_BUSY_NOTICE: TagNotice = { tone: 'info', text: 'Kým beží operácia, stopy sa nedajú meniť.' }
 
 /** `readings` belong to `videos` by their order. */
 export function audioReadings(videos: readonly string[], readings: readonly TagReading[]): AudioReadings {

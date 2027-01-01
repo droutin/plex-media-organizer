@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import {
   applyRows,
   assertTagConfigured,
@@ -12,7 +13,7 @@ import {
   TagNotConfiguredError,
   WriterDisposeError,
 } from '../core/applyRun.ts'
-import { buildAssignPlan, searchTmdbTitles, type Assignment, type TmdbTitle } from '../core/assignPlan.ts'
+import { buildAssignPlan, searchTmdbTitles, type AssignRefusal, type Assignment, type TmdbTitle } from '../core/assignPlan.ts'
 import { buildAudioPlan, type AudioPlanVideo } from '../core/audioPlan.ts'
 import { audioEditProblem } from '../core/audioTracks.ts'
 import { loadConfig, onlineLookupEnabled, type ResolvedConfig } from '../core/config.ts'
@@ -36,7 +37,7 @@ import { mkvToolNixPaths, type MkvToolNixPaths } from '../core/metadata/mkvToolN
 import { hasErrorCode, isUnderPath, samePath } from '../core/paths.ts'
 import { buildPlanItemDetail, isPlannedOverwrite, withPreviousFiles, type PlanItemDetail } from '../core/planDetail.ts'
 import { buildTagPlan, metadataEnvironmentFor, type BuildPlanOptions, type TagSelection } from '../core/planBuilder.ts'
-import { buildPlanItems, itemKeyResolver } from '../core/planItems.ts'
+import { buildPlanItems, itemKeyResolver, keyOf, type PlanItem } from '../core/planItems.ts'
 import { revalidatePlanRows } from '../core/planRevalidate.ts'
 import { canExclude, countVideos, isVideoItem, skipExcludedItems, statusCountsText, summarizeStatuses } from '../core/planSummary.ts'
 import { RunControl } from '../core/runControl.ts'
@@ -53,9 +54,9 @@ import {
 import type { RunStart } from '../core/runRecord.ts'
 import { deleteTmdbCacheFiles, openTmdbCache, type TmdbCache } from '../core/tmdbCache.ts'
 import { createTmdbClient, TmdbNetworkError, type TmdbClient } from '../core/tmdbClient.ts'
-import type { EpisodeRef, PlanRow, RunMode } from '../core/types.ts'
+import type { EpisodeRef, PlanRow } from '../core/types.ts'
 import { readUndoneSteps, withUndoJournal } from '../core/undoJournal.ts'
-import { buildUndoPlan, countRetainedTagWrites, isKeptFile, type UndoRow } from '../core/undoPlan.ts'
+import { buildUndoPlan, countRetainedTagWrites, isKeptFile, undoStepKey, type UndoRow } from '../core/undoPlan.ts'
 import {
   countMovedBack,
   countUndoKinds,
@@ -68,12 +69,14 @@ import {
 } from '../core/undoRun.ts'
 import { groupRowsByVideo } from '../core/videoOrder.ts'
 import { RunFeed } from './runFeed.ts'
+import { describeWork, RunQueue, type AssignedPlan, type Plan, type QueuedWork, type QueueEntry } from './runQueue.ts'
 import {
   ASSIGN_TABS,
   PLAN_SLOTS,
   toPlanRowView,
   type ActiveRun,
   type ApplyEvent,
+  type ApplyRequest,
   type AssignPreview,
   type AudioApplyRequest,
   type ConfigSaveResult,
@@ -89,6 +92,7 @@ import {
   type PreparedPlace,
   type PreparedSlot,
   type RunEvent,
+  type StartedRun,
   type Status,
   type UndoEvent,
   type UndoPreview,
@@ -115,28 +119,38 @@ export class SessionError extends Error {
   }
 }
 
-/** A plan held for review together with the config it was built from. */
-type Plan = {
-  place: PlanPlace
-  mode: RunMode
-  runId: string
-  timestamp: string
-  rows: PlanRow[]
-  config: ResolvedConfig
-}
+/** An inbox or library plan held for review; a run is confirmed for its `planId`. */
+type PreparedPlan = Plan & { place: PreparedPlace; planId: string }
 
-type AssignedPlan = Plan & { previewId: string }
-
-/** The one thing the session is doing; `place` names the plan it works on. */
+/**
+ * The one thing the session is doing; `place` names the plan it works on and `touched` holds the files it may open
+ * ({@link keyOf}). A `starting` run is still in the queue, and it is over once `abort` is aborted.
+ */
 type Run =
   | { kind: 'idle' }
-  | { kind: 'planning'; place: PreparedPlace; abort: AbortController; control: RunControl; feed: RunFeed<PlanEvent> }
+  | { kind: 'starting'; id: string; abort: AbortController }
+  | { kind: 'planning'; id: string; place: PreparedPlace; abort: AbortController; control: RunControl; feed: RunFeed<PlanEvent> }
   | { kind: 'closing'; slot: PreparedSlot }
-  | { kind: 'applying'; place: PlanPlace; logPath: string; control: RunControl; feed: RunFeed<ApplyEvent> }
-  | { kind: 'undoing'; logPath: string; control: RunControl; feed: RunFeed<UndoEvent> }
+  | {
+      kind: 'applying'
+      id: string
+      place: PlanPlace
+      logPath: string
+      touched: ReadonlySet<string>
+      control: RunControl
+      feed: RunFeed<ApplyEvent>
+    }
+  | { kind: 'undoing'; id: string; logPath: string; touched: ReadonlySet<string>; control: RunControl; feed: RunFeed<UndoEvent> }
+
+type ActivityRun = Extract<Run, { kind: 'planning' | 'applying' | 'undoing' }>
 
 // a starting guess: a killed helper program ends at once, so this long means Windows cannot end it
 const STOP_READS_LIMIT_MS = 10_000
+
+// a starting guess: a page asks for a run that ended within about a second, so only a few can be missed
+const KEPT_ENDED_RUNS = 5
+
+const PLAN_CHANGED_MESSAGE = 'Návrh sa medzitým zmenil, pozri si ho znova.'
 
 /** Content type by the extensions the library image endpoint may serve. */
 const IMAGE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
@@ -146,9 +160,9 @@ const IMAGE_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
   ['.webp', 'image/webp'],
 ])
 
-/** Holds an inbox plan and a library plan for review and the previewed plan of one assigned video, one run at a time, and drives apply and undo. */
+/** Holds an inbox plan and a library plan for review and the previewed plan of one assigned video, and drives apply and undo: one run at a time, the others wait in a queue. */
 export class GuiSession {
-  private plans: Record<PreparedSlot, Plan | null> & { unmatched: AssignedPlan | null } = { inbox: null, library: null, unmatched: null }
+  private plans: Record<PreparedSlot, PreparedPlan | null> & { unmatched: AssignedPlan | null } = { inbox: null, library: null, unmatched: null }
   /** Counts what makes the preview of an assigned video out of date; one that ends under another number is dropped. */
   private previewRound = 0
   /** Set while settings are saved, from the cancel of a plan in preparation on; nothing starts meanwhile. */
@@ -156,6 +170,10 @@ export class GuiSession {
   /** The previewed undo; `steps` also holds the files the preview leaves out because they stay. */
   private undoReview: { preview: UndoPreview; steps: UndoRow[] } | null = null
   private run: Run = { kind: 'idle' }
+  private readonly queue = new RunQueue()
+  /** The last apply and undo runs, for a page that learns of a short one only after its end. */
+  private endedRuns: Array<{ id: string; feed: RunFeed<ApplyEvent> | RunFeed<UndoEvent> }> = []
+  private lastRunIdTime = 0
   private lastScans: {
     movies: LibraryScanResult<MovieNode> | null
     shows: LibraryScanResult<ShowNode> | null
@@ -182,6 +200,7 @@ export class GuiSession {
       errorsLogPath: this.options.crashLog.path(),
       unfinishedRun: this.startupUnfinishedRun,
       activeRun: this.activeRun(),
+      waiting: this.queue.view(),
       quitting: this.quitting !== null,
     }
   }
@@ -190,18 +209,19 @@ export class GuiSession {
     const { run } = this
     switch (run.kind) {
       case 'planning':
-        return { kind: 'planning', ...run.place }
+        return { kind: 'planning', id: run.id, ...run.place }
       case 'applying':
-        return { kind: 'applying', ...run.place }
+        return { kind: 'applying', id: run.id, ...run.place }
       case 'undoing':
-        return { kind: 'undoing' }
+        return { kind: 'undoing', id: run.id }
       case 'idle':
+      case 'starting':
       case 'closing':
         return null
     }
   }
 
-  /** Whether quitting now would cut work short: a plan, apply or undo that is not paused. */
+  /** Whether quitting now would cut work short: a plan, apply or undo that is not paused, or a run about to begin. */
   isBusy(): boolean {
     const { run } = this
     switch (run.kind) {
@@ -209,40 +229,34 @@ export class GuiSession {
       case 'applying':
       case 'undoing':
         return !run.control.isPaused
+      case 'starting':
+        return true
       case 'idle':
       case 'closing':
         return false
     }
   }
 
-  /** Follows the active run from its first event; resolves when the run ends or the client is gone. */
-  followRun(emit: (event: RunEvent) => void, gone?: AbortSignal): Promise<void> {
-    const { run } = this
-    switch (run.kind) {
-      case 'planning':
-      case 'applying':
-      case 'undoing':
-        return run.feed.follow(emit, gone)
-      case 'idle':
-      case 'closing':
-        throw this.wrongState('Žiadny beh neprebieha.')
-    }
+  /** Follows a run from its first event, also one that has just ended; resolves when the run ends or the client is gone. */
+  followRun(id: string, emit: (event: RunEvent) => void, gone?: AbortSignal): Promise<void> {
+    const ended = this.endedRuns.find((run) => run.id === id)
+    return (ended ?? this.requireRun(id)).feed.follow(emit, gone)
   }
 
-  pauseRun(): void {
-    const { control, feed } = this.requirePausableRun()
+  pauseRun(id: string): void {
+    const { control, feed } = this.requireRun(id)
     if (!control.pause()) throw this.wrongState('Beh sa už ukončuje.')
     feed.publish({ type: 'control', state: 'paused' })
   }
 
-  resumeRun(): void {
-    const { control, feed } = this.requirePausableRun()
+  resumeRun(id: string): void {
+    const { control, feed } = this.requireRun(id)
     if (!control.resume()) throw this.wrongState('Beh sa už ukončuje.')
     feed.publish({ type: 'control', state: 'running' })
   }
 
-  cancelRun(): void {
-    const { run } = this
+  cancelRun(id: string): void {
+    const run = this.requireRun(id)
     switch (run.kind) {
       case 'planning':
         run.feed.publish({ type: 'control', state: 'cancelling' })
@@ -255,10 +269,16 @@ export class GuiSession {
         run.control.cancel()
         run.feed.publish({ type: 'control', state: 'cancelling' })
         break
-      case 'idle':
-      case 'closing':
-        throw this.wrongState('Žiadny beh neprebieha.')
     }
+  }
+
+  /** Takes a run out of the queue before it begins, or dismisses one that could not begin. */
+  removeWaiting(id: string): void {
+    if (!this.queue.remove(id)) throw this.wrongState('Operácia už v poradí nie je.')
+    const { run } = this
+    if (run.kind !== 'starting' || run.id !== id) return
+    run.abort.abort()
+    this.setRun({ kind: 'idle' })
   }
 
   async configState(): Promise<ConfigState> {
@@ -270,6 +290,8 @@ export class GuiSession {
   async saveConfig(draft: ConfigDraft): Promise<ConfigSaveResult> {
     const { run } = this
     if (run.kind !== 'planning' || this.quitting !== null || this.isSaving) this.requireIdle()
+    // a waiting run was confirmed with the settings of now
+    if (this.queue.pending().length > 0) throw this.busy('V poradí čaká operácia, nastavenia sa teraz nedajú uložiť.')
     const errors = checkConfigDraft(draft, this.options.configPath)
     if (errors.length > 0) return { kind: 'invalid', errors }
     this.isSaving = true
@@ -277,7 +299,7 @@ export class GuiSession {
     try {
       if (run.kind === 'planning') {
         const ended = run.feed.follow(() => undefined)
-        this.cancelRun()
+        this.cancelRun(run.id)
         await ended
       }
       for (const slot of PLAN_SLOTS) {
@@ -293,7 +315,7 @@ export class GuiSession {
     } finally {
       this.isSaving = false
       this.previewRound += 1
-      this.releaseIdleWaiters()
+      this.settle()
     }
   }
 
@@ -353,9 +375,18 @@ export class GuiSession {
     return withPreviousFiles(detail, rows, { readText: readTextOrNull, exists: existsSync })
   }
 
-  async apply(slot: PreparedSlot, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
-    this.requireIdle()
-    await this.applyPlan(this.requirePlan(slot), excludedKeys, emit, gone)
+  /** Puts the plan under review at the end of the queue; an idle session starts it at once, as do the other `apply` methods. */
+  apply({ slot, planId, excludedKeys }: ApplyRequest): StartedRun {
+    this.requireAccepting()
+    if (this.isSlotTaken(slot)) throw this.busy('Tento návrh sa už spracúva alebo čaká v poradí.')
+    const plan = this.requirePlan(slot)
+    if (plan.planId !== planId) throw new SessionError('plan-changed', PLAN_CHANGED_MESSAGE)
+    const items = itemsOf(plan)
+    const planned = new Set(items.map((item) => item.key))
+    const unknown = excludedKeys.filter((key) => !planned.has(key))
+    if (unknown.length > 0) throw new SessionError('unknown-source', `Zdroje nie sú v pláne: ${unknown.join(', ')}`)
+    const videos = takenItems(items, new Set(excludedKeys)).filter(isVideoItem).length
+    return this.enqueue({ kind: 'prepared', place: plan.place, planId, excludedKeys, videos })
   }
 
   async searchTmdb(kind: Assignment['media']['kind'], query: string): Promise<TmdbTitle[]> {
@@ -364,73 +395,158 @@ export class GuiSession {
   }
 
   /** Plans the move of an unrecognized video and holds the plan for {@link applyAssign}; writes nothing, so it answers while a run is going on. */
-  async previewAssign({ video, media }: Assignment): Promise<AssignPreview> {
+  async previewAssign(assignment: Assignment): Promise<AssignPreview> {
     const round = ++this.previewRound
     this.plans.unmatched = null
-    const { config, client } = await this.tmdbAccess()
-    const source = this.scannedUnmatched(video, config)
-    const runId = makeRunId(new Date())
-    const timestamp = new Date().toISOString()
-    const lookup = {
-      client,
-      metadataEnvironment: await metadataEnvironmentFor(config, this.options.planOptions),
-      showFolder: media.kind === 'episode' ? await this.knownShowFolder(media.tmdbId, config.tvShowsPath) : null,
-    }
-    const built = await askTmdb(() => buildAssignPlan(config, runId, timestamp, { video: source, media }, lookup))
+    const built = await this.buildAssign(assignment)
     if (round !== this.previewRound) throw this.wrongState('Náhľad už neplatí, medzitým sa niečo zmenilo.')
     if (built.kind !== 'plan') return built
-    const { rows, episodeCount, episodeName } = built
-    const [videoRow] = rows
-    if (videoRow === undefined) throw new SessionError('unknown-source', `Video už v priečinku nerozpoznaných nie je: ${source}`)
-    const previewId = crypto.randomUUID()
-    this.plans.unmatched = { previewId, place: { slot: 'unmatched', tab: ASSIGN_TABS[media.kind] }, mode: 'Assign', runId, timestamp, rows, config }
-    const companions = rows.filter((row) => row.action === 'MoveSidecar')
+    const { plan, episodeCount, episodeName } = built
+    this.plans.unmatched = plan
+    const moves = assignMoves(plan)
     return {
       kind: 'ready',
-      previewId,
-      source,
-      destination: videoRow.destination,
-      conflicts: [videoRow, ...companions].filter((row) => row.status === 'Conflict').map((row) => row.destination),
-      companions: companions.filter((row) => row.status === 'Planned').length,
+      previewId: plan.previewId,
+      source: plan.assignment.video,
+      destination: plan.destination,
+      conflicts: moves.filter((move) => move.status === 'Conflict').map((move) => move.destination),
+      companions: moves.slice(1).filter((move) => move.status === 'Planned').length,
       episodeCount,
       episodeName,
     }
   }
 
-  async applyAssign(previewId: string, emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
-    this.requireIdle()
+  applyAssign(previewId: string): StartedRun {
+    this.requireAccepting()
     const plan = this.plans.unmatched
     if (plan?.previewId !== previewId) throw this.wrongState('Náhľad priradenia už neplatí.')
-    await this.applyPlan(plan, [], emit, gone)
+    this.plans.unmatched = null
+    return this.enqueue({ kind: 'assign', plan })
   }
 
   /** Changes audio tracks of scanned videos in a run of its own; no plan is held, as the page has already asked the user. */
-  async applyAudio({ tab, edits }: AudioApplyRequest, emit: (event: ApplyEvent) => void, gone?: AbortSignal): Promise<void> {
-    this.requireIdle()
-    const videos = this.audioVideos(tab, edits)
+  async applyAudio({ tab, edits }: AudioApplyRequest): Promise<StartedRun> {
+    this.requireAccepting()
+    const narrowed = this.audioVideos(tab, edits).map(({ edit }) => edit)
     if (!configFileExists(this.options.configPath)) throw configMissing()
     const config = await loadConfig(this.options.configPath)
-    // another request may have started a run meanwhile
-    this.requireIdle()
-    const runId = makeRunId(new Date())
-    const timestamp = new Date().toISOString()
-    const rows = buildAudioPlan(videos, { runId, timestamp })
-    await this.applyPlan({ place: { slot: 'audio', tab }, mode: 'Audio', runId, timestamp, rows, config }, [], emit, gone)
+    // another request may have come meanwhile
+    this.requireAccepting()
+    const taken = this.editedVideos()
+    const again = narrowed.find(({ video }) => taken.has(keyOf(video)))
+    if (again !== undefined) throw this.busy(`Zvukové stopy videa sa už menia alebo čakajú v poradí: ${again.video}`)
+    return this.enqueue({ kind: 'audio', tab, edits: narrowed, config })
   }
 
-  private async applyPlan(plan: Plan, excludedKeys: string[], emit: (event: ApplyEvent) => void, gone: AbortSignal | undefined): Promise<void> {
-    const { items } = planItemsOf(plan)
-    const planned = new Set(items.map((item) => item.key))
-    const unknown = excludedKeys.filter((key) => !planned.has(key))
-    if (unknown.length > 0) {
-      throw new SessionError('unknown-source', `Zdroje nie sú v pláne: ${unknown.join(', ')}`)
-    }
+  private enqueue(work: QueuedWork): StartedRun {
+    const id = this.queue.add(work)
+    this.startNext(id)
+    return { id }
+  }
 
-    const videos = groupRowsByVideo(skipExcludedItems(plan.rows, new Set(excludedKeys)))
-    const total = videos.flat().length
-    const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
+  /** Starts the oldest waiting run when nothing else goes on; `freshId` names a run validated in this very step, which is under way on return. */
+  private startNext(freshId: string | null = null): void {
+    if (!this.isIdle() || this.quitting !== null) return
+    const entry = this.queue.startOldest()
+    if (entry === undefined) return
+    const abort = new AbortController()
+    this.setRun({ kind: 'starting', id: entry.id, abort })
+    this.begin(entry, abort.signal, entry.id === freshId).catch((error: unknown) => console.error(error))
+  }
+
+  /** Runs an entry if what the user confirmed still holds; otherwise it stays in the queue with the reason. */
+  private async begin({ id, work }: QueueEntry, aborted: AbortSignal, isFresh: boolean): Promise<void> {
+    try {
+      switch (work.kind) {
+        case 'prepared':
+          await this.applyPlan(id, isFresh ? this.requirePlan(work.place.slot) : this.confirmedPlan(work), work.excludedKeys)
+          break
+        case 'assign': {
+          const plan = isFresh ? work.plan : await this.confirmedAssign(work.plan)
+          if (!aborted.aborted) await this.applyPlan(id, plan, [])
+          break
+        }
+        case 'audio': {
+          const { tab, edits, config } = work
+          const run = { runId: this.nextRunId(), timestamp: new Date().toISOString() }
+          const rows = buildAudioPlan(this.audioVideos(tab, edits), run)
+          await this.applyPlan(id, { place: { slot: 'audio', tab }, mode: 'Audio', ...run, rows, config }, [])
+          break
+        }
+        case 'undo': {
+          const steps = isFresh ? work.steps : await this.confirmedUndo(work.preview.logPath, work.steps)
+          if (!aborted.aborted) await this.undoRun(id, work.preview, steps)
+          break
+        }
+      }
+    } catch (error) {
+      if (aborted.aborted) return
+      if (this.run.kind !== 'starting' || this.run.id !== id) throw error
+      console.warn('Operácia z poradia sa nezačala.', error)
+      this.queue.fail(id, errorMessages(error).join('; '))
+      this.setRun({ kind: 'idle' })
+    }
+  }
+
+  private confirmedPlan({ place: { slot }, planId, excludedKeys }: Extract<QueuedWork, { kind: 'prepared' }>): Plan {
+    const plan = this.plans[slot]
+    if (plan?.planId !== planId) throw new SessionError('plan-changed', PLAN_CHANGED_MESSAGE)
+    if (!skipExcludedItems(plan.rows, new Set(excludedKeys)).some((row) => row.status === 'Planned')) {
+      throw this.wrongState('Súbory sa medzitým zmenili a z výberu už niet čo spracovať.')
+    }
+    return plan
+  }
+
+  private async confirmedAssign(confirmed: AssignedPlan): Promise<Plan> {
+    const built = await this.buildAssign(confirmed.assignment)
+    if (built.kind !== 'plan' || !isDeepStrictEqual(assignMoves(built.plan), assignMoves(confirmed))) {
+      throw this.wrongState('Priradenie by teraz dopadlo inak než v náhľade, pozri si ho znova.')
+    }
+    return built.plan
+  }
+
+  private async confirmedUndo(logPath: string, confirmed: UndoRow[]): Promise<UndoRow[]> {
+    const { steps } = await this.undoSteps(logPath)
+    if (!isDeepStrictEqual(steps.map(undoStepKey), confirmed.map(undoStepKey))) {
+      throw this.wrongState('Vrátenie by teraz dopadlo inak než v náhľade, pozri si ho znova.')
+    }
+    return steps
+  }
+
+  /** Plans an assigned video. Changes nothing in the session, so a waiting run is checked without disturbing an open preview. */
+  private async buildAssign({
+    video,
+    media,
+  }: Assignment): Promise<AssignRefusal | { kind: 'plan'; plan: AssignedPlan; episodeCount: number | null; episodeName: string | null }> {
+    const { config, client } = await this.tmdbAccess()
+    const source = this.scannedUnmatched(video, config)
+    const run = { runId: this.nextRunId(), timestamp: new Date().toISOString() }
+    const assignment = { video: source, media }
+    const lookup = {
+      client,
+      metadataEnvironment: await metadataEnvironmentFor(config, this.options.planOptions),
+      showFolder: media.kind === 'episode' ? await this.knownShowFolder(media.tmdbId, config.tvShowsPath) : null,
+    }
+    const built = await askTmdb(() => buildAssignPlan(config, run.runId, run.timestamp, assignment, lookup))
+    if (built.kind !== 'plan') return built
+    const { rows, episodeCount, episodeName } = built
+    const [videoRow] = rows
+    if (videoRow === undefined) throw new SessionError('unknown-source', `Video už v priečinku nerozpoznaných nie je: ${source}`)
+    const place = { slot: 'unmatched', tab: ASSIGN_TABS[media.kind] } as const
+    const { destination } = videoRow
+    const plan: AssignedPlan = { previewId: crypto.randomUUID(), assignment, destination, place, mode: 'Assign', ...run, rows, config }
+    return { kind: 'plan', plan, episodeCount, episodeName }
+  }
+
+  /** Takes the entry `id` out of the queue once the run is under way; a throw before that leaves it there. */
+  private async applyPlan(id: string, plan: Plan, excludedKeys: string[]): Promise<void> {
+    const items = itemsOf(plan)
     const excluded = new Set(excludedKeys)
-    const taken = items.filter((item) => canExclude(item) && !excluded.has(item.key))
+    const videos = groupRowsByVideo(skipExcludedItems(plan.rows, excluded))
+    const rows = videos.flat()
+    const total = rows.length
+    const writer = this.options.createWriter(plan.config, { backupDir: backupDirFor(plan.config, plan.runId) })
+    const taken = takenItems(items, excluded)
     const takenVideos = new Set(taken.filter(isVideoItem).map((item) => item.key))
     const { leftOut, review } = countVideos(items, new Set(taken.map((item) => item.key)))
     const finishedKeys = new Set<string>()
@@ -442,9 +558,9 @@ export class GuiSession {
     }
     const control = new RunControl()
     const feed = new RunFeed<ApplyEvent>()
-    void feed.follow(emit, gone)
     const runLogPath = join(plan.config.logsPath, runLogName(plan.runId, plan.mode))
-    this.setRun({ kind: 'applying', place: plan.place, logPath: runLogPath, control, feed })
+    this.queue.remove(id)
+    this.setRun({ kind: 'applying', id, place: plan.place, logPath: runLogPath, touched: pathsOfRows(rows), control, feed })
     feed.publish({ type: 'started', startedAt: runStart.startedAt, items, excludedKeys })
     // from the whole plan: an excluded row still belongs to its item
     const itemKeyOf = itemKeyResolver(plan.rows)
@@ -504,16 +620,15 @@ export class GuiSession {
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
       if (startedLog !== null) {
         const failure = { kind: 'crashed', ...runStart, endedAt: new Date().toISOString(), error: errorMessages(error).join('; ') } as const
-        await writeRunRecord(startedLog, { run: failure, undo: null })
+        await writeRunRecord(startedLog, { run: failure, undo: null }).catch((recordError: unknown) => console.error(recordError))
       }
       feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
       // finishApplyRun owns dispose; only a throw before it leaves the PowerShell session open.
       if (!writerHandedOff) await writer.dispose().catch((error: unknown) => console.error(error))
       const { slot } = plan.place
-      if (slot !== 'audio') this.plans[slot] = null
-      this.finishRun()
-      feed.close()
+      if (slot === 'inbox' || slot === 'library') this.plans[slot] = null
+      this.endRun(id, feed)
     }
   }
 
@@ -526,15 +641,13 @@ export class GuiSession {
     return processDetail(logPath)
   }
 
+  /** Reads only the log of a run that is over, so it answers while another run is going on. */
   async previewUndo(logPath: string): Promise<UndoPreview> {
-    this.requireIdle()
-    await this.requireUndoableLog(logPath)
-    const logRows = await readRunLog(logPath)
-    const undone = await readUndoneSteps(logPath)
-    const steps = buildUndoPlan(logRows, undone)
+    this.requireUndoable(logPath)
+    const { logRows, undone, steps } = await this.undoSteps(logPath)
     const rows: UndoRow[] = []
     for (const step of steps) if (!(await isKeptFile(step))) rows.push(step)
-    this.requireIdle()
+    this.requireUndoable(logPath)
     if (rows.length === 0 && undone.size > 0) throw this.wrongState('Beh je už vrátený.')
     const counts = { ...countUndoKinds(rows), ...countMovedBack(logRows, rows), retainedTagWrites: countRetainedTagWrites(logRows) }
     const preview = { logPath, mode: logMode(logPath), rows, counts }
@@ -542,17 +655,30 @@ export class GuiSession {
     return preview
   }
 
-  async applyUndo(logPath: string, emit: (event: UndoEvent) => void, gone?: AbortSignal): Promise<void> {
-    this.requireIdle()
+  applyUndo(logPath: string): StartedRun {
+    this.requireUndoable(logPath)
     const review = this.undoReview
     if (review === null) throw this.wrongState('Nie je pripravený náhľad vrátenia.')
     // of two previews asked for at once, the last one to finish is kept
     const { preview, steps } = review
     if (preview.logPath !== logPath) throw this.wrongState('Pripravený je náhľad iného behu. Vyber beh znova.')
+    this.undoReview = null
+    return this.enqueue({ kind: 'undo', preview, steps })
+  }
+
+  private async undoSteps(logPath: string): Promise<{ logRows: PlanRow[]; undone: ReadonlySet<string>; steps: UndoRow[] }> {
+    await this.requireUndoableLog(logPath)
+    const logRows = await readRunLog(logPath)
+    const undone = await readUndoneSteps(logPath)
+    return { logRows, undone, steps: buildUndoPlan(logRows, undone) }
+  }
+
+  private async undoRun(id: string, preview: UndoPreview, steps: UndoRow[]): Promise<void> {
+    const { logPath } = preview
     const control = new RunControl()
     const feed = new RunFeed<UndoEvent>()
-    void feed.follow(emit, gone)
-    this.setRun({ kind: 'undoing', logPath, control, feed })
+    this.queue.remove(id)
+    this.setRun({ kind: 'undoing', id, logPath, touched: pathsOfSteps(steps), control, feed })
     const startedAt = new Date().toISOString()
     feed.publish({ type: 'started', startedAt, mode: preview.mode, logPath, counts: preview.counts })
     let isRecorded = false
@@ -582,13 +708,11 @@ export class GuiSession {
       crashLog.runFinished(`Zlyhal: ${errorMessages(error).join('; ')}`)
       if (isRecorded) {
         const failure = { kind: 'crashed', startedAt, endedAt: new Date().toISOString(), error: errorMessages(error).join('; ') } as const
-        await writeUndoInfo(logPath, failure)
+        await writeUndoInfo(logPath, failure).catch((recordError: unknown) => console.error(recordError))
       }
       feed.publish({ type: 'error', code: 'internal', message: errorMessages(error).join('; ') })
     } finally {
-      this.undoReview = null
-      this.finishRun()
-      feed.close()
+      this.endRun(id, feed)
     }
   }
 
@@ -618,12 +742,12 @@ export class GuiSession {
 
   async videoTags(video: string): Promise<VideoTags> {
     const scanned = this.scannedVideo(video)
-    return this.readVideo((tools, signal) => this.videoReader.tags(tools, scanned.path, scanned.isEpisode, signal))
+    return this.readVideo(scanned.path, (tools, signal) => this.videoReader.tags(tools, scanned.path, scanned.isEpisode, signal))
   }
 
   async videoCover(video: string): Promise<VideoCover | null> {
     const scanned = this.scannedVideo(video)
-    return this.readVideo((tools, signal) => this.videoReader.cover(tools, scanned.path, signal))
+    return this.readVideo(scanned.path, (tools, signal) => this.videoReader.cover(tools, scanned.path, signal))
   }
 
   async nfoText(path: string): Promise<string> {
@@ -703,7 +827,7 @@ export class GuiSession {
 
   private async buildPlan(
     place: PreparedPlace,
-    mode: RunMode,
+    mode: Plan['mode'],
     configFor: (saved: ResolvedConfig) => ResolvedConfig,
     build: (
       config: ResolvedConfig,
@@ -723,12 +847,14 @@ export class GuiSession {
     const control = new RunControl()
     const feed = new RunFeed<PlanEvent>()
     void feed.follow(emit, gone)
-    this.setRun({ kind: 'planning', place, abort, control, feed })
+    const id = crypto.randomUUID()
+    this.setRun({ kind: 'planning', id, place, abort, control, feed })
+    feed.publish({ type: 'started', runId: id })
 
-    let plan: Plan | null = null
+    let plan: PreparedPlan | null = null
     try {
       const config = configFor(await loadConfig(this.options.configPath))
-      const runId = makeRunId(new Date())
+      const runId = this.nextRunId()
       const timestamp = new Date().toISOString()
       const rows = await build(config, runId, timestamp, {
         onProgress: ({ done, total }) => feed.publish({ type: 'progress', done, total }),
@@ -738,7 +864,7 @@ export class GuiSession {
           await control.checkpoint({ startsVideo: false })
         },
       })
-      if (!abort.signal.aborted) plan = { place, mode, runId, timestamp, rows, config }
+      if (!abort.signal.aborted) plan = { planId: crypto.randomUUID(), place, mode, runId, timestamp, rows, config }
     } catch (error) {
       // an abort rejects with its own reason; any other error is a failure, also after a cancel
       if (!abort.signal.aborted || error !== abort.signal.reason) {
@@ -785,12 +911,12 @@ export class GuiSession {
     return null
   }
 
-  private async readVideo<T>(read: (tools: MkvToolNixPaths, signal: AbortSignal) => Promise<T>): Promise<T> {
+  private async readVideo<T>(video: string, read: (tools: MkvToolNixPaths, signal: AbortSignal) => Promise<T>): Promise<T> {
     if (!configFileExists(this.options.configPath)) throw configMissing()
     const { mkvToolNixPath } = await loadConfig(this.options.configPath)
     // checked and registered with no await between, so a run cannot start unnoticed
     if (this.quitting !== null) throw this.wrongState('Program sa ukončuje.')
-    if (this.run.kind === 'applying' || this.run.kind === 'undoing') throw readStopped()
+    if (isWriting(this.run) && this.run.touched.has(keyOf(video))) throw readStopped()
     const abort = new AbortController()
     const done = read(mkvToolNixPaths(mkvToolNixPath), abort.signal)
     const entry = { abort, done }
@@ -820,6 +946,7 @@ export class GuiSession {
   }
 
   private async endSession(): Promise<void> {
+    for (const work of this.queue.clear()) this.options.crashLog.write('INFO', `Čakajúca operácia sa nezačala, program sa ukončuje: ${describeWork(work)}.`)
     const readsStopped = this.stopReads().then(
       () => true,
       (error: unknown) => {
@@ -827,11 +954,16 @@ export class GuiSession {
         return false
       },
     )
-    switch (this.run.kind) {
+    const { run } = this
+    switch (run.kind) {
       case 'planning':
       case 'applying':
       case 'undoing':
-        this.cancelRun()
+        this.cancelRun(run.id)
+        break
+      case 'starting':
+        run.abort.abort()
+        this.setRun({ kind: 'idle' })
         break
       case 'idle':
       case 'closing':
@@ -864,6 +996,13 @@ export class GuiSession {
     return 'saved'
   }
 
+  /** Ends an apply or undo; kept first, so a client can follow it at any moment. */
+  private endRun(id: string, feed: RunFeed<ApplyEvent> | RunFeed<UndoEvent>): void {
+    this.endedRuns = [...this.endedRuns, { id, feed }].slice(-KEPT_ENDED_RUNS)
+    this.finishRun()
+    feed.close()
+  }
+
   /** Ends a run; what the run did to the disk is checked against the plans that are still open first. */
   private finishRun(): void {
     const { inbox, library } = this.plans
@@ -878,7 +1017,20 @@ export class GuiSession {
       this.plans.unmatched = null
     }
     this.run = next
+    this.settle()
+  }
+
+  /** Follows every change that may leave the session idle; the next run starts before anyone waiting for idle is told. */
+  private settle(): void {
+    this.startNext()
     this.releaseIdleWaiters()
+  }
+
+  /** Run ids have a precision of one second and name the run's log and backups, so no two may be equal. */
+  private nextRunId(): string {
+    const now = Math.floor(Date.now() / 1000) * 1000
+    this.lastRunIdTime = Math.max(now, this.lastRunIdTime + 1000)
+    return makeRunId(new Date(this.lastRunIdTime))
   }
 
   private isIdle(): boolean {
@@ -892,30 +1044,62 @@ export class GuiSession {
     for (const resolve of waiters) resolve()
   }
 
-  /** Guards everything that starts or prepares work. */
+  /** Guards what works on the session alone; a run only waits, see {@link requireAccepting}. */
   private requireIdle(): void {
     this.requireNotQuitting()
-    if (!this.isIdle()) throw new SessionError('busy', 'Práve beží iná operácia.')
+    if (!this.isIdle()) throw this.busy('Práve beží iná operácia.')
+  }
+
+  /** Guards everything that puts a run into the queue. */
+  private requireAccepting(): void {
+    this.requireNotQuitting()
+    if (this.isSaving) throw this.busy('Práve sa ukladajú nastavenia.')
+  }
+
+  /** Refuses the log of the active run and of an undo that waits. */
+  private requireUndoable(logPath: string): void {
+    this.requireAccepting()
+    const isActive = isWriting(this.run) && samePath(this.run.logPath, logPath)
+    const isWaiting = this.queue.pending().some((work) => work.kind === 'undo' && samePath(work.preview.logPath, logPath))
+    if (isActive || isWaiting) throw this.busy('Tento beh práve prebieha alebo jeho vrátenie čaká v poradí.')
+  }
+
+  /** Whether the plan of `slot` is being saved or applied, or waits to be. */
+  private isSlotTaken(slot: PreparedSlot): boolean {
+    const { run } = this
+    if (run.kind === 'closing' && run.slot === slot) return true
+    if (run.kind === 'applying' && run.place.slot === slot) return true
+    return this.queue.pending().some((work) => work.kind === 'prepared' && work.place.slot === slot)
+  }
+
+  /** The videos whose audio tracks are being changed or wait for it. */
+  private editedVideos(): ReadonlySet<string> {
+    const waiting = this.queue.pending().flatMap((work) => (work.kind === 'audio' ? work.edits.map(({ video }) => keyOf(video)) : []))
+    const { run } = this
+    return new Set(run.kind === 'applying' && run.place.slot === 'audio' ? [...waiting, ...run.touched] : waiting)
   }
 
   private requireNotQuitting(): void {
     if (this.quitting !== null) throw this.wrongState('Program sa ukončuje.')
   }
 
-  private requirePausableRun(): Extract<Run, { kind: 'planning' | 'applying' | 'undoing' }> {
+  private requireRun(id: string): ActivityRun {
     const { run } = this
     switch (run.kind) {
       case 'planning':
       case 'applying':
       case 'undoing':
-        return run
+        if (run.id === id) return run
+        break
       case 'idle':
+      case 'starting':
       case 'closing':
-        throw this.wrongState('Žiadny beh neprebieha.')
+        break
     }
+    throw this.wrongState('Táto operácia už neprebieha.')
   }
 
-  private requirePlan(slot: PreparedSlot): Plan {
+  private requirePlan(slot: PreparedSlot): PreparedPlan {
     const plan = this.plans[slot]
     if (plan === null) throw this.wrongState(`Plán ${slot} neexistuje.`)
     return plan
@@ -923,6 +1107,10 @@ export class GuiSession {
 
   private wrongState(message: string): SessionError {
     return new SessionError('wrong-state', message)
+  }
+
+  private busy(message: string): SessionError {
+    return new SessionError('busy', message)
   }
 
   /** Narrows client-supplied video paths to the last scan once; past here they are scanned files with their TMDb ids. */
@@ -1078,16 +1266,53 @@ export class GuiSession {
   }
 }
 
-function planItemsOf(plan: Plan): PlanItems {
-  const { config } = plan
-  return { mode: plan.mode, items: buildPlanItems(plan.rows, [config.moviesPath, config.tvShowsPath, config.unmatchedPath]) }
+function planItemsOf(plan: PreparedPlan): PlanItems {
+  return { planId: plan.planId, mode: plan.mode, items: itemsOf(plan) }
 }
 
-function revalidated(plan: Plan | null): Plan | null {
+function itemsOf({ rows, config }: Plan): PlanItem[] {
+  return buildPlanItems(rows, [config.moviesPath, config.tvShowsPath, config.unmatchedPath])
+}
+
+/** The items a run works on when the `excluded` ones are left out. */
+function takenItems(items: readonly PlanItem[], excluded: ReadonlySet<string>): PlanItem[] {
+  return items.filter((item) => canExclude(item) && !excluded.has(item.key))
+}
+
+/** What the user confirms of an assigned video: where it and its companions go and which targets are taken; the video is first. */
+function assignMoves({ rows }: AssignedPlan): Array<Pick<PlanRow, 'source' | 'destination' | 'status'>> {
+  return rows
+    .filter((row, index) => index === 0 || row.action === 'MoveSidecar')
+    .map(({ source, destination, status }) => ({ source, destination, status }))
+}
+
+function pathsOfRows(rows: readonly PlanRow[]): ReadonlySet<string> {
+  const planned = rows.filter((row) => row.status === 'Planned')
+  return new Set(planned.flatMap((row) => [row.source, row.destination, ...(row.videoSources ?? [])]).map(keyOf))
+}
+
+function pathsOfSteps(steps: readonly UndoRow[]): ReadonlySet<string> {
+  return new Set(
+    steps
+      .flatMap((step) => {
+        switch (step.kind) {
+          case 'move':
+            return [step.source, step.destination]
+          case 'delete':
+            return [step.path]
+          case 'restore':
+            return [step.target, step.backupPath]
+        }
+      })
+      .map(keyOf),
+  )
+}
+
+function revalidated(plan: PreparedPlan | null): PreparedPlan | null {
   return plan === null ? null : { ...plan, rows: revalidatePlanRows(plan.rows, existsSync) }
 }
 
-function isWriting(run: Run): boolean {
+function isWriting(run: Run): run is Extract<Run, { kind: 'applying' | 'undoing' }> {
   return run.kind === 'applying' || run.kind === 'undoing'
 }
 
