@@ -3,13 +3,14 @@ import {
   languageName,
   mainTrackAfter,
   mainTrackOf,
+  trackDescription,
   trackKey,
   trackLabel,
   type AudioEdit,
   type AudioTrack,
 } from '../../core/audioTracks.ts'
 import type { TagNotice } from './libraryTags.ts'
-import { fromText, isFew, outOfLabel, videoCountLabel } from './runText.ts'
+import { fileName, fromText, isFew, outOfLabel, videoCountLabel } from './runText.ts'
 import type { TagReading } from './tagQueue.ts'
 
 /** The audio tracks of the videos of the panel; `isEditable` is false for MP4, whose tracks can only be looked at. */
@@ -63,6 +64,8 @@ type PanelVideo = VideoAudio[number]
 interface TrackGroup<Video> {
   key: string
   label: string
+  /** The label without the language. */
+  description: string
   places: Array<{ video: Video; track: AudioTrack }>
 }
 
@@ -82,10 +85,10 @@ export function audioReadings(videos: readonly string[], readings: readonly TagR
   if (readings.some((reading) => reading.kind === 'busy')) return { kind: 'busy' }
   const pending = readings.filter((reading) => reading.kind === 'reading').length
   if (pending > 0) return { kind: 'reading', done: readings.length - pending, total: readings.length }
-  if (readings.some((reading) => reading.kind === 'toolMissing')) return { kind: 'toolMissing' }
+  if (readings.some((reading) => reading.kind === 'toolMissing' || (reading.kind === 'ok' && reading.audio === 'toolMissing'))) return { kind: 'toolMissing' }
   const read = videos.flatMap((video, index) => {
     const reading = readings[index]
-    if (reading?.kind !== 'ok' || reading.audio === null) return []
+    if (reading?.kind !== 'ok' || reading.audio === null || reading.audio === 'toolMissing') return []
     return [{ video, isEditable: reading.container === 'MKV', tracks: reading.audio }]
   })
   return { kind: 'ready', videos: read, unreadable: videos.length - read.length }
@@ -181,31 +184,40 @@ export function audioNotice({ videos, unreadable }: ReadyAudio, draft: AudioDraf
 
 /** The question asked before tracks are deleted, null when none are; `title` is the name of the panel. */
 export function removalConfirm({ videos, unreadable }: ReadyAudio, draft: AudioDraft, title: string): RemovalConfirm | null {
-  const { removed } = settle(trackGroups(videos), draft)
+  const { main, removed } = settle(trackGroups(videos), draft)
   const [first] = removed
   if (first === undefined) return null
   const isOne = removed.length === 1
   const labels = removed.map((group) => group.label).join('; ')
-  const without = isOne ? `bez stopy ${labels}` : `bez stôp: ${labels}`
   const what = isOne ? 'stopu' : trackCountLabel(removed.length)
-  if (videos.length === 1) {
+  const newMain = main === null ? '' : `Hlavná bude ${lowerFirst(languageOf(main))}.`
+  const [only] = videos
+  if (only !== undefined && videos.length === 1) {
+    const deleted = isOne ? `zmaže stopa ${labels}` : `zmažú stopy: ${labels}`
     return {
       title: isOne ? `Zmazať stopu ${languageOf(first)}?` : `Zmazať ${what}?`,
-      text: sentences(`${title} sa prepíše ${without}.`, 'Ostatné stopy, titulky a tagy ostanú.', fixedSentence(videos, unreadable)),
+      text: sentences(
+        `Zo súboru ${fileName(only.video)} sa ${deleted}.`,
+        newMain,
+        'Ostatné stopy, titulky a tagy ostanú.',
+        fixedSentence(videos, unreadable),
+      ),
       note: 'Zmazanie sa nedá vrátiť.',
       confirmLabel: `Zmazať ${what}`,
     }
   }
   const rewritten = videosOf(removed.flatMap(editablePlaces))
+  const without = isOne ? `bez stopy ${labels}` : `bez stôp: ${labels}`
   const untouched = videos.filter((video) => video.isEditable).length - rewritten
   return {
     title: isOne ? `Zmazať stopu ${languageOf(first)} ${fromVideos(rewritten)}?` : `Zmazať ${what}?`,
     text: sentences(
       `${title}: ${isFew(rewritten) ? 'prepíšu' : 'prepíše'} sa ${videoCountLabel(rewritten)} ${without}.`,
+      newMain,
       untouchedSentence(untouched, isOne),
       fixedSentence(videos, unreadable),
     ),
-    note: `Zmazanie sa nedá vrátiť. Beh sa dá zastaviť, hotové videá ostanú bez ${isOne ? 'stopy' : 'týchto stôp'}.`,
+    note: `Zmazanie sa nedá vrátiť. Beh sa dá zastaviť v Procesoch, hotové videá ostanú bez ${isOne ? 'stopy' : 'týchto stôp'}.`,
     confirmLabel: `Zmazať ${fromVideos(rewritten)}`,
   }
 }
@@ -238,8 +250,8 @@ function trackGroups<Video extends Pick<PanelVideo, 'tracks'>>(videos: readonly 
       const shared = trackKey(track)
       const isTwin = videos.length === 1 && keys.filter((key) => key === shared).length > 1
       const key = isTwin ? `${shared}#${index + 1}` : shared
-      const label = isTwin ? `${trackLabel(track)}, stopa ${index + 1}` : trackLabel(track)
-      const group = groups.get(key) ?? { key, label, places: [] }
+      const position = isTwin ? `, stopa ${index + 1}` : ''
+      const group = groups.get(key) ?? { key, label: trackLabel(track) + position, description: trackDescription(track) + position, places: [] }
       group.places.push({ video, track })
       groups.set(key, group)
     }
@@ -293,10 +305,9 @@ function videosOf<Video>(places: TrackGroup<Video>['places']): number {
 }
 
 function cardDetail(group: TrackGroup<PanelVideo>, total: number, isRemoved: boolean): string {
-  const format = group.label.slice(languageOf(group).length + ', '.length)
-  if (total === 1) return format
+  if (total === 1) return group.description
   const where = isRemoved ? fromVideos(videosOf(editablePlaces(group))) : `v ${outOfLabel(videosOf(group.places), total, 'video')}`
-  return `${format}, ${where}`
+  return `${group.description}, ${where}`
 }
 
 function languageOf(group: TrackGroup<PanelVideo>): string {
@@ -334,7 +345,7 @@ function removedText(removed: ReadonlyArray<TrackGroup<AudioEdit>>): string {
 }
 
 /** For two tracks and more. */
-function trackCountLabel(count: number): string {
+export function trackCountLabel(count: number): string {
   return `${count} ${isFew(count) ? 'stopy' : 'stôp'}`
 }
 

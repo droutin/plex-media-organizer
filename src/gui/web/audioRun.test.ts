@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { audioResult, editedVideos, removesTracks } from './audioRun.ts'
+import { audioResult, audioRunSubtitle, editedVideos, removesTracks } from './audioRun.ts'
 import { audioEdit, audioRun, endAudioStep, send, startAudioStep } from './planFixtures.ts'
 import { initialRunState, type RunState } from './runState.ts'
 
@@ -53,6 +53,17 @@ test('a joined run knows its videos from the first event, a started one at once'
   expect(editedVideos({ kind: 'start', edits: [FIRST], tab: 'shows' }, nothing)).toEqual([FIRST.video])
   expect(editedVideos({ kind: 'join', tab: 'shows' }, nothing)).toEqual([])
   expect(editedVideos({ kind: 'join', tab: 'shows' }, audioRun([FIRST]))).toEqual([FIRST.video])
+})
+
+test.each([
+  ['a removed track', FIRST, 'The Bear, Nemčina, AAC 2.0'],
+  ['a new main track', SECOND, 'The Bear, Čeština, AAC 2.0'],
+  ['more tracks', audioEdit(1, { mainId: 2, removedIds: [1, 3] }), 'The Bear, 3 stopy'],
+])('the subtitle of a run names the title and %s', (_case, edit, subtitle) => {
+  const started = startAudioStep(audioRun([edit]), edit)
+  expect(audioRunSubtitle(audioRun([edit]))).toBeNull()
+  expect(audioRunSubtitle(started)).toBe(subtitle)
+  expect(audioRunSubtitle(endAudioStep(started, edit, 'Written'))).toBe(subtitle)
 })
 
 test('only a run that deletes a track promises to keep the original until the check', () => {

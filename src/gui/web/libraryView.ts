@@ -132,6 +132,7 @@ export function moviesView(nodes: readonly MovieNode[]): LibraryView {
       const version = info({
         ...whole,
         kind: 'version',
+        subtitle: fileName(video.path),
         nfo: { state: video.nfo, path: video.nfoPath },
         file: fileName(video.path),
         videos: [video.path],

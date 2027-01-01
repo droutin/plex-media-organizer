@@ -59,7 +59,7 @@ const CS = track('cze')
 const DE = track('ger', { codec: 'DTS', channels: 6 })
 const MOVIE = [video('movie', [EN, CS, DE])]
 
-const read = (container: 'MKV' | 'MP4', audio: AudioTrack[] | null): TagReading => ({
+const read = (container: 'MKV' | 'MP4', audio: AudioTrack[] | 'toolMissing' | null): TagReading => ({
   kind: 'ok',
   container,
   fields: [],
@@ -73,6 +73,7 @@ describe('audioReadings', () => {
     ['reading', [read('MKV', [EN]), { kind: 'reading' }], { kind: 'reading', done: 1, total: 2 }],
     ['busy', [{ kind: 'reading' }, { kind: 'busy' }], { kind: 'busy' }],
     ['toolMissing', [read('MP4', null), { kind: 'toolMissing' }], { kind: 'toolMissing' }],
+    ['toolMissing for an MP4', [read('MP4', 'toolMissing')], { kind: 'toolMissing' }],
   ])('waits or gives up as a whole: %s', (_name, readings, expected) => {
     expect(audioReadings(['a', 'b'], readings)).toEqual(expected)
   })
@@ -203,10 +204,12 @@ describe('texts', () => {
     expect(audioNotice(audio, draft(audio.videos))).toEqual(expected)
   })
 
-  test('the question names the track of a movie', () => {
-    expect(removalConfirm(ready(MOVIE), remove(MOVIE, EMPTY_DRAFT, 'Nemčina'), 'Blade Runner 2049')).toEqual({
+  const BLADE_RUNNER = [video('D:\\Filmy\\Blade Runner 2049 (2017) - 2160p.mkv', [EN, CS, DE])]
+
+  test('the question names the file and the track of a single video', () => {
+    expect(removalConfirm(ready(BLADE_RUNNER), remove(BLADE_RUNNER, EMPTY_DRAFT, 'Nemčina'), 'Blade Runner 2049')).toEqual({
       title: 'Zmazať stopu Nemčina?',
-      text: 'Blade Runner 2049 sa prepíše bez stopy Nemčina, DTS 5.1. Ostatné stopy, titulky a tagy ostanú.',
+      text: 'Zo súboru Blade Runner 2049 (2017) - 2160p.mkv sa zmaže stopa Nemčina, DTS 5.1. Ostatné stopy, titulky a tagy ostanú.',
       note: 'Zmazanie sa nedá vrátiť.',
       confirmLabel: 'Zmazať stopu',
     })
@@ -223,7 +226,7 @@ describe('texts', () => {
     expect(removalConfirm(ready(videos), remove(videos, EMPTY_DRAFT, 'Nemčina'), 'The Bear')).toEqual({
       title: `Zmazať stopu Nemčina ${from}?`,
       text: `The Bear: ${rewritten} bez stopy Nemčina, DTS 5.1. ${untouched}`,
-      note: 'Zmazanie sa nedá vrátiť. Beh sa dá zastaviť, hotové videá ostanú bez stopy.',
+      note: 'Zmazanie sa nedá vrátiť. Beh sa dá zastaviť v Procesoch, hotové videá ostanú bez stopy.',
       confirmLabel: `Zmazať ${from}`,
     })
   })
@@ -232,9 +235,17 @@ describe('texts', () => {
     const draft = remove(MOVIE, remove(MOVIE, EMPTY_DRAFT, 'Čeština'), 'Nemčina')
     expect(removalConfirm(ready(MOVIE), draft, 'Dune')).toMatchObject({
       title: 'Zmazať 2 stopy?',
-      text: 'Dune sa prepíše bez stôp: Čeština, AAC 2.0; Nemčina, DTS 5.1. Ostatné stopy, titulky a tagy ostanú.',
+      text: 'Zo súboru movie sa zmažú stopy: Čeština, AAC 2.0; Nemčina, DTS 5.1. Ostatné stopy, titulky a tagy ostanú.',
       confirmLabel: 'Zmazať 2 stopy',
     })
+  })
+
+  test.each<[string, VideoAudio, string]>([
+    ['a movie', BLADE_RUNNER, 'sa zmaže stopa Nemčina, DTS 5.1. Hlavná bude čeština. Ostatné stopy, titulky a tagy ostanú.'],
+    ['a show', times(2, 'e', [EN, CS, DE]), 'The Bear: prepíšu sa 2 videá bez stopy Nemčina, DTS 5.1. Hlavná bude čeština.'],
+  ])('the question names the new main track of %s', (_case, videos, text) => {
+    const draft = remove(videos, choose(videos, EMPTY_DRAFT, 'Čeština'), 'Nemčina')
+    expect(removalConfirm(ready(videos), draft, 'The Bear')?.text).toEndWith(text)
   })
 
   const edit = (mainId: number | null, removedIds: number[]): AudioEdit => ({

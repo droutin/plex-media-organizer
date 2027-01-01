@@ -24,9 +24,10 @@ export type VideoTags =
       container: 'MKV' | 'MP4'
       fields: ExplorerFieldEntry[]
       other: Array<{ name: string; value: string }>
-      hasCover: boolean
-      /** Null when mkvmerge is missing or cannot read the video. */
-      audio: AudioTrack[] | null
+      /** Null when mkvmerge cannot read the video. */
+      hasCover: boolean | null
+      /** `toolMissing` when there is no mkvmerge, null when it cannot read the video. */
+      audio: AudioTrack[] | 'toolMissing' | null
     }
   | { kind: 'toolMissing' }
   | { kind: 'unsupported' }
@@ -133,7 +134,7 @@ export function createVideoReader(): VideoReader {
       fields: labelledFields(mp4FieldValues(values), isEpisode),
       other: [],
       hasCover: false,
-      audio: mp4AudioOf(await identifyOrNull(tools, videoPath, signal)),
+      audio: existsSync(tools.mkvmerge) ? mp4AudioOf(await identifyOrNull(tools, videoPath, signal)) : 'toolMissing',
     }
   }
 
@@ -150,7 +151,7 @@ export function createVideoReader(): VideoReader {
           kind: 'ok',
           container: 'MKV',
           ...matroskaVideoTags(xml, isEpisode),
-          hasCover: media?.attachments.some((attachment) => COVER_NAME_PATTERN.test(attachment.file_name)) ?? false,
+          hasCover: media?.attachments.some((attachment) => COVER_NAME_PATTERN.test(attachment.file_name)) ?? null,
           audio: audioOf(media),
         }
       } catch (error) {
@@ -210,22 +211,23 @@ export function matroskaVideoTags(xml: string, isEpisode: boolean): Pick<Extract
   }
 }
 
-// the tags stay readable without what mkvmerge would add
-async function identifyOrNull(tools: MkvToolNixPaths, videoPath: string, signal: AbortSignal): Promise<MediaInfo | null> {
-  if (!existsSync(tools.mkvmerge)) return null
-  try {
-    const media = await identify(tools, videoPath, withTimeLimit(signal))
-    return media.isRecognized ? media : null
-  } catch (error) {
-    signal.throwIfAborted()
-    console.warn(`Zvukové stopy sa nedajú prečítať: ${videoPath}`, error)
-    return null
-  }
+/** An MP4 has no default flag: a player starts with the enabled track, and the other languages are written as disabled. */
+export function mp4AudioOf(media: MediaInfo | null): AudioTrack[] | null {
+  return audioOf(media)?.map((track) => ({ ...track, isDefault: track.isEnabled, isEnabled: true })) ?? null
 }
 
-/** An MP4 has no default flag: a player starts with the enabled track, and the other languages are written as disabled. */
-function mp4AudioOf(media: MediaInfo | null): AudioTrack[] | null {
-  return audioOf(media)?.map((track) => ({ ...track, isDefault: track.isEnabled, isEnabled: true })) ?? null
+// the tags stay readable without what mkvmerge would add
+async function identifyOrNull(tools: MkvToolNixPaths, videoPath: string, signal: AbortSignal): Promise<MediaInfo | null> {
+  const warning = `Zvukové stopy sa nedajú prečítať: ${videoPath}`
+  try {
+    const media = await identify(tools, videoPath, withTimeLimit(signal))
+    if (media.isRecognized) return media
+    console.warn(warning)
+  } catch (error) {
+    signal.throwIfAborted()
+    console.warn(warning, error)
+  }
+  return null
 }
 
 function audioOf(media: MediaInfo | null): AudioTrack[] | null {

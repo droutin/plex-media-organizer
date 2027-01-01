@@ -79,7 +79,7 @@ export function createTagQueue(read: (video: string, signal: AbortSignal) => Pro
           stop(video)
           // the next subscription tries what did not succeed again
           const reading = readings.get(video)
-          if (reading === BUSY || reading?.kind === 'failed') readings.delete(video)
+          if (reading === BUSY || reading?.kind === 'failed' || (reading?.kind === 'ok' && reading.audio === null)) readings.delete(video)
         }
         pump()
       }

@@ -224,6 +224,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
       )
     }
     const disabled = selected.size === 0 || libraryPlan !== null || isRunning || hasAudioEdits
+    const unsavedReason = hasAudioEdits ? 'Najprv ulož alebo zahoď zmeny zvukových stôp.' : null
     const opened = openedId === null ? undefined : view.infos.get(openedId)
     const shared: LibraryRowsProps = {
       rows,
@@ -249,7 +250,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
               <Button
                 icon={RefreshCw}
                 disabled={disabled}
-                title="Prepíše aj existujúce NFO a obrázky, pôvodné uloží do zálohy."
+                title={unsavedReason ?? 'Prepíše aj existujúce NFO a obrázky, pôvodné uloží do zálohy.'}
                 onClick={() => setAsking({ overwrite: 'all', refresh: true })}
               >
                 Pregenerovať
@@ -258,7 +259,7 @@ export function LibraryScreen(props: LibraryScreenProps) {
                 kind="primary"
                 icon={Plus}
                 disabled={disabled}
-                title="Doplní len chýbajúce NFO a obrázky."
+                title={unsavedReason ?? 'Doplní len chýbajúce NFO a obrázky.'}
                 onClick={() => setAsking({ overwrite: 'none', refresh: false })}
               >
                 Doplniť chýbajúce

@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test'
-import { MODE_LABELS } from '../../core/modeLabels.ts'
 import { planItem } from '../../core/testing/planItemFakes.ts'
 import type { PlanItem } from '../../core/planItems.ts'
 import type { ActiveRun, PlanRowView } from '../protocol.ts'
@@ -178,9 +177,9 @@ describe('unfinishedRunText', () => {
   })
 
   test('does not promise an undo of a change of audio tracks', () => {
-    const run = { kind: 'run' as const, label: MODE_LABELS.Audio, runId: 'r1', total: 2, logPath: 'D:\\logs\\a-audio.csv', startedAt }
+    const run = { kind: 'run' as const, label: 'Zvuk', runId: 'r1', total: 2, logPath: 'D:\\logs\\a-audio.csv', startedAt }
     expect(unfinishedRunText(run, 'D:\\logs\\plexmo-errors.log')).toBe(
-      'Beh Zmeniť zvukové stopy z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a-audio.csv. Zmena zvukových stôp sa nedá vrátiť. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
+      'Beh Zvuk z 9. 11. 2026 18:30 nedobehol. Kroky, ktoré stihol, sú v logu D:\\logs\\a-audio.csv. Zmena zvukových stôp sa nedá vrátiť. Podrobnosti sú v D:\\logs\\plexmo-errors.log.',
     )
   })
 
@@ -236,6 +235,11 @@ describe('quitDialogText', () => {
       'library metadata is being written',
       { kind: 'applying', slot: 'library', tab: 'movies', overwrite: 'none' },
       dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny a zapísané metadata ostanú.'),
+    ],
+    [
+      'audio tracks are being changed',
+      { kind: 'applying', slot: 'audio', tab: 'movies' },
+      dialog('Rozpracované video sa dokončí. Ostatné videá ostanú bez zmeny.'),
     ],
     ['a run is being undone', { kind: 'undoing' }, dialog('Rozpracovaný krok sa dokončí. Ostatné kroky sa nevrátia a hotové ostanú vrátené.')],
   ])('asks before quitting only when work would stop: %s', (_name, activeRun, expected) => {

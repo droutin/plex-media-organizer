@@ -18,6 +18,7 @@ function media(overrides: Partial<MediaInfo>): MediaInfo {
     isRecognized: true,
     attachments: [{ id: 1, file_name: 'cover.jpg' }],
     tracks: [picture, czech, german, subtitles],
+    legacyLanguages: [],
     chapterEntries: 2,
     durationNs: 60 * SECOND_NS,
     segmentUid: 'aa',

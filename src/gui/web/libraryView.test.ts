@@ -75,6 +75,7 @@ describe('libraryTable', () => {
       images: [image('poster.jpg')],
     }
     const view = moviesView([movie])
+    expect(view.infos.get('C:\\m\\b.mkv')).toMatchObject({ title: 'Alien', subtitle: 'b.mkv' })
     expect(view.infos.get('Alien')?.missing.map((entry) => entry.fileName)).toEqual(['a.nfo', 'b.nfo'])
     const rows = libraryTable(view, { query: '', filter: 'all', expanded: new Set(['Alien']) })
     expect(rows.map((row) => [row.label, row.videosText, row.imagesText])).toEqual([

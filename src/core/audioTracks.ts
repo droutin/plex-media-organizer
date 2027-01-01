@@ -102,7 +102,12 @@ export function trackFormat({ codec, channels }: Pick<AudioTrack, 'codec' | 'cha
 
 /** One track in a sentence, like `Nemčina, DTS 5.1, komentár`. */
 export function trackLabel(track: AudioTrack): string {
-  const parts = [languageName(track.language), trackFormat(track), track.name]
+  return `${languageName(track.language)}, ${trackDescription(track)}`
+}
+
+/** What {@link trackLabel} says after the language. */
+export function trackDescription(track: AudioTrack): string {
+  const parts = [trackFormat(track), track.name]
   if (track.isCommentary) parts.push('komentár')
   if (track.isDescribed) parts.push('opis obrazu')
   if (!track.isEnabled) parts.push('vypnutá')

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { chmodSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -180,6 +180,18 @@ describe.skipIf(!canRun)('audio edit on real media files', () => {
     await expectUntouched(video, before)
   }, REAL_MEDIA_TIMEOUT_MS)
 
+  test.each<[string, (bytes: Buffer, clusters: number[]) => Buffer, string]>([
+    ['that ends before its Segment does', cutAtThird, 'Video je neúplné, hlavná stopa sa nezmenila.'],
+    ['with another one joined behind it', (bytes) => joined(bytes, []), 'Video je zložené z viacerých častí, hlavná stopa sa nezmenila.'],
+  ])('does not change the main track of a video %s', async (_case, damage, reason) => {
+    const { video, before } = await damagedVideo(damage)
+
+    const outcome = await writer.editAudio(await edit(video, { mainId: await idOf(video, 'de') }), ignoreActivity)
+
+    expect(outcome).toEqual({ status: 'Failed', reason, backupPath: null })
+    await expectUntouched(video, before)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
   test('removes a track of a video with padding behind its end', async () => {
     const { video } = await damagedVideo((bytes) => Buffer.concat([bytes, Buffer.from([0xec, 0x82, 1, 2]), Buffer.alloc(100_000)]))
 
@@ -201,6 +213,19 @@ describe.skipIf(!canRun)('audio edit on real media files', () => {
 
     expect([main.status, removal]).toEqual(['Written', { status: 'Written', reason: '', backupPath: null }])
     expect(languages(audioTracksOf(await identify(tools, video)))).toEqual(['cs', 'de'])
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('a removal keeps the older language code of tracks whose newer one says unknown', async () => {
+    const video = await copyTemplate()
+    const legacyOnly = (track: string, language: string) => ['--edit', track, '--set', `language=${language}`, '--set', 'language-ietf=und']
+    await run(tools.mkvpropedit, [video, '--disable-language-ietf', ...legacyOnly('track:a1', 'cze'), ...legacyOnly('track:a2', 'ger'), ...legacyOnly('track:s1', 'slo')])
+    expect((await runProcess(tools.mkvmerge, ['-J', video])).stdout).toMatch(/"language": "ger",\s+"language_ietf": "und"/)
+
+    const outcome = await writer.editAudio(await edit(video, { removedIds: [await idOf(video, 'ger')] }), ignoreActivity)
+
+    expect(outcome).toEqual({ status: 'Written', reason: '', backupPath: null })
+    const after = (await identify(tools, video)).tracks.filter((track) => track.type !== 'video')
+    expect(after.map((track) => track.language)).toEqual(['cs', 'es-419', 'sk'])
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('a removal keeps the identifier of the video and its links to others', async () => {
@@ -317,6 +342,20 @@ describe.skipIf(!canRun)('audio edit on real media files', () => {
     const outcome = await damaging.editAudio(await edit(video, { mainId: await idOf(video, 'de') }), ignoreActivity)
 
     expect(outcome).toMatchObject({ status: 'Failed', reason: expect.stringContaining('Hlavička videa je poškodená') })
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('says that the main track was written when only the check after it fails', async () => {
+    const video = await copyTemplate()
+    const removing = createMetadataWriter(config, { backupDir: join(dir, 'backup') }, (path) => {
+      rmSync(path)
+      return { kind: 'rebuilt', warning: '' }
+    })
+    // without Cues the header is rebuilt after the write
+    await run(tools.mkvmerge, ['-o', video, '--no-cues', template])
+
+    const outcome = await removing.editAudio(await edit(video, { mainId: await idOf(video, 'de') }), ignoreActivity)
+
+    expect(outcome).toMatchObject({ status: 'Failed', reason: expect.stringMatching(/^Hlavná stopa sa zapísala, ale kontrola videa zlyhala: /) })
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('refuses to remove every audio track', async () => {

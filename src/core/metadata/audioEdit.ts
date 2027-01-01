@@ -33,8 +33,8 @@ interface CheckedVideo {
 }
 
 class VideoChangedError extends Error {
-  constructor() {
-    super('Video medzitým zmenil iný program, nič sa neprepísalo.')
+  constructor(options?: ErrorOptions) {
+    super('Video medzitým zmenil iný program, nič sa neprepísalo.', options)
     this.name = 'VideoChangedError'
   }
 }
@@ -78,12 +78,28 @@ async function setMainTrack(
   edit: AudioEdit,
   repairSeekHead: (videoPath: string) => InPlaceRepair,
 ): Promise<WriteOutcome> {
+  switch (readSegmentCheck(edit.video)) {
+    case 'cut':
+      return failed('Video je neúplné, hlavná stopa sa nezmenila.')
+    case 'trailing':
+      return failed('Video je zložené z viacerých častí, hlavná stopa sa nezmenila.')
+    case 'unreadable':
+    case 'whole':
+    case 'unknown':
+      break
+  }
   const wanted = audioAfter(edit)
   const edited = await editAudioFlags(tools, edit.video, wanted)
   if (!edited.ok) return failed(edited.error)
   const seekHead = repairSeekHead(edit.video)
   if (seekHead.kind === 'damaged') return failed(damagedHeaderReason(seekHead.error))
-  if (!isDeepStrictEqual(audioTracksOf(await identify(tools, edit.video)), wanted)) {
+  let after: MediaInfo
+  try {
+    after = await identify(tools, edit.video)
+  } catch (error) {
+    return failed(`Hlavná stopa sa zapísala, ale kontrola videa zlyhala: ${errorMessage(error)}`)
+  }
+  if (!isDeepStrictEqual(audioTracksOf(after), wanted)) {
     return failed('Po zápise má video iné zvukové stopy, než mali byť. Skontroluj ho.')
   }
   const isIncomplete = seekHead.kind === 'notRepaired'
@@ -217,7 +233,7 @@ async function assertUnchanged(path: string, before: FileStamp): Promise<void> {
   try {
     now = await readStamp(path)
   } catch (error) {
-    if (hasErrorCode(error, 'ENOENT')) throw new VideoChangedError()
+    if (hasErrorCode(error, 'ENOENT')) throw new VideoChangedError({ cause: error })
     throw error
   }
   if (now.size !== before.size || now.mtimeNs !== before.mtimeNs) throw new VideoChangedError()

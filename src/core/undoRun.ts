@@ -1,8 +1,9 @@
 import type { CrashLog } from './crashLog.ts'
+import { logMode } from './logMode.ts'
 import { MODE_LABELS } from './modeLabels.ts'
 import { statusCountsText } from './planSummary.ts'
 import type { UndoInfo, UndoProblem, UndoSummary } from './runRecord.ts'
-import type { PlanRow, RunMode } from './types.ts'
+import type { PlanRow } from './types.ts'
 import { undoRowPath } from './undoRowPath.ts'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import type { Checkpoint } from './runControl.ts'
@@ -76,14 +77,6 @@ export function describeRunLog(path: string): string {
 export function countUndoKinds(rows: UndoRow[]): { moves: number; deletes: number; restores: number } {
   const countOf = (kind: UndoRow['kind']) => rows.filter((row) => row.kind === kind).length
   return { moves: countOf('move'), deletes: countOf('delete'), restores: countOf('restore') }
-}
-
-/** Read from the mode word a run log name ends with. */
-export function logMode(logPath: string): RunMode {
-  const path = logPath.toLowerCase()
-  if (path.endsWith('-tag.csv')) return 'Tag'
-  if (path.endsWith('-audio.csv')) return 'Audio'
-  return path.endsWith('-assign.csv') ? 'Assign' : 'Apply'
 }
 
 /** How many videos and subtitles the undo `rows` of this log move back. */

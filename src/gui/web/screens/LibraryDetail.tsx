@@ -364,6 +364,8 @@ function ImagesTab({
   let cover: ReactNode = null
   if (video !== undefined && first?.kind === 'busy') {
     cover = <CoverCard key="cover" note="Obal sa prečíta po skončení behu." />
+  } else if (video !== undefined && first?.kind === 'ok' && first.hasCover === null) {
+    cover = <CoverCard key="cover" note="Nedá sa zistiť" />
   } else if (video !== undefined && first?.kind === 'ok' && first.hasCover) {
     cover = <StoredCover key="cover" video={video} tags={tags} onError={onError} />
   }

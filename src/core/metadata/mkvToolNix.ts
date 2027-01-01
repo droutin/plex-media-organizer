@@ -47,6 +47,8 @@ export interface MediaInfo {
   isRecognized: boolean
   attachments: Array<{ id: number; file_name: string }>
   tracks: MediaTrack[]
+  /** Tracks whose older language code names a language while the newer one says it is unknown. */
+  legacyLanguages: Array<{ trackId: number; language: string }>
   chapterEntries: number
   /** Null when the header of the video names none. */
   durationNs: number | null
@@ -120,6 +122,9 @@ export function mediaInfoFromIdentify(json: string): MediaInfo {
       isCommentary: properties.flag_commentary ?? false,
       isDescribed: properties.flag_visual_impaired ?? false,
     })),
+    legacyLanguages: (tracks ?? []).flatMap(({ id, properties: { language, language_ietf } }) =>
+      language_ietf === 'und' && language && language !== 'und' ? [{ trackId: id, language }] : [],
+    ),
     chapterEntries: (chapters ?? []).reduce((sum, chapter) => sum + chapter.num_entries, 0),
     durationNs: container?.properties?.duration ?? null,
     segmentUid: container?.properties?.segment_uid ?? null,
@@ -271,6 +276,10 @@ export async function removeAudioTracks(
       '--track-enabled-flag',
       `${id}:${isEnabled ? 'yes' : 'no'}`,
     ]),
+    // mkvmerge copies only the newer code, which would leave these tracks without a language
+    ...files.media.legacyLanguages
+      .filter(({ trackId }) => !tracks.removedIds.includes(trackId))
+      .flatMap(({ trackId, language }) => ['--language', `${trackId}:${language}`]),
     files.videoPath,
   ]
   return mkvMergeOutcome(await runProcess(paths.mkvmerge, args, progressReader(onPercent)))

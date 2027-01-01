@@ -1,6 +1,7 @@
-import { audioSuccess } from './audioView.ts'
+import { trackLabel } from '../../core/audioTracks.ts'
+import { audioSuccess, trackCountLabel } from './audioView.ts'
 import type { RunState } from './runState.ts'
-import { fileName, stoppedText } from './runText.ts'
+import { fileName, showName, stoppedText } from './runText.ts'
 import type { AudioStart, RunControls } from './useRun.ts'
 
 /** How an audio run ended, for the row whose videos were in it. */
@@ -39,6 +40,17 @@ export function audioResult({ state, hasEndedUnseen }: Pick<RunControls, 'state'
 /** Whether the run has deleted a track or is about to; false until its first change says what it is. */
 export function removesTracks({ itemRows, currentRow }: Pick<RunState, 'itemRows' | 'currentRow'>): boolean {
   return [...itemRows.map((entry) => entry.row), currentRow].some((row) => (row?.audioEdit?.removedIds.length ?? 0) > 0)
+}
+
+/** The title and the tracks the run changes in the video it is at; null until its first change says what they are. */
+export function audioRunSubtitle({ items, itemRows, currentRow }: Pick<RunState, 'items' | 'itemRows' | 'currentRow'>): string | null {
+  const edit = currentRow?.audioEdit ?? itemRows.findLast((entry) => entry.row.audioEdit !== undefined)?.row.audioEdit
+  const item = items.find((candidate) => candidate.key === edit?.video)
+  if (edit === undefined || item === undefined) return null
+  const changed = edit.tracks.filter((track) => edit.removedIds.includes(track.id) || track.id === edit.mainId)
+  const [first] = changed
+  const title = item.episode === null ? item.title : showName(item.episode.show)
+  return `${title}, ${first !== undefined && changed.length === 1 ? trackLabel(first) : trackCountLabel(changed.length)}`
 }
 
 /** The part of the video in work that is done, from 0 to 1; writing the copy takes nearly all of the time. */

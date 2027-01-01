@@ -26,6 +26,7 @@ import { scanMovies, scanShows, scanUnmatched } from '../core/library/librarySca
 import type { EpisodeNode, LibraryScanResult, MovieNode, NfoState, ShowNode, UnmatchedNode } from '../core/library/libraryTypes.ts'
 import { readNfo } from '../core/library/nfoReader.ts'
 import { createVideoReader, type VideoCover, type VideoReader, type VideoTags } from '../core/library/videoTags.ts'
+import { logMode } from '../core/logMode.ts'
 import { MODE_LABELS } from '../core/modeLabels.ts'
 import { MATROSKA_EXTENSIONS } from '../core/metadata/containers.ts'
 import { TVSHOW_NFO_FILE } from '../core/metadata/kodiNfo.ts'
@@ -60,7 +61,6 @@ import {
   countUndoKinds,
   isRunLog,
   isUndoableLog,
-  logMode,
   summarizeUndo,
   trackedUndo,
   totalUndo,

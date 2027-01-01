@@ -1,5 +1,5 @@
 import type { ConfigDraft } from '../../core/configFields.ts'
-import { MODE_LABELS } from '../../core/modeLabels.ts'
+import { logMode } from '../../core/logMode.ts'
 import type { UnfinishedRun } from '../../core/unfinishedRun.ts'
 import type { ControlState } from '../../core/runControl.ts'
 import type { PlanItem } from '../../core/planItems.ts'
@@ -371,7 +371,7 @@ export function unfinishedRunText(run: UnfinishedRun, errorsLogPath: string): st
   const at = new Date(run.startedAt)
   const time = `${dateText(at)} ${timeText(at)}`
   // An undo has no log of its own: the log it names is the run being undone, so undoing it again is no remedy.
-  const undoText = run.label === MODE_LABELS.Audio ? `. ${AUDIO_UNDO_REASON}` : ' a dajú sa vrátiť v Procesoch.'
+  const undoText = logMode(run.logPath) === 'Audio' ? `. ${AUDIO_UNDO_REASON}` : ' a dajú sa vrátiť v Procesoch.'
   const what =
     run.kind === 'undo'
       ? `Vrátenie behu z logu ${run.logPath} začaté ${time} nedobehlo. Časť súborov už môže byť vrátená, pred ďalším pokusom skontroluj knižnicu.`

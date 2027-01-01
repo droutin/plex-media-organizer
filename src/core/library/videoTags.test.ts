@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { buildExplorerFields } from '../metadata/explorerFields.ts'
 import { fixturePath } from '../metadata/fixtures/fixtures.ts'
 import { buildMatroskaTagsXml } from '../metadata/matroskaTags.ts'
-import { embedCover, isMkvToolNixAvailable, mkvToolNixPaths, writeTags } from '../metadata/mkvToolNix.ts'
+import * as mkvToolNix from '../metadata/mkvToolNix.ts'
+import { embedCover, isMkvToolNixAvailable, mediaInfoFromIdentify, mkvToolNixPaths, writeTags } from '../metadata/mkvToolNix.ts'
 import { mp4PropertyValues, openWindowsPropertySession } from '../metadata/windowsPropertyStore.ts'
 import { matrixMetadata, thronesEpisodeMetadata } from '../testing/metadataFakes.ts'
-import { createVideoReader, matroskaVideoTags } from './videoTags.ts'
+import { createVideoReader, matroskaVideoTags, mp4AudioOf } from './videoTags.ts'
 
 const tag = (targets: string, ...simples: string[]) => `<Tag><Targets>${targets}</Targets>${simples.join('')}</Tag>`
 const simple = (name: string, value: string, nested = '') => `<Simple><Name>${name}</Name><String>${value}</String>${nested}</Simple>`
@@ -57,6 +58,20 @@ describe('matroskaVideoTags', () => {
     expect(matroskaVideoTags(tags(TRACK_TAG, remuxed), false)).toEqual({ fields: [], other: [] })
     expect(matroskaVideoTags('', false)).toEqual({ fields: [], other: [] })
   })
+})
+
+test('the enabled track of an MP4 is the main one and the disabled ones stay usable', () => {
+  const track = (id: number, language: string, isEnabled: boolean) => ({
+    id,
+    type: 'audio',
+    codec: 'AAC',
+    properties: { number: id, language, enabled_track: isEnabled },
+  })
+  const media = mediaInfoFromIdentify(JSON.stringify({ container: { recognized: true }, tracks: [track(1, 'cze', true), track(2, 'eng', false)] }))
+  expect(mp4AudioOf(media)).toMatchObject([
+    { language: 'cze', isDefault: true, isEnabled: true },
+    { language: 'eng', isDefault: false, isEnabled: true },
+  ])
 })
 
 describe('video reader without the helper programs', () => {
@@ -126,16 +141,37 @@ describe.skipIf(process.platform !== 'win32' || !isMkvToolNixAvailable(tools))('
     expect(await coverFolders()).toEqual(before)
   }, REAL_MEDIA_TIMEOUT_MS)
 
-  test('still reads the tags when mkvmerge cannot read the tracks', async () => {
+  test('still reads the tags when mkvmerge cannot read the tracks and does not claim that the cover is missing', async () => {
     const video = join(dir, 'tracks-unreadable.mkv')
     await copyFile(fixturePath('clip.mkv'), video)
     const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       // mkvextract takes no -J, so it fails like an mkvmerge that cannot read the file
-      expect(await reader.tags({ ...tools, mkvmerge: tools.mkvextract }, video, false, signal)).toMatchObject({ kind: 'ok', audio: null })
+      expect(await reader.tags({ ...tools, mkvmerge: tools.mkvextract }, video, false, signal)).toMatchObject({ kind: 'ok', hasCover: null, audio: null })
     } finally {
       warned.mockRestore()
     }
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('warns about a video whose format mkvmerge does not know', async () => {
+    const video = join(dir, 'unknown.mkv')
+    await copyFile(fixturePath('clip.mkv'), video)
+    // mkvextract refuses every file that mkvmerge really does not know
+    const identified = spyOn(mkvToolNix, 'identify').mockResolvedValue(mediaInfoFromIdentify('{"container":{"recognized":false}}'))
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(await reader.tags(tools, video, false, signal)).toMatchObject({ kind: 'ok', hasCover: null, audio: null })
+      expect(warned.mock.calls).toEqual([[`Zvukové stopy sa nedajú prečítať: ${video}`]])
+    } finally {
+      identified.mockRestore()
+      warned.mockRestore()
+    }
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  test('says that the tracks of an MP4 need MKVToolNix when it is missing', async () => {
+    const video = join(dir, 'no-tool.mp4')
+    await copyFile(fixturePath('clip.mp4'), video)
+    expect(await reader.tags(mkvToolNixPaths('C:\\nowhere'), video, false, signal)).toMatchObject({ kind: 'ok', container: 'MP4', audio: 'toolMissing' })
   }, REAL_MEDIA_TIMEOUT_MS)
 
   test('reads the known properties of an MP4', async () => {

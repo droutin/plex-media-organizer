@@ -1,12 +1,13 @@
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { RUN_STOPPED_REASON } from './applyRun.ts'
 import { listRunLogs, readRunLog } from './csvLog.ts'
+import { logMode } from './logMode.ts'
 import { hasErrorCode, retryWhileBusy } from './paths.ts'
 import { runRecordSchema, type RunInfo, type RunRecord, type RunStart, type UndoInfo } from './runRecord.ts'
 import type { PlanAction, PlanRow, PlanStatus, RunMode } from './types.ts'
 import { readUndoneSteps } from './undoJournal.ts'
 import { buildUndoPlan, countRetainedTagWrites, isKeptFile } from './undoPlan.ts'
-import { isRunLog, logMode } from './undoRun.ts'
+import { isRunLog } from './undoRun.ts'
 
 /** A run as the process list shows it; `legacy` is read from the log of a run that has no record. */
 export type ProcessRun =

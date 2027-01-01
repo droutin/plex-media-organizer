@@ -677,8 +677,8 @@
 
 /* The confirming button of a dialog whose action cannot be undone. */
 .button-danger {
-  background: var(--danger);
-  color: var(--bg);
+  background: var(--danger-solid);
+  color: var(--on-primary);
 }
 
 .button-danger:hover:not(:disabled) {

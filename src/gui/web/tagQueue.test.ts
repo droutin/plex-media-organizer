@@ -3,17 +3,17 @@ import type { VideoTags } from '../../core/library/videoTags.ts'
 import { ApiError } from './apiError.ts'
 import { createTagQueue } from './tagQueue.ts'
 
-const TAGS: VideoTags = { kind: 'ok', container: 'MKV', fields: [], other: [], hasCover: false, audio: null }
+const TAGS: VideoTags = { kind: 'ok', container: 'MKV', fields: [], other: [], hasCover: false, audio: [] }
 const VIDEOS = ['a', 'b', 'c', 'd', 'e']
 
 /** A server whose answers the test gives one by one. */
 function setup() {
-  const reads: Array<{ video: string; signal: AbortSignal; answer: (error?: Error) => Promise<void> }> = []
+  const reads: Array<{ video: string; signal: AbortSignal; answer: (result?: VideoTags | Error) => Promise<void> }> = []
   const queue = createTagQueue((video, signal) => {
     const { promise, resolve, reject } = Promise.withResolvers<VideoTags>()
-    const answer = async (error?: Error) => {
-      if (error === undefined) resolve(TAGS)
-      else reject(error)
+    const answer = async (result: VideoTags | Error = TAGS) => {
+      if (result instanceof Error) reject(result)
+      else resolve(result)
       await Bun.sleep(0)
     }
     reads.push({ video, signal, answer })
@@ -58,10 +58,13 @@ describe('tag queue', () => {
     expect(changes).toBe(3)
   })
 
-  test('tries a failed read again once someone asks anew', async () => {
+  test.each<[string, VideoTags | Error]>([
+    ['a failed read', new Error('locked')],
+    ['a read without the audio tracks', { ...TAGS, audio: null }],
+  ])('tries %s again once someone asks anew', async (_case, result) => {
     const { queue, reads, asked } = setup()
     const stop = queue.subscribe(['a'], () => {})
-    await reads[0]!.answer(new Error('locked'))
+    await reads[0]!.answer(result)
     stop()
     queue.subscribe(['a'], () => {})
     expect(asked()).toEqual(['a', 'a'])

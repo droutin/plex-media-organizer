@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { countVideos } from '../../../core/planSummary.ts'
+import { audioRunSubtitle } from '../audioRun.ts'
 import { Button } from '../components/Button.tsx'
 import { Notice } from '../components/Notice.tsx'
 import { PanelFrame } from '../components/PlanDetailParts.tsx'
@@ -93,8 +94,8 @@ export function RunPanel(props: RunPanelProps) {
   const isPaused = state.control === 'paused'
   const step = currentStepView(state)
   const isSteeredElsewhere = !('onUndo' in props)
-  const subtitle =
-    'video' in props ? props.video : startedAt === null ? undefined : endedAt === null ? startedText(startedAt, now) : ranText(startedAt, endedAt, now)
+  const timeLine = startedAt === null ? undefined : endedAt === null ? startedText(startedAt, now) : ranText(startedAt, endedAt, now)
+  const subtitle = 'video' in props ? props.video : ((slot === 'audio' ? audioRunSubtitle(state) : null) ?? timeLine)
   const written = PLAN_COLUMNS.filter((column) => view.written[column] > 0)
   const announcement = outcome?.kind === 'apply' ? runResult(outcome, slot).text : (step?.announcement ?? '')
   return (
